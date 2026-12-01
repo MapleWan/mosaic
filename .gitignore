@@ -17,6 +17,8 @@ next-env.d.ts
 .env
 .env.local
 .env.*.local
+# 生产环境变量含真实密钥，随部署单独传输到服务器，不入库
+.env.production
 
 # 日志
 *.log

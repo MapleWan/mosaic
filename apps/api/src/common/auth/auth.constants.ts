@@ -40,3 +40,25 @@ export function isCsrfExempt(pathname: string): boolean {
 export function isProduction(): boolean {
   return process.env.NODE_ENV === 'production';
 }
+
+/**
+ * Cookie 是否加 Secure 标记。
+ *
+ * 默认跟随 NODE_ENV=production。但带 Secure 的 Cookie 只在 https（或 localhost）下
+ * 才允许浏览器回传——公网 http 域名下浏览器会直接丢弃，登录态无法建立，
+ * 表现为「密码正确但一直被弹回登录页」。
+ * 因此允许用 COOKIE_SECURE 显式覆盖：
+ *   'true'/'1'/'yes'/'on'  → 开启
+ *   'false'/'0'/'no'/'off' → 关闭
+ *   留空                   → 跟随 NODE_ENV
+ */
+export function isCookieSecure(): boolean {
+  const raw = process.env.COOKIE_SECURE?.trim().toLowerCase();
+  if (raw === 'true' || raw === '1' || raw === 'yes' || raw === 'on') {
+    return true;
+  }
+  if (raw === 'false' || raw === '0' || raw === 'no' || raw === 'off') {
+    return false;
+  }
+  return isProduction();
+}

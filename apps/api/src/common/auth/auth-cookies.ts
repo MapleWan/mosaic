@@ -5,14 +5,14 @@ import {
   CSRF_COOKIE_MAX_AGE_MS,
   SESSION_COOKIE,
   SESSION_TTL_MS,
-  isProduction,
+  isCookieSecure,
 } from './auth.constants.js';
 
 function baseOptions(): CookieOptions {
   return {
     path: COOKIE_PATH,
     sameSite: 'lax',
-    secure: isProduction(),
+    secure: isCookieSecure(),
   };
 }
 

@@ -20,9 +20,9 @@ maple/
 ├─ apps/api/            NestJS REST API + Prisma schema / migrations / seed + Dockerfile
 ├─ packages/shared/     前后端共享的 zod schema、类型与常量（唯一契约来源）
 ├─ docker/postgres/     自建 PG 镜像（pgvector + zhparser/SCWS）与 init/00-extensions.sql
-├─ docs/                requirements.md（需求文档）与 screenshots/（界面截图）
+├─ docs/                requirements.md（需求文档）、deploy.md（云服务器部署指南）与 screenshots/（界面截图）
 ├─ scripts/verify-api.sh  交付级 API 端到端冒烟脚本（见「验收与冒烟」）
-├─ docker-compose.yml   postgres / db-init / rustfs / api / web 五服务
+├─ docker-compose.yml   postgres / db-init / rustfs / seed / api / web 六服务
 └─ pnpm-workspace.yaml
 ```
 
@@ -110,12 +110,16 @@ RustFS 的控制台端口 **始终映射**，但控制台进程由 `RUSTFS_CONSO
 | `RUSTFS_CONSOLE_ENABLE` | 是否启动 RustFS 管理控制台进程，默认 `false`（9001 端口仍会映射，但默认没有服务在听） |
 | `API_INTERNAL_URL` | Next 服务端访问 API 的地址（容器内为 `http://api:3001`） |
 | `NEXT_PUBLIC_SITE_URL` | 站点对外地址，用于分享链接与 SEO 元信息 |
+| `COOKIE_SECURE` | Cookie 的 `Secure` 标记；留空 = 跟随 `NODE_ENV=production`。**走 http 域名部署时必须设为 `false`**，否则浏览器丢弃 Secure Cookie、登录态无法建立 |
+| `DOCKER_PLATFORM` | 容器目标架构，默认 `linux/arm64`；x86_64 云服务器必须设 `linux/amd64` |
 
 > `next.config.ts` 的 rewrites 在构建期固化，构建镜像时必须传入正确的 `API_INTERNAL_URL`。
 >
 > 会话与分享是两套独立密钥：会话令牌由服务端随机生成并存库（`sessions` 表），分享链接签名用 `SHARE_SECRET`；代码里 **不读取** `SESSION_SECRET`，旧 `.env` 里若还有这一行可以直接删掉。
 
 ## 部署与限流
+
+云服务器部署（选型、环境准备、首次部署、验证、备份、故障排查）见 **[docs/deploy.md](docs/deploy.md)**。
 
 **暴露面**：API 只监听 `127.0.0.1:3001`（compose 端口映射）或内网地址，不直接暴露公网；对外只有 web 容器的 `3000`。
 

@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
-import { isProduction } from '../../common/auth/auth.constants.js';
+import { isCookieSecure } from '../../common/auth/auth.constants.js';
 import { constantTimeEqual } from '../../common/auth/session-token.js';
 import type { CookieOptions } from '../../common/http/request-context.js';
 
@@ -100,13 +100,13 @@ export function verifyShareCookieValue(
   return { shareId, expiresAtSeconds };
 }
 
-/** 分享 Cookie 属性：HttpOnly + SameSite=Lax + Path=/，生产加 Secure */
+/** 分享 Cookie 属性：HttpOnly + SameSite=Lax + Path=/，Secure 由 COOKIE_SECURE 决定 */
 export function shareCookieOptions(): CookieOptions {
   return {
     httpOnly: true,
     sameSite: 'lax',
     path: '/',
-    secure: isProduction(),
+    secure: isCookieSecure(),
     maxAge: SHARE_COOKIE_TTL_MS,
   };
 }

@@ -20,6 +20,14 @@
 
 ARG PGVECTOR_TAG=pg16
 ARG PG_MAJOR=16
+# GitHub 下载源可覆盖：国内云服务器直连 codeload.github.com 常年超时，
+# 传 --build-arg GITHUB_CODELOAD_BASE=https://ghproxy.net/https://codeload.github.com
+# 走镜像加速；或直接用 BuildKit 预定义代理 ARG：
+#   --build-arg HTTPS_PROXY=http://127.0.0.1:7890 --build-arg HTTP_PROXY=http://127.0.0.1:7890
+ARG GITHUB_CODELOAD_BASE=https://codeload.github.com
+# Debian 源可覆盖（带协议）：--build-arg DEBIAN_MIRROR=https://mirrors.aliyun.com
+# 留空则用基底镜像自带的官方源。
+ARG DEBIAN_MIRROR=
 
 # ============================================================================
 # 阶段一：builder —— 编译 SCWS 与 zhparser
@@ -29,12 +37,22 @@ FROM pgvector/pgvector:${PGVECTOR_TAG} AS builder
 ARG PG_MAJOR
 ARG SCWS_VERSION=1.2.3
 ARG ZHPARSER_SHA=21ee29212e9f3b3c34bafb096e184f26c84111b5
+ARG GITHUB_CODELOAD_BASE
+ARG DEBIAN_MIRROR
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ENV DEBIAN_FRONTEND=noninteractive
 
 # autoconf/automake/libtool 仅服务于 SCWS 的 GitHub 回退路径，会在本阶段丢弃，不进最终镜像。
-RUN apt-get update \
+# DEBIAN_MIRROR 非空时先把官方源换成本地/镜像源，再 update（国内加速）。
+RUN set -eux; \
+    if [ -n "${DEBIAN_MIRROR}" ]; then \
+      for f in /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources /etc/apt/sources.list.d/debian.list; do \
+        [ -f "$f" ] || continue; \
+        sed -i -E "s#https?://[A-Za-z0-9.-]+#${DEBIAN_MIRROR}#g" "$f"; \
+      done; \
+    fi; \
+    apt-get update \
  && apt-get install -y --no-install-recommends \
       build-essential \
       ca-certificates \
@@ -61,7 +79,7 @@ RUN set -eux; \
     else \
       echo "SCWS: xunsearch.com failed, fallback to GitHub tag ${SCWS_VERSION}"; \
       curl -fsSL --retry 3 --retry-delay 2 -o "${archive}" \
-        "https://codeload.github.com/hightman/scws/tar.gz/refs/tags/${SCWS_VERSION}"; \
+        "${GITHUB_CODELOAD_BASE}/hightman/scws/tar.gz/refs/tags/${SCWS_VERSION}"; \
     fi; \
     mkdir -p scws; \
     tar -xf "${archive}" -C scws --strip-components=1; \
@@ -81,7 +99,7 @@ RUN set -eux; \
 #   $sharedir/tsearch_data/dict.utf8.xdb + rules.utf8.ini（DATA_TSEARCH）
 RUN set -eux; \
     curl -fsSL --retry 3 --retry-delay 2 -o zhparser.tar.gz \
-      "https://codeload.github.com/amutu/zhparser/tar.gz/${ZHPARSER_SHA}"; \
+      "${GITHUB_CODELOAD_BASE}/amutu/zhparser/tar.gz/${ZHPARSER_SHA}"; \
     mkdir -p zhparser; \
     tar -xzf zhparser.tar.gz -C zhparser --strip-components=1; \
     cd zhparser; \

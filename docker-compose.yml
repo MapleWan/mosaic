@@ -5,7 +5,9 @@
 #
 # 注意：
 #   - 不使用已废弃的 version 字段；
-#   - 全部服务固定 platform: linux/arm64（开发机为 Apple Silicon）；
+#   - 全部服务的 platform 由环境变量 DOCKER_PLATFORM 决定，默认 linux/arm64
+#     （开发机为 Apple Silicon）；部署到 x86_64 云服务器时在 .env 里设
+#     DOCKER_PLATFORM=linux/amd64，不要靠 QEMU 模拟跑 arm64 镜像；
 #   - RustFS 凭据强制复用 .env 的 S3_ACCESS_KEY / S3_SECRET_KEY，
 #     `${VAR:?}` 在缺失时直接让 compose 报错，绝不回退到 rustfsadmin 默认值；
 #   - api 的 DATABASE_URL 用容器内主机名 postgres 重新拼装，.env 里那份指向 localhost，
@@ -23,8 +25,12 @@ services:
       args:
         PGVECTOR_TAG: pg16
         PG_MAJOR: "16"
+        # 国内云服务器现场构建时可覆盖：zhparser / SCWS 走 GitHub 直连常年超时，
+        # 可传镜像加速地址或配合 BuildKit 代理 ARG。
+        GITHUB_CODELOAD_BASE: ${GITHUB_CODELOAD_BASE:-https://codeload.github.com}
+        DEBIAN_MIRROR: ${DEBIAN_MIRROR:-}
     image: maple/postgres:pg16-zhparser-pgvector
-    platform: linux/arm64
+    platform: ${DOCKER_PLATFORM:-linux/arm64}
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER 未配置，请先在 .env 中设置}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 未配置，请先在 .env 中设置}
@@ -49,7 +55,7 @@ services:
   # ---------------------------------------------------------------------------
   db-init:
     image: maple/postgres:pg16-zhparser-pgvector
-    platform: linux/arm64
+    platform: ${DOCKER_PLATFORM:-linux/arm64}
     depends_on:
       postgres:
         condition: service_healthy
@@ -76,7 +82,7 @@ services:
   # ---------------------------------------------------------------------------
   rustfs:
     image: rustfs/rustfs:1.0.7
-    platform: linux/arm64
+    platform: ${DOCKER_PLATFORM:-linux/arm64}
     environment:
       RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY:?S3_ACCESS_KEY 未配置，请先在 .env 中设置}
       RUSTFS_SECRET_KEY: ${S3_SECRET_KEY:?S3_SECRET_KEY 未配置，请先在 .env 中设置}
@@ -109,7 +115,9 @@ services:
     build:
       context: .
       dockerfile: apps/api/Dockerfile
-    platform: linux/arm64
+      args:
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org}
+    platform: ${DOCKER_PLATFORM:-linux/arm64}
     environment:
       NODE_ENV: production
       PORT: "3001"
@@ -134,6 +142,10 @@ services:
       ADMIN_USERNAME: ${ADMIN_USERNAME:?ADMIN_USERNAME 未配置}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD 未配置}
       SHARE_SECRET: ${SHARE_SECRET:?SHARE_SECRET 未配置（至少 32 个字符）}
+      # Cookie 的 Secure 标记：留空 = 跟随 NODE_ENV=production。
+      # 站点走 http 域名时必须显式设为 false，否则浏览器会丢弃带 Secure 的
+      # Cookie（Secure cookie 仅在 https / localhost 下才允许回传），登录态无法建立。
+      COOKIE_SECURE: ${COOKIE_SECURE:-}
     ports:
       - "127.0.0.1:3001:3001"
     # 与镜像内 HEALTHCHECK 等价：只看 API 自身 status=ok；
@@ -154,6 +166,34 @@ services:
     restart: unless-stopped
 
   # ---------------------------------------------------------------------------
+  # 一次性初始化：写入站长账号与初始站点设置（幂等，可重复执行）
+  #
+  # 用法：docker compose run --rm seed
+  # 复用 api 镜像的 build 阶段：那里带 devDependencies（tsx + prisma CLI），
+  # runtime 镜像只有生产依赖，跑不了 prisma/seed.ts。
+  # 随 `docker compose up` 自动执行一次，幂等，重建卷后可重复补跑。
+  # ---------------------------------------------------------------------------
+  seed:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+      target: build
+      args:
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org}
+    platform: ${DOCKER_PLATFORM:-linux/arm64}
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${POSTGRES_USER:?POSTGRES_USER 未配置}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 未配置}@postgres:5432/${POSTGRES_DB:?POSTGRES_DB 未配置}?schema=public
+      ADMIN_USERNAME: ${ADMIN_USERNAME:?ADMIN_USERNAME 未配置}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD 未配置}
+      SHARE_SECRET: ${SHARE_SECRET:?SHARE_SECRET 未配置（至少 32 个字符）}
+    command: ["pnpm", "--filter", "@maple/api", "exec", "prisma", "db", "seed"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  # ---------------------------------------------------------------------------
   # Next.js Web（apps/web/Dockerfile 由 P8 容器化任务创建，standalone 产物）
   # ---------------------------------------------------------------------------
   web:
@@ -166,7 +206,9 @@ services:
         # rewrites 的 destination 同样在构建期固化进 routes-manifest.json，
         # 不传会退化成 localhost:3001（容器内不可达）
         API_INTERNAL_URL: http://api:3001
-    platform: linux/arm64
+        # npm 源可覆盖：国内服务器现场构建时设 NPM_REGISTRY=https://registry.npmmirror.com
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org}
+    platform: ${DOCKER_PLATFORM:-linux/arm64}
     environment:
       NODE_ENV: production
       PORT: "3000"

@@ -22,6 +22,10 @@
 
 ARG NODE_IMAGE=node:22-bookworm-slim
 ARG PNPM_VERSION=12.10.1
+# npm 源可覆盖：国内云服务器现场构建时传
+#   --build-arg NPM_REGISTRY=https://registry.npmmirror.com
+# 影响 corepack 下载 pnpm、pnpm install 拉包，以及 sharp 的预编译二进制。
+ARG NPM_REGISTRY=https://registry.npmjs.org
 
 # -----------------------------------------------------------------------------
 # base：Node 22 + 固定版本 pnpm
@@ -30,10 +34,13 @@ ARG PNPM_VERSION=12.10.1
 # -----------------------------------------------------------------------------
 FROM ${NODE_IMAGE} AS base
 ARG PNPM_VERSION
+ARG NPM_REGISTRY
 ENV PNPM_HOME=/pnpm \
     PATH=/pnpm:$PATH \
     CI=1 \
     COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
+    COREPACK_NPM_REGISTRY=${NPM_REGISTRY} \
+    npm_config_registry=${NPM_REGISTRY} \
     npm_config_store_dir=/pnpm/store \
     npm_config_update_notifier=false \
     npm_config_fund=false \
