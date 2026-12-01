@@ -1,0 +1,181 @@
+/**
+ * 公开端服务端数据层。
+ *
+ * 约定：
+ * - 全部走 lib/api/server 的封装：服务端直连 API_INTERNAL_URL 并转发 Cookie，
+ *   登录态、分享会话都由这一层透传；
+ * - 只做「取数 + 形状归一」，不做可见性判断（过滤在 API 侧强制完成）；
+ * - 页面拿到的失败统一是 ApiError，`attempt()` 包一层便于「404 → notFound()、
+ *   其余 → 可读错误块」；
+ * - 共享契约优先从 @maple/shared 导入，API 尚未导出到共享包的 DTO 在本地声明，
+ *   字段与 apps/api 的响应保持一致。
+ */
+import type {
+  Paginated,
+  PostDetailDto,
+  PostListItemDto,
+  PublicShareMetaDto,
+  SearchResult,
+  SeriesDetailDto,
+  SeriesDto,
+  SharedPostDto,
+  SiteSettingsDto,
+  SitemapEntry,
+  SocialLinkDto,
+  SpaceDto,
+  TagListDto,
+  Viewer,
+} from "@maple/shared";
+
+import { ApiError, apiGet } from "./server";
+
+/** 匿名身份：API 不可达时的兜底，保证页面至少能渲染公开骨架 */
+export const ANONYMOUS_VIEWER: Viewer = { authenticated: false, canEdit: false };
+
+/**
+ * API 的 `/about` 响应（apps/api settings.service 的 AboutDto）。
+ * 共享包尚未导出该类型，这里按响应字段声明，避免两端各自猜测。
+ */
+export type AboutDto = {
+  aboutMd: string;
+  avatarImageId: string | null;
+  socialLinks: SocialLinkDto[];
+};
+
+export type Result<T> = { ok: true; data: T } | { ok: false; error: ApiError };
+
+/** 把可能抛错的取数收敛为 Result，页面据此决定 notFound() 还是错误块 */
+export async function attempt<T>(promise: Promise<T>): Promise<Result<T>> {
+  try {
+    return { ok: true, data: await promise };
+  } catch (error) {
+    if (error instanceof ApiError) return { ok: false, error };
+    return {
+      ok: false,
+      error: new ApiError(500, "UNKNOWN", error instanceof Error ? error.message : "未知错误"),
+    };
+  }
+}
+
+/** 非关键数据（导航、站点名）用：失败即降级，不阻塞整页 */
+async function fallback<T>(promise: Promise<T>, value: T): Promise<T> {
+  try {
+    return await promise;
+  } catch {
+    return value;
+  }
+}
+
+/* ------------------------------ 身份 / 站点 ------------------------------ */
+
+export function getViewer(): Promise<Viewer> {
+  return apiGet<Viewer>("/auth/me");
+}
+
+export function getViewerSafe(): Promise<Viewer> {
+  return fallback(getViewer(), ANONYMOUS_VIEWER);
+}
+
+export function getSiteSettings(): Promise<SiteSettingsDto> {
+  return apiGet<SiteSettingsDto>("/settings");
+}
+
+export function getSiteSettingsSafe(): Promise<SiteSettingsDto> {
+  return fallback(getSiteSettings(), {
+    siteTitle: "Mosaic",
+    siteDescription: "",
+    aboutMd: "",
+    avatarImageId: null,
+    socialLinks: [],
+  });
+}
+
+export function getAbout(): Promise<AboutDto> {
+  return apiGet<AboutDto>("/about");
+}
+
+export function getSitemap(): Promise<SitemapEntry[]> {
+  return apiGet<SitemapEntry[]>("/sitemap");
+}
+
+/* --------------------------------- 空间 --------------------------------- */
+
+export function getSpaces(): Promise<SpaceDto[]> {
+  return apiGet<SpaceDto[]>("/spaces");
+}
+
+export function getSpacesSafe(): Promise<SpaceDto[]> {
+  return fallback(getSpaces(), []);
+}
+
+export function getSpace(slug: string): Promise<SpaceDto> {
+  return apiGet<SpaceDto>(`/spaces/${encodeURIComponent(slug)}`);
+}
+
+/* --------------------------------- 文章 --------------------------------- */
+
+export type PostListParams = {
+  page?: number;
+  pageSize?: number;
+  tagSlug?: string;
+  seriesSlug?: string;
+  /** 仅站长有效；匿名请求里的 status 会被 API 忽略 */
+  status?: "draft" | "published";
+};
+
+export function getPosts(
+  spaceSlug: string,
+  params: PostListParams = {},
+): Promise<Paginated<PostListItemDto>> {
+  const search = new URLSearchParams();
+  if (params.page && params.page > 1) search.set("page", String(params.page));
+  if (params.pageSize) search.set("pageSize", String(params.pageSize));
+  if (params.tagSlug) search.set("tagSlug", params.tagSlug);
+  if (params.seriesSlug) search.set("seriesSlug", params.seriesSlug);
+  if (params.status) search.set("status", params.status);
+
+  const query = search.toString();
+  return apiGet<Paginated<PostListItemDto>>(
+    `/spaces/${encodeURIComponent(spaceSlug)}/posts${query ? `?${query}` : ""}`,
+  );
+}
+
+export function getPost(spaceSlug: string, postSlug: string): Promise<PostDetailDto> {
+  return apiGet<PostDetailDto>(
+    `/spaces/${encodeURIComponent(spaceSlug)}/posts/${encodeURIComponent(postSlug)}`,
+  );
+}
+
+/* ------------------------------- 标签 / 系列 ------------------------------ */
+
+export function getTags(spaceSlug: string): Promise<TagListDto> {
+  return apiGet<TagListDto>(`/spaces/${encodeURIComponent(spaceSlug)}/tags`);
+}
+
+export function getSeries(spaceSlug: string): Promise<SeriesDto[]> {
+  return apiGet<SeriesDto[]>(`/spaces/${encodeURIComponent(spaceSlug)}/series`);
+}
+
+export function getSeriesDetail(spaceSlug: string, seriesSlug: string): Promise<SeriesDetailDto> {
+  return apiGet<SeriesDetailDto>(
+    `/spaces/${encodeURIComponent(spaceSlug)}/series/${encodeURIComponent(seriesSlug)}`,
+  );
+}
+
+/* --------------------------------- 搜索 --------------------------------- */
+
+export function search(query: string, spaceSlug?: string): Promise<SearchResult> {
+  const params = new URLSearchParams({ q: query });
+  if (spaceSlug) params.set("spaceSlug", spaceSlug);
+  return apiGet<SearchResult>(`/search?${params.toString()}`);
+}
+
+/* --------------------------------- 分享 --------------------------------- */
+
+export function getShareMeta(token: string): Promise<PublicShareMetaDto> {
+  return apiGet<PublicShareMetaDto>(`/share/${encodeURIComponent(token)}`);
+}
+
+export function getSharedPost(token: string): Promise<SharedPostDto> {
+  return apiGet<SharedPostDto>(`/share/${encodeURIComponent(token)}/post`);
+}

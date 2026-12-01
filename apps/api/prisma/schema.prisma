@@ -1,0 +1,204 @@
+// Maple 数据模型（Prisma 7）
+//
+// 说明：
+// - datasource 不写 url，连接串统一由 prisma.config.ts / 运行期 PrismaPg adapter 注入。
+// - 表名 / 列名统一映射为 snake_case，方便与手写 SQL、psql 排查保持一致。
+// - searchVector 用 Unsupported("tsvector") 声明，仅为了让 Prisma 知道该列存在，
+//   避免后续迁移把它当成未知列删掉；该列由迁移 SQL 与 SearchIndexService 维护。
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  runtime             = "nodejs"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Visibility {
+  public
+  private
+}
+
+enum PostStatus {
+  draft
+  published
+}
+
+/// 站长账号（单账号，无注册）
+model User {
+  id           String    @id @default(cuid())
+  username     String    @unique
+  passwordHash String    @map("password_hash")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  sessions     Session[]
+
+  @@map("users")
+}
+
+/// 登录会话：Cookie 存明文 token，库内只存 SHA-256
+model Session {
+  id         String   @id @default(cuid())
+  userId     String   @map("user_id")
+  tokenHash  String   @unique @map("token_hash")
+  expiresAt  DateTime @map("expires_at")
+  createdAt  DateTime @default(now()) @map("created_at")
+  lastSeenAt DateTime @default(now()) @map("last_seen_at")
+  userAgent  String?  @map("user_agent")
+  ip         String?  @map("ip")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+/// 空间：文章的顶层容器，含独立文章 / 标签 / 系列
+model Space {
+  id          String     @id @default(cuid())
+  slug        String     @unique
+  name        String
+  description String     @default("")
+  visibility  Visibility @default(public)
+  sortOrder   Int        @default(0) @map("sort_order")
+  createdAt   DateTime   @default(now()) @map("created_at")
+
+  posts  Post[]
+  tags   Tag[]
+  series Series[]
+  images Image[]
+
+  @@map("spaces")
+}
+
+/// 文章
+model Post {
+  id           String     @id @default(cuid())
+  spaceId      String     @map("space_id")
+  slug         String
+  title        String
+  summary      String     @default("")
+  contentMd    String     @default("") @map("content_md")
+  coverImageId String?    @map("cover_image_id")
+  visibility   Visibility @default(private)
+  status       PostStatus @default(draft)
+  seriesId     String?    @map("series_id")
+  seriesOrder  Int?       @map("series_order")
+  publishedAt  DateTime?  @map("published_at")
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+
+  /// 由迁移 SQL 建立并用 SearchIndexService 维护，Prisma 不直接读写
+  searchVector Unsupported("tsvector")? @map("search_vector")
+
+  space       Space       @relation(fields: [spaceId], references: [id], onDelete: Restrict)
+  coverImage  Image?      @relation("PostCoverImage", fields: [coverImageId], references: [id], onDelete: SetNull)
+  series      Series?     @relation(fields: [seriesId], references: [id], onDelete: SetNull)
+  postTags    PostTag[]
+  shareLinks  ShareLink[]
+
+  @@unique([spaceId, slug])
+  @@index([spaceId, status, visibility, publishedAt])
+  // 全文检索与标题兜底索引由迁移中的手写 SQL 建出，这里声明同名索引以免 Prisma 误判为多余索引
+  @@index([searchVector], type: Gin, map: "posts_search_idx")
+  @@index([title(ops: raw("gin_trgm_ops"))], type: Gin, map: "posts_title_trgm_idx")
+  @@map("posts")
+}
+
+/// 标签：空间内唯一
+model Tag {
+  id      String @id @default(cuid())
+  spaceId String @map("space_id")
+  name    String
+  slug    String
+
+  space    Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  postTags PostTag[]
+
+  @@unique([spaceId, slug])
+  @@map("tags")
+}
+
+/// 文章-标签多对多
+model PostTag {
+  postId String @map("post_id")
+  tagId  String @map("tag_id")
+
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+  tag  Tag  @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([postId, tagId])
+  @@index([tagId])
+  @@map("post_tags")
+}
+
+/// 系列：空间内唯一
+model Series {
+  id          String @id @default(cuid())
+  spaceId     String @map("space_id")
+  slug        String
+  name        String
+  description String @default("")
+
+  space Space  @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  posts Post[]
+
+  @@unique([spaceId, slug])
+  @@map("series")
+}
+
+/// 图片元信息：对象存储 key 全部由服务端生成
+model Image {
+  id           String     @id @default(cuid())
+  spaceId      String?    @map("space_id")
+  objectKey    String     @map("object_key")
+  thumbKey     String?    @map("thumb_key")
+  mime         String
+  width        Int
+  height       Int
+  sizeBytes    Int        @map("size_bytes")
+  originalName String     @map("original_name")
+  /// 显式可见性：public 图片匿名可读（头像 / 分享正文依赖其他通道）
+  visibility   Visibility @default(private)
+  createdAt    DateTime   @default(now()) @map("created_at")
+
+  space         Space?        @relation(fields: [spaceId], references: [id], onDelete: SetNull)
+  coverForPosts Post[]        @relation("PostCoverImage")
+  siteAvatars   SiteSetting[] @relation("SiteAvatar")
+
+  @@index([spaceId])
+  @@map("images")
+}
+
+/// 私密文章分享链接；每篇最多一个未撤销链接（部分唯一索引）
+model ShareLink {
+  id           String    @id @default(cuid())
+  postId       String    @map("post_id")
+  token        String    @unique
+  passwordHash String?   @map("password_hash")
+  expiresAt    DateTime? @map("expires_at")
+  revokedAt    DateTime? @map("revoked_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@map("share_links")
+}
+
+/// 站点设置（单行，id 固定为 'site'）
+model SiteSetting {
+  id              String   @id @default("site")
+  siteTitle       String   @default("Mosaic") @map("site_title")
+  siteDescription String   @default("") @map("site_description")
+  aboutMd         String   @default("") @map("about_md")
+  avatarImageId   String?  @map("avatar_image_id")
+  socialLinks     Json     @default("[]") @map("social_links")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  avatarImage Image? @relation("SiteAvatar", fields: [avatarImageId], references: [id], onDelete: SetNull)
+
+  @@map("site_settings")
+}

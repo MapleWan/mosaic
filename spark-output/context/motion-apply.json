@@ -1,0 +1,62 @@
+{
+  "project_name": "Mosaic",
+  "framework": "Next.js 16 App Router + React 19 + Tailwind CSS 4",
+  "scene": "NEUTRAL",
+  "personality_applied": {
+    "archetype": "Premium",
+    "intent": "轻盈、克制、有反馈的写作空间",
+    "signature_easing": "cubic-bezier(0.22, 1, 0.36, 1)"
+  },
+  "path_decisions": [
+    {
+      "path": "native-css",
+      "reason": "页面入场、错峰出现、悬停和按压反馈均可由现有 CSS token 与 Tailwind 实现，无需新增动效依赖。",
+      "scene": "NEUTRAL"
+    }
+  ],
+  "installed_components": [],
+  "peer_dependencies_added": [],
+  "target_elements": [
+    "路由页面内容",
+    "文章卡片列表",
+    "文章封面",
+    "顶部品牌角标",
+    "空间切换菜单",
+    "按钮与移动端抽屉"
+  ],
+  "prop_overrides": [
+    { "target": "页面入场", "duration_ms": 360, "easing": "cubic-bezier(0.22, 1, 0.36, 1)", "translate_y_px": 8 },
+    { "target": "文章卡片错峰入场", "duration_ms": 420, "stagger_ms": 45, "max_stagger_steps": 6, "translate_y_px": 10 },
+    { "target": "卡片悬停", "duration_ms": 250, "translate_y_px": -3 },
+    { "target": "封面悬停", "duration_ms": 500, "scale": 1.025 },
+    { "target": "按钮按压", "duration_ms": 200, "scale": 0.98 },
+    { "target": "分区入场", "duration_ms": 480, "delay_ms": [40, 60, 140, 150, 220], "translate_y_px": 10 },
+    { "target": "卡片高光扫过", "duration_ms": 700, "trigger": "hover或键盘聚焦" },
+    { "target": "导航选中标记", "duration_ms": 260, "scale_from": 0.6 },
+    { "target": "下拉与抽屉", "duration_ms": 250, "max_slide_px": 16 }
+  ],
+  "reduced_motion_fallback": {
+    "strategy": "prefers-reduced-motion 下移除动画延迟、压缩动画与过渡时长，并禁用卡片位移。"
+  },
+  "files": [
+    "apps/web/app/template.tsx",
+    "apps/web/app/globals.css",
+    "apps/web/app/[space]/page.tsx",
+    "apps/web/app/[space]/posts/[slug]/page.tsx",
+    "apps/web/app/about/page.tsx",
+    "apps/web/components/post/post-list.tsx",
+    "apps/web/components/post/tag-cloud.tsx",
+    "apps/web/components/post/series-list.tsx",
+    "apps/web/components/post/post-card.tsx",
+    "apps/web/components/layout/site-header.tsx",
+    "apps/web/components/ui/button.tsx",
+    "apps/web/components/ui/dropdown-menu.tsx",
+    "apps/web/components/ui/sheet.tsx"
+  ],
+  "compliance": {
+    "continuous_animation": false,
+    "particle_effects": false,
+    "new_dependencies": false,
+    "keyboard_focus_feedback": true
+  }
+}

@@ -1,0 +1,69 @@
+/**
+ * 写作页内部共享类型（client 组件之间传递，不进入 RSC 边界）。
+ */
+import type { Visibility } from "@maple/shared";
+
+export type EditorMode = "create" | "edit";
+
+export type EditorStatus = "draft" | "published";
+
+export type CoverRef = {
+  id: string;
+  /** 预览地址（/api/images/{id}） */
+  url: string;
+};
+
+/** 元信息面板的可编辑状态（全部受控） */
+export type EditorMeta = {
+  title: string;
+  slug: string;
+  summary: string;
+  tagNames: string[];
+  seriesId: string | null;
+  /** 表单用字符串保存，提交时转 number | null */
+  seriesOrder: string;
+  visibility: Visibility;
+  cover: CoverRef | null;
+};
+
+export type SavePhase = "idle" | "dirty" | "saving" | "saved" | "error" | "conflict";
+
+export type SaveState = {
+  phase: SavePhase;
+  /** 服务端返回的 updatedAt（已保存时的基准） */
+  savedAt?: string | null;
+  /** 失败 / 冲突说明 */
+  message?: string | null;
+  /** error 阶段：失败是否值得继续重试（网络 / 5xx 为 true，401/403/413/422 为 false） */
+  retryable?: boolean;
+  /** error 阶段：已经连续重试的轮数（指数退避用，展示“第 n 次重试”） */
+  attempts?: number;
+};
+
+/** 服务端文章快照（编辑页首屏 + 冲突重载） */
+export type EditorPostSnapshot = {
+  id: string;
+  slug: string;
+  status: EditorStatus;
+  visibility: Visibility;
+  title: string;
+  summary: string;
+  contentMd: string;
+  tagNames: string[];
+  seriesId: string | null;
+  seriesOrder: number | null;
+  coverImageId: string | null;
+  publishedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+/** 编辑器对外 API（MilkdownEditor 通过 onReady 交出） */
+export type EditorApi = {
+  getMarkdown: () => string;
+  setMarkdown: (markdown: string) => void;
+  insertImages: (files: File[]) => Promise<number>;
+  focus: () => void;
+};
+
+export type FieldErrors = Record<string, string>;

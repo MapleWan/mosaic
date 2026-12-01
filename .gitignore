@@ -1,0 +1,32 @@
+# 依赖
+node_modules/
+
+# 构建产物
+.next/
+dist/
+out/
+generated/
+.turbo/
+.vercel/
+
+# Next.js 自动生成的类型声明
+next-env.d.ts
+*.tsbuildinfo
+
+# 环境变量
+.env
+.env.local
+.env.*.local
+
+# 日志
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# 测试与覆盖率
+coverage/
+playwright-report/
+test-results/
+
+# 编辑器 / 系统
+.DS_Store

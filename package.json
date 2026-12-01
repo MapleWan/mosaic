@@ -1,0 +1,26 @@
+{
+  "name": "maple",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@12.10.1",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @maple/web --filter @maple/api dev",
+    "dev:web": "pnpm --filter @maple/web dev",
+    "dev:api": "pnpm --filter @maple/api dev",
+    "build": "pnpm --filter @maple/shared build && pnpm --filter @maple/api build && pnpm --filter @maple/web build",
+    "typecheck": "pnpm --filter @maple/shared build && pnpm -r typecheck",
+    "db:migrate": "pnpm --filter @maple/api db:migrate",
+    "db:deploy": "pnpm --filter @maple/api db:deploy",
+    "db:seed": "pnpm --filter @maple/api db:seed",
+    "infra:up": "docker compose up -d postgres db-init rustfs",
+    "infra:down": "docker compose down",
+    "verify:api": "bash scripts/verify-api.sh"
+  },
+  "devDependencies": {
+    "typescript": "6.0.3",
+    "@types/node": "22.20.7"
+  }
+}

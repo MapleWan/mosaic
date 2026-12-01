@@ -1,0 +1,56 @@
+# =============================================================================
+# Docker 构建上下文过滤（apps/api、apps/web 的镜像共用）
+#
+# 目标：把上下文压到「源码 + 锁文件 + 配置文件」，依赖与产物一律在镜像内重建，
+# 避免把宿主的 node_modules / .next / 密钥 / 测试证据打进镜像。
+# =============================================================================
+
+# --- 依赖与构建产物（镜像内重新安装 / 编译） --------------------------------
+**/node_modules
+**/dist
+**/.next
+**/out
+**/.turbo
+**/.vercel
+**/*.tsbuildinfo
+**/next-env.d.ts
+**/coverage
+**/playwright-report
+**/test-results
+
+# Prisma 生成物：宿主机的 src/generated 由 prisma generate 在镜像内重新生成，
+# 不随上下文进入构建（schema 变更后不会残留旧 client）。
+apps/api/src/generated
+
+# --- 密钥与环境变量：只保留示例文件 -----------------------------------------
+.env
+.env.*
+.env.local
+.env.*.local
+.env.production
+.env.*.production
+!.env.example
+
+# --- 数据卷 / 运行时目录（绝不能进上下文） ----------------------------------
+pgdata
+pgdata/**
+**/pgdata
+**/pgdata/**
+
+# --- 版本库、文档、临时脚本与测试证据 ---------------------------------------
+.git
+.gitignore
+docker-compose.yml
+docs
+.qoder
+.owner-e2e
+apps/web/.edit-e2e
+**/*.log
+/*.png
+/*.jpg
+/*.jpeg
+/*.webp
+/*.mov
+/*.mp4
+.DS_Store
+README.md

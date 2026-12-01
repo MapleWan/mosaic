@@ -1,0 +1,1259 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@plugin "@tailwindcss/typography";
+
+/* 暗色变体必须在 import 之后声明；同时覆盖 .dark 自身与后代 */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ------------------------------------------------------------------ *
+ * 1. Token → Tailwind 命名空间映射
+ *    inline 不可省略：否则 [data-theme] 上的覆盖失效，bg-background/80 也会坏。
+ * ------------------------------------------------------------------ */
+@theme inline {
+  --font-sans: var(--font-body);
+  --font-serif: var(--font-title);
+  --font-heading: var(--font-title);
+  --font-mono: var(--font-code);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-link: var(--link);
+
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+/* ------------------------------------------------------------------ *
+ * 2. 六套同构 token 块（顺序与特异性即优先级）
+ *    html → mint → mint.dark → kraft → kraft.dark → violet → violet.dark
+ *    每块必须定义全量 token，漏一个就会掉回 mint light。
+ * ------------------------------------------------------------------ */
+
+/* 2.1 兜底 = mint light ------------------------------------------------ */
+html {
+  --background: oklch(0.985 0.008 165);
+  --foreground: oklch(0.24 0.02 165);
+  --card: oklch(0.995 0.004 165);
+  --card-foreground: oklch(0.24 0.02 165);
+  --popover: oklch(0.998 0.003 165);
+  --popover-foreground: oklch(0.24 0.02 165);
+  --primary: oklch(0.55 0.1 166);
+  --primary-foreground: oklch(1 0 0);
+  --secondary: oklch(0.955 0.014 165);
+  --secondary-foreground: oklch(0.32 0.03 165);
+  --muted: oklch(0.96 0.01 165);
+  --muted-foreground: oklch(0.5 0.02 165);
+  --accent: oklch(0.93 0.035 168);
+  --accent-foreground: oklch(0.3 0.025 166);
+  --destructive: oklch(0.52 0.17 26);
+  --destructive-foreground: oklch(0.99 0.005 60);
+  --border: oklch(0.89 0.012 165);
+  --input: oklch(0.9 0.012 165);
+  --ring: oklch(0.62 0.09 166);
+  --link: oklch(0.5 0.1 166);
+  --link-hover: oklch(0.44 0.09 166);
+
+  --chart-1: oklch(0.55 0.1 166);
+  --chart-2: oklch(0.62 0.08 205);
+  --chart-3: oklch(0.66 0.09 140);
+  --chart-4: oklch(0.5 0.07 250);
+  --chart-5: oklch(0.72 0.1 85);
+
+  --radius: 0.75rem;
+
+  --sidebar: oklch(0.975 0.008 165);
+  --sidebar-foreground: oklch(0.24 0.02 165);
+  --sidebar-primary: oklch(0.55 0.1 166);
+  --sidebar-primary-foreground: oklch(1 0 0);
+  --sidebar-accent: oklch(0.93 0.035 168);
+  --sidebar-accent-foreground: oklch(0.3 0.025 166);
+  --sidebar-border: oklch(0.89 0.012 165);
+  --sidebar-ring: oklch(0.62 0.09 166);
+
+  --font-body: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --font-title: ui-sans-serif, system-ui, -apple-system, "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --font-code: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
+    "Liberation Mono", "PingFang SC", monospace;
+
+  --glass-bg: oklch(1 0 0 / 0.58);
+  --glass-border: oklch(0.55 0.1 166 / 0.16);
+  --glass-highlight: inset 0 1px 0 0 rgb(255 255 255 / 0.6);
+  --glass-shadow: 0 24px 60px -40px oklch(0.4 0.06 172 / 0.55);
+  --glass-blur: 20px;
+  --glass-saturate: 170%;
+
+  --page-glow: radial-gradient(
+      62rem 42rem at 10% -10%,
+      oklch(0.88 0.06 168 / 0.5),
+      transparent 62%
+    ),
+    radial-gradient(
+      46rem 32rem at 94% 4%,
+      oklch(0.92 0.045 196 / 0.42),
+      transparent 58%
+    );
+  --noise-opacity: 0;
+
+  --motion-quick: 150ms;
+  --motion-standard: 200ms;
+  --motion-slow: 250ms;
+  --ease-maple: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 2.2 mint light ------------------------------------------------------ */
+html[data-theme="mint"] {
+  --background: oklch(0.985 0.008 165);
+  --foreground: oklch(0.24 0.02 165);
+  --card: oklch(0.995 0.004 165);
+  --card-foreground: oklch(0.24 0.02 165);
+  --popover: oklch(0.998 0.003 165);
+  --popover-foreground: oklch(0.24 0.02 165);
+  --primary: oklch(0.55 0.1 166);
+  --primary-foreground: oklch(1 0 0);
+  --secondary: oklch(0.955 0.014 165);
+  --secondary-foreground: oklch(0.32 0.03 165);
+  --muted: oklch(0.96 0.01 165);
+  --muted-foreground: oklch(0.5 0.02 165);
+  --accent: oklch(0.93 0.035 168);
+  --accent-foreground: oklch(0.3 0.025 166);
+  --destructive: oklch(0.52 0.17 26);
+  --destructive-foreground: oklch(0.99 0.005 60);
+  --border: oklch(0.89 0.012 165);
+  --input: oklch(0.9 0.012 165);
+  --ring: oklch(0.62 0.09 166);
+  --link: oklch(0.5 0.1 166);
+  --link-hover: oklch(0.44 0.09 166);
+
+  --chart-1: oklch(0.55 0.1 166);
+  --chart-2: oklch(0.62 0.08 205);
+  --chart-3: oklch(0.66 0.09 140);
+  --chart-4: oklch(0.5 0.07 250);
+  --chart-5: oklch(0.72 0.1 85);
+
+  --radius: 0.75rem;
+
+  --sidebar: oklch(0.975 0.008 165);
+  --sidebar-foreground: oklch(0.24 0.02 165);
+  --sidebar-primary: oklch(0.55 0.1 166);
+  --sidebar-primary-foreground: oklch(1 0 0);
+  --sidebar-accent: oklch(0.93 0.035 168);
+  --sidebar-accent-foreground: oklch(0.3 0.025 166);
+  --sidebar-border: oklch(0.89 0.012 165);
+  --sidebar-ring: oklch(0.62 0.09 166);
+
+  --font-body: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --font-title: ui-sans-serif, system-ui, -apple-system, "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --font-code: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
+    "Liberation Mono", "PingFang SC", monospace;
+
+  --glass-bg: oklch(1 0 0 / 0.58);
+  --glass-border: oklch(0.55 0.1 166 / 0.16);
+  --glass-highlight: inset 0 1px 0 0 rgb(255 255 255 / 0.6);
+  --glass-shadow: 0 24px 60px -40px oklch(0.4 0.06 172 / 0.55);
+  --glass-blur: 20px;
+  --glass-saturate: 170%;
+
+  --page-glow: radial-gradient(
+      62rem 42rem at 10% -10%,
+      oklch(0.88 0.06 168 / 0.5),
+      transparent 62%
+    ),
+    radial-gradient(
+      46rem 32rem at 94% 4%,
+      oklch(0.92 0.045 196 / 0.42),
+      transparent 58%
+    );
+  --noise-opacity: 0;
+}
+
+/* 2.3 mint dark ------------------------------------------------------- */
+html[data-theme="mint"].dark {
+  --background: oklch(0.185 0.014 165);
+  --foreground: oklch(0.95 0.01 165);
+  --card: oklch(0.225 0.016 165);
+  --card-foreground: oklch(0.95 0.01 165);
+  --popover: oklch(0.245 0.017 165);
+  --popover-foreground: oklch(0.95 0.01 165);
+  --primary: oklch(0.78 0.11 166);
+  --primary-foreground: oklch(0.2 0.02 165);
+  --secondary: oklch(0.28 0.018 165);
+  --secondary-foreground: oklch(0.93 0.01 165);
+  --muted: oklch(0.26 0.015 165);
+  --muted-foreground: oklch(0.74 0.018 165);
+  --accent: oklch(0.3 0.03 168);
+  --accent-foreground: oklch(0.96 0.01 165);
+  --destructive: oklch(0.7 0.16 22);
+  --destructive-foreground: oklch(0.2 0.03 25);
+  --border: oklch(1 0 0 / 12%);
+  --input: oklch(1 0 0 / 18%);
+  --ring: oklch(0.72 0.1 166);
+  --link: oklch(0.82 0.1 166);
+  --link-hover: oklch(0.88 0.09 166);
+
+  --chart-1: oklch(0.78 0.11 166);
+  --chart-2: oklch(0.76 0.09 205);
+  --chart-3: oklch(0.8 0.1 140);
+  --chart-4: oklch(0.72 0.08 250);
+  --chart-5: oklch(0.83 0.1 85);
+
+  --radius: 0.75rem;
+
+  --sidebar: oklch(0.21 0.015 165);
+  --sidebar-foreground: oklch(0.95 0.01 165);
+  --sidebar-primary: oklch(0.78 0.11 166);
+  --sidebar-primary-foreground: oklch(0.2 0.02 165);
+  --sidebar-accent: oklch(0.3 0.03 168);
+  --sidebar-accent-foreground: oklch(0.96 0.01 165);
+  --sidebar-border: oklch(1 0 0 / 12%);
+  --sidebar-ring: oklch(0.72 0.1 166);
+
+  --font-body: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --font-title: ui-sans-serif, system-ui, -apple-system, "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --font-code: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
+    "Liberation Mono", "PingFang SC", monospace;
+
+  --glass-bg: oklch(0.235 0.016 165 / 0.6);
+  --glass-border: rgb(255 255 255 / 0.1);
+  --glass-highlight: inset 0 1px 0 0 rgb(255 255 255 / 0.08);
+  --glass-shadow: 0 30px 70px -46px rgb(0 0 0 / 0.9);
+  --glass-blur: 22px;
+  --glass-saturate: 160%;
+
+  --page-glow: radial-gradient(
+      62rem 42rem at 8% -12%,
+      oklch(0.6 0.09 168 / 0.26),
+      transparent 60%
+    ),
+    radial-gradient(
+      48rem 34rem at 92% 2%,
+      oklch(0.55 0.08 196 / 0.2),
+      transparent 58%
+    );
+  --noise-opacity: 0;
+}
+
+/* 2.4 kraft light ----------------------------------------------------- */
+html[data-theme="kraft"] {
+  --background: oklch(0.945 0.022 85);
+  --foreground: oklch(0.29 0.028 65);
+  --card: oklch(0.975 0.014 85);
+  --card-foreground: oklch(0.29 0.028 65);
+  --popover: oklch(0.985 0.012 85);
+  --popover-foreground: oklch(0.29 0.028 65);
+  --primary: oklch(0.42 0.045 62);
+  --primary-foreground: oklch(0.98 0.01 85);
+  --secondary: oklch(0.9 0.024 82);
+  --secondary-foreground: oklch(0.33 0.03 65);
+  --muted: oklch(0.915 0.022 82);
+  --muted-foreground: oklch(0.49 0.022 70);
+  --accent: oklch(0.86 0.05 78);
+  --accent-foreground: oklch(0.3 0.03 62);
+  --destructive: oklch(0.49 0.15 30);
+  --destructive-foreground: oklch(0.99 0.008 85);
+  --border: oklch(0.85 0.025 80);
+  --input: oklch(0.86 0.026 80);
+  --ring: oklch(0.55 0.05 68);
+  --link: oklch(0.42 0.045 62);
+  --link-hover: oklch(0.36 0.05 62);
+
+  --chart-1: oklch(0.42 0.045 62);
+  --chart-2: oklch(0.55 0.07 45);
+  --chart-3: oklch(0.6 0.06 120);
+  --chart-4: oklch(0.5 0.05 250);
+  --chart-5: oklch(0.66 0.08 30);
+
+  --radius: 0.375rem;
+
+  --sidebar: oklch(0.93 0.022 85);
+  --sidebar-foreground: oklch(0.29 0.028 65);
+  --sidebar-primary: oklch(0.42 0.045 62);
+  --sidebar-primary-foreground: oklch(0.98 0.01 85);
+  --sidebar-accent: oklch(0.86 0.05 78);
+  --sidebar-accent-foreground: oklch(0.3 0.03 62);
+  --sidebar-border: oklch(0.85 0.025 80);
+  --sidebar-ring: oklch(0.55 0.05 68);
+
+  --font-body: ui-serif, "Songti SC", "Noto Serif SC", "SimSun", Georgia,
+    "Times New Roman", "PingFang SC", serif;
+  --font-title: ui-serif, "Songti SC", "Noto Serif SC", "SimSun", Georgia,
+    "Times New Roman", "PingFang SC", serif;
+  --font-code: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
+    "Liberation Mono", "Songti SC", monospace;
+
+  --glass-bg: oklch(0.975 0.014 85 / 0.66);
+  --glass-border: oklch(0.42 0.045 62 / 0.16);
+  --glass-highlight: inset 0 1px 0 0 rgb(255 252 244 / 0.7);
+  --glass-shadow: 0 20px 44px -34px oklch(0.35 0.04 60 / 0.5);
+  --glass-blur: 14px;
+  --glass-saturate: 120%;
+
+  --page-glow: radial-gradient(
+      70rem 46rem at 50% -22%,
+      oklch(0.99 0.02 88 / 0.55),
+      transparent 68%
+    ),
+    radial-gradient(
+      40rem 30rem at 96% 88%,
+      oklch(0.88 0.04 74 / 0.35),
+      transparent 60%
+    );
+  --noise-opacity: 0.035;
+}
+
+/* 2.5 kraft dark ------------------------------------------------------ */
+html[data-theme="kraft"].dark {
+  --background: oklch(0.195 0.016 65);
+  --foreground: oklch(0.92 0.018 82);
+  --card: oklch(0.24 0.018 65);
+  --card-foreground: oklch(0.92 0.018 82);
+  --popover: oklch(0.26 0.019 65);
+  --popover-foreground: oklch(0.92 0.018 82);
+  --primary: oklch(0.78 0.075 78);
+  --primary-foreground: oklch(0.2 0.02 65);
+  --secondary: oklch(0.3 0.02 68);
+  --secondary-foreground: oklch(0.9 0.018 82);
+  --muted: oklch(0.27 0.018 68);
+  --muted-foreground: oklch(0.73 0.02 75);
+  --accent: oklch(0.33 0.03 70);
+  --accent-foreground: oklch(0.94 0.018 82);
+  --destructive: oklch(0.68 0.14 28);
+  --destructive-foreground: oklch(0.2 0.03 30);
+  --border: oklch(1 0 0 / 12%);
+  --input: oklch(1 0 0 / 18%);
+  --ring: oklch(0.7 0.07 78);
+  --link: oklch(0.84 0.07 78);
+  --link-hover: oklch(0.9 0.06 78);
+
+  --chart-1: oklch(0.78 0.075 78);
+  --chart-2: oklch(0.72 0.08 45);
+  --chart-3: oklch(0.74 0.07 120);
+  --chart-4: oklch(0.7 0.06 250);
+  --chart-5: oklch(0.8 0.08 30);
+
+  --radius: 0.375rem;
+
+  --sidebar: oklch(0.22 0.016 65);
+  --sidebar-foreground: oklch(0.92 0.018 82);
+  --sidebar-primary: oklch(0.78 0.075 78);
+  --sidebar-primary-foreground: oklch(0.2 0.02 65);
+  --sidebar-accent: oklch(0.33 0.03 70);
+  --sidebar-accent-foreground: oklch(0.94 0.018 82);
+  --sidebar-border: oklch(1 0 0 / 12%);
+  --sidebar-ring: oklch(0.7 0.07 78);
+
+  --font-body: ui-serif, "Songti SC", "Noto Serif SC", "SimSun", Georgia,
+    "Times New Roman", "PingFang SC", serif;
+  --font-title: ui-serif, "Songti SC", "Noto Serif SC", "SimSun", Georgia,
+    "Times New Roman", "PingFang SC", serif;
+  --font-code: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
+    "Liberation Mono", "Songti SC", monospace;
+
+  --glass-bg: oklch(0.25 0.018 65 / 0.62);
+  --glass-border: rgb(255 255 255 / 0.1);
+  --glass-highlight: inset 0 1px 0 0 rgb(255 255 255 / 0.08);
+  --glass-shadow: 0 30px 70px -46px rgb(0 0 0 / 0.9);
+  --glass-blur: 16px;
+  --glass-saturate: 120%;
+
+  --page-glow: radial-gradient(
+      64rem 42rem at 50% -18%,
+      oklch(0.55 0.05 74 / 0.22),
+      transparent 66%
+    ),
+    radial-gradient(
+      38rem 28rem at 92% 90%,
+      oklch(0.4 0.04 60 / 0.28),
+      transparent 58%
+    );
+  --noise-opacity: 0.035;
+}
+
+/* 2.6 violet light · 紫藤暮光 --------------------------------------- */
+html[data-theme="violet"] {
+  --background: oklch(0.98 0.012 285);
+  --foreground: oklch(0.25 0.025 285);
+  --card: oklch(0.995 0.006 285);
+  --card-foreground: oklch(0.25 0.025 285);
+  --popover: oklch(0.998 0.005 285);
+  --popover-foreground: oklch(0.25 0.025 285);
+  --primary: oklch(0.55 0.16 292);
+  --primary-foreground: oklch(0.99 0.005 292);
+  --secondary: oklch(0.955 0.018 285);
+  --secondary-foreground: oklch(0.33 0.035 285);
+  --muted: oklch(0.96 0.012 285);
+  --muted-foreground: oklch(0.5 0.025 285);
+  --accent: oklch(0.925 0.04 292);
+  --accent-foreground: oklch(0.31 0.045 292);
+  --destructive: oklch(0.52 0.17 26);
+  --destructive-foreground: oklch(0.99 0.005 60);
+  --border: oklch(0.89 0.018 285);
+  --input: oklch(0.9 0.018 285);
+  --ring: oklch(0.6 0.14 292);
+  --link: oklch(0.5 0.16 292);
+  --link-hover: oklch(0.43 0.15 292);
+
+  --chart-1: oklch(0.55 0.16 292);
+  --chart-2: oklch(0.62 0.12 330);
+  --chart-3: oklch(0.62 0.1 250);
+  --chart-4: oklch(0.66 0.09 205);
+  --chart-5: oklch(0.72 0.1 85);
+
+  --radius: 0.75rem;
+
+  --sidebar: oklch(0.975 0.012 285);
+  --sidebar-foreground: oklch(0.25 0.025 285);
+  --sidebar-primary: oklch(0.55 0.16 292);
+  --sidebar-primary-foreground: oklch(0.99 0.005 292);
+  --sidebar-accent: oklch(0.925 0.04 292);
+  --sidebar-accent-foreground: oklch(0.31 0.045 292);
+  --sidebar-border: oklch(0.89 0.018 285);
+  --sidebar-ring: oklch(0.6 0.14 292);
+
+  --font-body: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --font-title: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --font-code: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
+    "Liberation Mono", "PingFang SC", monospace;
+
+  --glass-bg: oklch(1 0 0 / 0.6);
+  --glass-border: oklch(0.55 0.16 292 / 0.16);
+  --glass-highlight: inset 0 1px 0 0 rgb(255 255 255 / 0.65);
+  --glass-shadow: 0 24px 60px -40px oklch(0.45 0.12 292 / 0.5);
+  --glass-blur: 20px;
+  --glass-saturate: 165%;
+
+  --page-glow: radial-gradient(
+      62rem 42rem at 10% -10%,
+      oklch(0.88 0.075 292 / 0.42),
+      transparent 62%
+    ),
+    radial-gradient(
+      46rem 32rem at 94% 4%,
+      oklch(0.9 0.05 330 / 0.32),
+      transparent 58%
+    );
+  --noise-opacity: 0;
+}
+
+/* 2.7 violet dark · 紫藤暮光 ---------------------------------------- */
+html[data-theme="violet"].dark {
+  --background: oklch(0.18 0.02 285);
+  --foreground: oklch(0.95 0.012 285);
+  --card: oklch(0.225 0.025 285);
+  --card-foreground: oklch(0.95 0.012 285);
+  --popover: oklch(0.245 0.025 285);
+  --popover-foreground: oklch(0.95 0.012 285);
+  --primary: oklch(0.76 0.14 292);
+  --primary-foreground: oklch(0.2 0.03 285);
+  --secondary: oklch(0.28 0.03 285);
+  --secondary-foreground: oklch(0.93 0.018 285);
+  --muted: oklch(0.26 0.022 285);
+  --muted-foreground: oklch(0.74 0.025 285);
+  --accent: oklch(0.3 0.05 292);
+  --accent-foreground: oklch(0.96 0.018 292);
+  --destructive: oklch(0.7 0.16 22);
+  --destructive-foreground: oklch(0.2 0.03 25);
+  --border: oklch(1 0 0 / 12%);
+  --input: oklch(1 0 0 / 18%);
+  --ring: oklch(0.72 0.12 292);
+  --link: oklch(0.82 0.12 292);
+  --link-hover: oklch(0.88 0.1 292);
+
+  --chart-1: oklch(0.76 0.14 292);
+  --chart-2: oklch(0.74 0.12 330);
+  --chart-3: oklch(0.72 0.1 250);
+  --chart-4: oklch(0.76 0.09 205);
+  --chart-5: oklch(0.83 0.1 85);
+
+  --radius: 0.75rem;
+
+  --sidebar: oklch(0.21 0.022 285);
+  --sidebar-foreground: oklch(0.95 0.012 285);
+  --sidebar-primary: oklch(0.76 0.14 292);
+  --sidebar-primary-foreground: oklch(0.2 0.03 285);
+  --sidebar-accent: oklch(0.3 0.05 292);
+  --sidebar-accent-foreground: oklch(0.96 0.018 292);
+  --sidebar-border: oklch(1 0 0 / 12%);
+  --sidebar-ring: oklch(0.72 0.12 292);
+
+  --font-body: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --font-title: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --font-code: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
+    "Liberation Mono", "PingFang SC", monospace;
+
+  --glass-bg: oklch(0.235 0.025 285 / 0.62);
+  --glass-border: rgb(255 255 255 / 0.1);
+  --glass-highlight: inset 0 1px 0 0 rgb(255 255 255 / 0.08);
+  --glass-shadow: 0 30px 70px -46px rgb(0 0 0 / 0.9);
+  --glass-blur: 22px;
+  --glass-saturate: 160%;
+
+  --page-glow: radial-gradient(
+      62rem 42rem at 8% -12%,
+      oklch(0.6 0.12 292 / 0.24),
+      transparent 60%
+    ),
+    radial-gradient(
+      48rem 34rem at 92% 2%,
+      oklch(0.55 0.1 330 / 0.18),
+      transparent 58%
+    );
+  --noise-opacity: 0;
+}
+
+/* ------------------------------------------------------------------ *
+ * 3. 基础层
+ * ------------------------------------------------------------------ */
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html {
+    background-color: var(--background);
+    -webkit-text-size-adjust: 100%;
+    scroll-behavior: smooth;
+    scrollbar-gutter: stable;
+  }
+
+  body {
+    /* 背景交给 html，body 透明，负 z-index 的辉光层才可见 */
+    background-color: transparent;
+    color: var(--foreground);
+    font-family: var(--font-body);
+    font-synthesis-weight: none;
+    text-rendering: optimizeLegibility;
+    line-height: 1.7;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: var(--font-title);
+    letter-spacing: -0.012em;
+    text-wrap: balance;
+  }
+
+  /* 中文标点与断行：行首禁则 + 标点挤压（支持时生效） */
+  body {
+    line-break: strict;
+    text-spacing-trim: space-all;
+    font-kerning: normal;
+  }
+
+  ::selection {
+    background-color: var(--accent);
+    color: var(--accent-foreground);
+  }
+
+  /* 统一交互过渡 150–250ms */
+  a,
+  button,
+  summary,
+  [role="button"],
+  input,
+  textarea,
+  select {
+    transition-property: color, background-color, border-color, box-shadow,
+      transform, opacity, text-decoration-color;
+    transition-duration: var(--motion-standard);
+    transition-timing-function: var(--ease-maple);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  /* 切换主题时抑制整页过渡 */
+  body.theme-switching,
+  body.theme-switching *,
+  body.theme-switching *::before,
+  body.theme-switching *::after {
+    transition: none !important;
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * 4. 氛围层：薄荷辉光 / 纸张噪点
+ * ------------------------------------------------------------------ */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image: var(--page-glow);
+  background-repeat: no-repeat;
+}
+
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  opacity: var(--noise-opacity);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.86' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 160px 160px;
+  mix-blend-mode: multiply;
+}
+
+html.dark body::after {
+  mix-blend-mode: screen;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  body::after {
+    display: none;
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * 5. 玻璃拟态
+ *    默认不透明底色保底 → supports 升级 → reduced-transparency 回退
+ * ------------------------------------------------------------------ */
+@layer components {
+  .glass-panel {
+    background-color: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xl);
+    box-shadow: var(--glass-shadow);
+  }
+
+  .glass-panel-soft {
+    background-color: var(--card);
+    border: 1px solid var(--border);
+    box-shadow: none;
+  }
+
+  @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    .glass-panel {
+      background-color: var(--glass-bg);
+      border-color: var(--glass-border);
+      -webkit-backdrop-filter: blur(var(--glass-blur))
+        saturate(var(--glass-saturate));
+      backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+      box-shadow: var(--glass-shadow), var(--glass-highlight);
+    }
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    .glass-panel {
+      background-color: var(--card);
+      border-color: var(--border);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+      box-shadow: 0 1px 0 0 var(--border);
+    }
+  }
+
+  /* 暗色玻璃的白色细描边与顶部内高光 */
+  html.dark .glass-panel {
+    border-color: rgb(255 255 255 / 0.1);
+    box-shadow: var(--glass-shadow), inset 0 1px 0 0 rgb(255 255 255 / 0.08);
+  }
+
+  /* 顶栏 / 弹层等强玻璃 */
+  .glass-bar {
+    background-color: color-mix(in srgb, var(--background) 78%, transparent);
+    border-bottom: 1px solid var(--border);
+    -webkit-backdrop-filter: blur(18px) saturate(150%);
+    backdrop-filter: blur(18px) saturate(150%);
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    .glass-bar {
+      background-color: var(--background);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
+
+  /* 玻璃文字（标题渐变光泽） */
+  .glass-title {
+    background: linear-gradient(
+      100deg,
+      var(--foreground) 20%,
+      color-mix(in srgb, var(--primary) 65%, var(--foreground)) 62%,
+      var(--foreground) 96%
+    );
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * 6. 皮肤层微调（按 data-theme 作用域，不改 shadcn 组件默认）
+ *    写在 utilities 层：皮肤要能压过组件默认（rounded-full 等页面 utility
+ *    与 kraft 小圆角冲突时以皮肤为准），但仍是 0,2,x 特异性而非 !important。
+ * ------------------------------------------------------------------ */
+@layer utilities {
+  /* mint：大圆角 + 轻微上浮 */
+  html[data-theme="mint"] [data-slot="card"] {
+    border-radius: var(--radius-xl);
+    box-shadow: 0 1px 2px oklch(0.4 0.04 170 / 0.04);
+  }
+
+  html[data-theme="mint"] .card-interactive {
+    transition: transform var(--motion-slow) var(--ease-maple),
+      box-shadow var(--motion-slow) var(--ease-maple),
+      background-color var(--motion-slow) var(--ease-maple);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    html[data-theme="mint"] .card-interactive:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 22px 44px -28px oklch(0.5 0.09 166 / 0.5);
+    }
+
+    html[data-theme="kraft"] .card-interactive:hover {
+      box-shadow: 0 10px 20px -16px oklch(0.35 0.04 60 / 0.55);
+      border-color: color-mix(in srgb, var(--primary) 35%, var(--border));
+    }
+  }
+
+  html[data-theme="violet"] [data-slot="card"] {
+    border-radius: var(--radius-xl);
+    box-shadow: 0 1px 2px oklch(0.45 0.08 292 / 0.05);
+  }
+
+  html[data-theme="violet"] .card-interactive {
+    transition: transform var(--motion-slow) var(--ease-maple),
+      box-shadow var(--motion-slow) var(--ease-maple),
+      background-color var(--motion-slow) var(--ease-maple);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    html[data-theme="violet"] .card-interactive:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 22px 44px -28px oklch(0.5 0.14 292 / 0.45);
+    }
+  }
+
+  /* kraft：小圆角 + 细边 + 纸感阴影 */
+  html[data-theme="kraft"] [data-slot="card"] {
+    border-radius: var(--radius-lg);
+    box-shadow: inset 0 1px 0 0 rgb(255 252 244 / 0.65),
+      0 12px 22px -20px oklch(0.35 0.04 60 / 0.45);
+  }
+
+  html[data-theme="kraft"].dark [data-slot="card"] {
+    box-shadow: inset 0 1px 0 0 rgb(255 255 255 / 0.06),
+      0 14px 26px -22px rgb(0 0 0 / 0.8);
+  }
+
+  html[data-theme="kraft"] [data-slot="button"] {
+    border-radius: var(--radius-md);
+    letter-spacing: 0.02em;
+  }
+
+  /* 克制的胶囊只留给徽标/头像 */
+  html[data-theme="kraft"] [data-slot="button"][data-shape="pill"] {
+    border-radius: 9999px;
+  }
+
+  html[data-theme="kraft"] [data-slot="badge"] {
+    letter-spacing: 0.03em;
+  }
+
+  /* kraft 的标题高亮改为纸张色块，不用渐变下划线 */
+  html[data-theme="kraft"] .glass-title {
+    background: color-mix(in srgb, var(--accent) 72%, transparent);
+    -webkit-background-clip: border-box;
+    background-clip: border-box;
+    color: inherit;
+    box-shadow: inset 0 -0.14em 0 0 color-mix(in srgb, var(--accent) 85%, transparent);
+    padding-inline: 0.06em;
+  }
+
+  /* 纸感高亮不需要额外装饰线 */
+  html[data-theme="kraft"] .title-rule {
+    display: none;
+  }
+
+  html[data-theme="kraft"] h1,
+  html[data-theme="kraft"] h2,
+  html[data-theme="kraft"] h3 {
+    letter-spacing: 0.008em;
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * 7. 文章正文（prose）
+ *    放在 utilities 层：typography 插件的 .prose 在 components 层输出，
+ *    若同层会因源码顺序把我们重定义的 --tw-prose-* 覆盖回默认灰阶
+ *    （暗色下正文发暗、代码块底色错误），因此必须在更高层。
+ * ------------------------------------------------------------------ */
+@layer utilities {
+  .prose-maple {
+    --tw-prose-body: var(--foreground);
+    --tw-prose-headings: var(--foreground);
+    --tw-prose-lead: var(--muted-foreground);
+    --tw-prose-links: var(--link);
+    --tw-prose-bold: var(--foreground);
+    --tw-prose-counters: var(--muted-foreground);
+    --tw-prose-bullets: color-mix(in srgb, var(--muted-foreground) 55%, transparent);
+    --tw-prose-hr: var(--border);
+    --tw-prose-quotes: var(--foreground);
+    --tw-prose-quote-borders: var(--primary);
+    --tw-prose-captions: var(--muted-foreground);
+    --tw-prose-kbd: var(--foreground);
+    --tw-prose-code: var(--accent-foreground);
+    --tw-prose-pre-code: var(--foreground);
+    --tw-prose-pre-bg: var(--muted);
+    --tw-prose-th-borders: var(--border);
+    --tw-prose-td-borders: var(--border);
+
+    max-width: 44rem;
+    font-size: 1.0625rem;
+    line-height: 1.8;
+    line-break: strict;
+    text-wrap: pretty;
+    font-family: var(--font-body);
+  }
+
+  .prose-maple :where(p, li, dd) {
+    line-height: 1.8;
+  }
+
+  .prose-maple :where(h1, h2, h3, h4) {
+    font-family: var(--font-title);
+    scroll-margin-top: 6.5rem;
+    position: relative;
+  }
+
+  .prose-maple :where(h2) {
+    margin-top: 2.6em;
+    padding-bottom: 0.35em;
+    border-bottom: 1px solid var(--border);
+  }
+
+  /* 标题锚点 */
+  .prose-maple :where(h1, h2, h3, h4) > .anchor {
+    position: absolute;
+    inset-inline-start: -1.1em;
+    padding-inline-end: 0.25em;
+    color: var(--muted-foreground);
+    text-decoration: none;
+    opacity: 0;
+    transition: opacity var(--motion-quick) var(--ease-maple);
+  }
+
+  .prose-maple :where(h1, h2, h3, h4):hover > .anchor,
+  .prose-maple :where(h1, h2, h3, h4) > .anchor:focus-visible {
+    opacity: 1;
+  }
+
+  .prose-maple :where(a) {
+    color: var(--link);
+    text-decoration-line: underline;
+    text-decoration-thickness: 0.06em;
+    text-underline-offset: 0.24em;
+    text-decoration-color: color-mix(in srgb, var(--link) 40%, transparent);
+    font-weight: 500;
+  }
+
+  .prose-maple :where(a:hover) {
+    color: var(--link-hover);
+    text-decoration-color: currentColor;
+  }
+
+  .prose-maple :where(strong) {
+    font-weight: 650;
+  }
+
+  .prose-maple :where(blockquote) {
+    border-inline-start: 3px solid var(--primary);
+    background-color: color-mix(in srgb, var(--accent) 45%, transparent);
+    border-radius: var(--radius-md);
+    padding: 0.9em 1.15em;
+    font-style: normal;
+    quotes: "「" "」" "『" "』";
+  }
+
+  .prose-maple :where(blockquote p:first-of-type)::before {
+    content: none;
+  }
+
+  .prose-maple :where(code):not(:where(pre code)) {
+    background-color: var(--accent);
+    color: var(--accent-foreground);
+    border: 1px solid color-mix(in srgb, var(--primary) 14%, transparent);
+    border-radius: calc(var(--radius) * 0.5);
+    padding: 0.14em 0.4em;
+    font-size: 0.88em;
+    font-weight: 500;
+    font-family: var(--font-code);
+    word-break: break-word;
+  }
+
+  .prose-maple :where(code):not(:where(pre code))::before,
+  .prose-maple :where(code):not(:where(pre code))::after {
+    content: none;
+  }
+
+  .prose-maple :where(mark) {
+    background-color: var(--accent);
+    color: var(--accent-foreground);
+    border-radius: calc(var(--radius) * 0.35);
+    padding: 0.1em 0.28em;
+    box-decoration-break: clone;
+  }
+
+  .prose-maple :where(kbd) {
+    border: 1px solid var(--border);
+    border-bottom-width: 2px;
+    border-radius: calc(var(--radius) * 0.4);
+    background-color: var(--muted);
+    padding: 0.1em 0.4em;
+    font-size: 0.82em;
+    font-family: var(--font-code);
+  }
+
+  .prose-maple :where(hr) {
+    border-color: var(--border);
+    margin-block: 3em;
+  }
+
+  .prose-maple :where(table) {
+    display: block;
+    width: 100%;
+    overflow-x: auto;
+    border-collapse: collapse;
+    font-size: 0.94em;
+  }
+
+  .prose-maple :where(thead th) {
+    background-color: color-mix(in srgb, var(--muted) 80%, transparent);
+    font-family: var(--font-title);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .prose-maple :where(th, td) {
+    padding: 0.6em 0.9em;
+    border: 1px solid var(--border);
+    text-align: start;
+  }
+
+  .prose-maple :where(tbody tr:nth-child(even)) {
+    background-color: color-mix(in srgb, var(--muted) 45%, transparent);
+  }
+
+  .prose-maple :where(img, video) {
+    border-radius: var(--radius-lg);
+    border: 1px solid var(--border);
+  }
+
+  .prose-maple :where(figure) {
+    margin-block: 2em;
+  }
+
+  .prose-maple :where(figcaption) {
+    margin-top: 0.6em;
+    font-size: 0.85em;
+    color: var(--muted-foreground);
+    text-align: center;
+  }
+}
+
+/* 8. 代码块（rehype-pretty-code / shiki 双主题） ---------------------- */
+@layer utilities {
+  .prose-maple figure[data-rehype-pretty-code-figure] {
+    margin-block: 1.9em;
+  }
+
+  .prose-maple figure[data-rehype-pretty-code-figure] pre {
+    background-color: var(--shiki-light-bg, var(--muted));
+    color: var(--shiki-light, var(--foreground));
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 1.05rem 1.2rem;
+    overflow-x: auto;
+    font-size: 0.875rem;
+    line-height: 1.7;
+    tab-size: 2;
+  }
+
+  html.dark .prose-maple figure[data-rehype-pretty-code-figure] pre {
+    background-color: var(--shiki-dark-bg, var(--muted));
+    color: var(--shiki-dark, var(--foreground));
+  }
+
+  .prose-maple figure[data-rehype-pretty-code-figure] code {
+    display: grid;
+    background: none;
+    border: 0;
+    padding: 0;
+    font-family: var(--font-code);
+    counter-reset: line;
+  }
+
+  .prose-maple figure[data-rehype-pretty-code-figure] [data-line] {
+    padding-inline: 0.1rem;
+  }
+
+  html.dark .prose-maple figure[data-rehype-pretty-code-figure] pre code span {
+    color: var(--shiki-dark);
+  }
+
+  html.dark
+    .prose-maple
+    figure[data-rehype-pretty-code-figure]
+    pre
+    code[data-theme*=" "]
+    span {
+    color: var(--shiki-dark);
+    background-color: var(--shiki-dark-bg);
+  }
+
+  .prose-maple figure[data-rehype-pretty-code-figure] pre code span {
+    color: var(--shiki-light);
+  }
+
+  /* 行号 */
+  .prose-maple figure[data-rehype-pretty-code-figure] [data-line-numbers] > [data-line]::before {
+    counter-increment: line;
+    content: counter(line);
+    display: inline-block;
+    width: 1.6rem;
+    margin-inline-end: 0.9rem;
+    text-align: end;
+    color: var(--muted-foreground);
+    opacity: 0.6;
+  }
+
+  /* 代码块标题栏 */
+  .prose-maple figure[data-rehype-pretty-code-figure] figcaption[data-rehype-pretty-code-title] {
+    font-family: var(--font-code);
+    font-size: 0.78rem;
+    color: var(--muted-foreground);
+    background-color: color-mix(in srgb, var(--muted) 85%, transparent);
+    border: 1px solid var(--border);
+    border-bottom: 0;
+    border-start-start-radius: var(--radius-lg);
+    border-start-end-radius: var(--radius-lg);
+    padding: 0.5rem 1.1rem;
+  }
+
+  .prose-maple
+    figure[data-rehype-pretty-code-figure]
+    figcaption[data-rehype-pretty-code-title]
+    + pre {
+    border-start-start-radius: 0;
+    border-start-end-radius: 0;
+    margin-top: 0;
+  }
+}
+
+/* 8.5 轻量入场与交互反馈 ------------------------------------------- */
+@keyframes motion-page-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes motion-stagger-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes motion-check-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.motion-page {
+  animation: motion-page-in 360ms var(--ease-maple) backwards;
+}
+
+.motion-reveal {
+  animation: motion-stagger-in 480ms var(--ease-maple) backwards;
+  animation-delay: var(--motion-delay, 80ms);
+}
+
+.motion-stagger {
+  animation: motion-stagger-in 420ms var(--ease-maple) backwards;
+  animation-delay: calc(60ms + min(var(--motion-index, 0), 6) * 45ms);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .group\/post-card:hover {
+    transform: translateY(-3px);
+  }
+}
+
+.group\/post-card:focus-within {
+  transform: translateY(-2px);
+}
+
+/* 卡片高光：只在悬停时扫过一次，不持续吸引注意力 */
+.group\/post-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: linear-gradient(
+    112deg,
+    transparent 28%,
+    color-mix(in srgb, var(--primary) 9%, transparent) 48%,
+    transparent 68%
+  );
+  transform: translateX(-120%);
+  transition: transform 700ms var(--ease-maple);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .group\/post-card:hover::after,
+  .group\/post-card:focus-within::after {
+    transform: translateX(120%);
+  }
+
+  .group\/button:hover > svg {
+    transform: translateX(1px);
+  }
+}
+
+.group\/button > svg {
+  transition: transform var(--motion-standard) var(--ease-maple);
+}
+
+[aria-current="page"] > svg {
+  animation: motion-check-in 260ms var(--ease-maple) backwards;
+}
+
+/* 9. 动效降级 --------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  html[data-theme="mint"] .card-interactive:hover,
+  .hover-lift:hover,
+  .group\/post-card:hover,
+  .group\/post-card:focus-within,
+  .group\/post-card:hover::after,
+  .group\/post-card:focus-within::after,
+  .group\/button:hover > svg {
+    transform: none !important;
+  }
+}
+
+/* 10. 小工具 --------------------------------------------------------- */
+@layer utilities {
+  .hover-lift {
+    transition: transform var(--motion-slow) var(--ease-maple),
+      box-shadow var(--motion-slow) var(--ease-maple);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .hover-lift:hover {
+      transform: translateY(-2px);
+    }
+  }
+
+  .text-balance {
+    text-wrap: balance;
+  }
+
+  .text-pretty {
+    text-wrap: pretty;
+  }
+
+  .surface-grid {
+    background-image: linear-gradient(
+        to right,
+        color-mix(in srgb, var(--border) 60%, transparent) 1px,
+        transparent 1px
+      ),
+      linear-gradient(
+        to bottom,
+        color-mix(in srgb, var(--border) 60%, transparent) 1px,
+        transparent 1px
+      );
+    background-size: 44px 44px;
+    mask-image: radial-gradient(70% 60% at 50% 0%, black 10%, transparent 78%);
+  }
+}

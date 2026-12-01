@@ -1,0 +1,605 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  ErrorCode,
+  type AssignSeriesInput,
+  type AssignSeriesResultDto,
+  type AutosaveInput,
+  type CreatePostInput,
+  type Paginated,
+  type PostDetailDto,
+  type PostListItemDto,
+  type PostListQuery,
+  type UpdatePostInput,
+  type Viewer,
+  type Visibility,
+} from '@maple/shared';
+import { PrismaService } from '../../common/prisma/prisma.service.js';
+import { selectProvidedFields } from '../../common/patch/provided-fields.js';
+import { PostAccessService } from '../../common/visibility/post-access.service.js';
+import { findAvailableSlug, normalizeSlug, slugifyName, slugifyTitle } from '../../common/slug/slug.util.js';
+import { SearchIndexService } from '../search/search-index.service.js';
+import { SpacesService } from '../spaces/spaces.service.js';
+import {
+  AUTOSAVE_CONFLICT_MESSAGE,
+  applyAutosave,
+  parseAutosaveUpdatedAt,
+  pickAutosaveFields,
+  type AutosaveStore,
+} from './autosave.util.js';
+import {
+  POST_DETAIL_SELECT,
+  POST_LIST_SELECT,
+  POST_NEIGHBOR_SELECT,
+  toPostDetailDto,
+  toPostListItemDto,
+  type PostDetailRecord,
+  type PostNeighborRecord,
+} from './post.mapper.js';
+import type { Prisma } from '../../generated/prisma/client.js';
+
+interface SeriesResolution {
+  seriesId: string | null;
+  seriesOrder: number | null;
+}
+
+/** 修改类接口需要的最小文章信息 */
+interface PostRef {
+  id: string;
+  spaceId: string;
+  status: 'draft' | 'published';
+  publishedAt: Date | null;
+}
+
+/**
+ * 文章读写。
+ *
+ * 可见性唯一入口：所有查询都拼 PostAccessService.whereFor(viewer) 的结果，
+ * 详情再走 assertReadable，保证私密 / 草稿对匿名一律 404（绝不 403）。
+ */
+@Injectable()
+export class PostsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly spaces: SpacesService,
+    private readonly postAccess: PostAccessService,
+    private readonly searchIndex: SearchIndexService,
+  ) {}
+
+  async list(
+    spaceSlug: string,
+    query: PostListQuery,
+    viewer: Viewer,
+  ): Promise<Paginated<PostListItemDto>> {
+    const space = await this.spaces.requireReadable(spaceSlug, viewer);
+
+    const where: Prisma.PostWhereInput = {
+      spaceId: space.id,
+      ...this.postAccess.whereFor(viewer),
+    };
+    if (query.tagSlug) {
+      where.postTags = { some: { tag: { slug: query.tagSlug } } };
+    }
+    if (query.seriesSlug) {
+      where.series = { slug: query.seriesSlug };
+    }
+    // 批量挑选系列文章用：只看尚未归集任何系列的文章（只收窄结果集，不影响可见性）
+    if (query.noSeries === 'true') {
+      where.series = null;
+    }
+    // 匿名请求里的 status 一律忽略：whereFor 已锁定 published，
+    // 若直接覆盖会把草稿泄露给匿名访客
+    if (query.status && viewer.canEdit) {
+      where.status = query.status;
+    }
+
+    const [total, rows] = await this.prisma.$transaction([
+      this.prisma.post.count({ where }),
+      this.prisma.post.findMany({
+        where,
+        select: POST_LIST_SELECT,
+        orderBy: [
+          { publishedAt: { sort: 'desc', nulls: 'last' } },
+          { createdAt: 'desc' },
+        ],
+        skip: (query.page - 1) * query.pageSize,
+        take: query.pageSize,
+      }),
+    ]);
+
+    return {
+      items: rows.map(toPostListItemDto),
+      page: query.page,
+      pageSize: query.pageSize,
+      total,
+      totalPages: total === 0 ? 0 : Math.ceil(total / query.pageSize),
+    };
+  }
+
+  async getDetail(spaceSlug: string, postSlug: string, viewer: Viewer): Promise<PostDetailDto> {
+    // 先校验空间本身，私有空间对匿名直接 404，不暴露文章是否存在
+    const space = await this.spaces.requireReadable(spaceSlug, viewer);
+    const post = await this.prisma.post.findUnique({
+      where: { spaceId_slug: { spaceId: space.id, slug: postSlug } },
+      select: POST_DETAIL_SELECT,
+    });
+    this.postAccess.assertReadable(post, viewer);
+
+    const [prev, next] = await Promise.all([
+      this.findNeighbor(post, 'prev', viewer),
+      this.findNeighbor(post, 'next', viewer),
+    ]);
+
+    return toPostDetailDto(post, prev, next);
+  }
+
+  async create(spaceSlug: string, input: CreatePostInput, viewer: Viewer): Promise<PostDetailDto> {
+    const space = await this.spaces.requireReadable(spaceSlug, viewer);
+    const { seriesId, seriesOrder } = await this.resolveSeries(
+      space.id,
+      input.seriesId,
+      input.seriesOrder,
+    );
+    const tagIds = await this.resolveTagIds(space.id, input.tagIds, input.tagNames);
+    await this.assertCoverImage(input.coverImageId);
+
+    const slug = await this.allocateSlug(space.id, input.slug, input.title);
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      const post = await tx.post.create({
+        data: {
+          spaceId: space.id,
+          slug,
+          title: input.title,
+          summary: input.summary ?? '',
+          contentMd: input.contentMd,
+          visibility: input.visibility,
+          status: input.status,
+          seriesId,
+          seriesOrder,
+          coverImageId: input.coverImageId ?? null,
+          // 发布即写发布时间；草稿保持空值，恢复发布时再补
+          publishedAt: input.status === 'published' ? new Date() : null,
+        },
+        select: { id: true },
+      });
+
+      if (tagIds && tagIds.length > 0) {
+        await tx.postTag.createMany({
+          data: tagIds.map((tagId) => ({ postId: post.id, tagId })),
+          skipDuplicates: true,
+        });
+      }
+
+      return post;
+    });
+
+    await this.searchIndex.refresh(created.id);
+    return this.loadDetail(created.id, viewer);
+  }
+
+  async update(id: string, input: UpdatePostInput, viewer: Viewer): Promise<PostDetailDto> {
+    const existing = await this.requirePost(id);
+    // PATCH 语义：只写「显式提供」的字段（selectProvidedFields 按 !== undefined 判定，
+    // 空串 / 0 / false 都是合法值）。绝不把整个 input 展开进 data，
+    // 也绝不依赖入参 schema 不注入默认值——正文被清空是不可逆的数据丢失。
+    const patch = selectProvidedFields(input);
+    const data: Prisma.PostUncheckedUpdateInput = {};
+
+    if (patch.title !== undefined) {
+      data.title = patch.title;
+    }
+    if (patch.summary !== undefined) {
+      data.summary = patch.summary;
+    }
+    if (patch.contentMd !== undefined) {
+      // 只有客户端显式提交了正文才写库；空串是「有意清空」而非「未提供」
+      data.contentMd = patch.contentMd;
+    }
+    if (patch.visibility !== undefined) {
+      data.visibility = patch.visibility;
+    }
+    if (patch.coverImageId !== undefined) {
+      await this.assertCoverImage(patch.coverImageId);
+      data.coverImageId = patch.coverImageId ?? null;
+    }
+    if (patch.seriesId !== undefined) {
+      const resolved = await this.resolveSeries(existing.spaceId, patch.seriesId, patch.seriesOrder);
+      data.seriesId = resolved.seriesId;
+      data.seriesOrder = resolved.seriesOrder;
+    } else if (patch.seriesOrder !== undefined) {
+      data.seriesOrder = patch.seriesOrder;
+    }
+    if (patch.status !== undefined) {
+      data.status = patch.status;
+      if (patch.status === 'published') {
+        // 首次发布补发布时间；已发布过的文章保留原发布时间
+        if (!existing.publishedAt) {
+          data.publishedAt = new Date();
+        }
+      } else {
+        // 撤回草稿：清空发布时间
+        data.publishedAt = null;
+      }
+    }
+    if (patch.slug !== undefined) {
+      const base = normalizeSlug(patch.slug) ?? slugifyTitle(patch.title ?? '');
+      data.slug = await this.allocateSlug(
+        existing.spaceId,
+        base,
+        patch.title ?? base,
+        existing.id,
+      );
+    }
+
+    const tagIds = await this.resolveTagIds(existing.spaceId, patch.tagIds, patch.tagNames);
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.post.update({ where: { id }, data });
+      if (tagIds !== null) {
+        // 先清旧关联再插入，保证标签集合与请求完全一致
+        await tx.postTag.deleteMany({ where: { postId: id } });
+        if (tagIds.length > 0) {
+          await tx.postTag.createMany({
+            data: tagIds.map((tagId) => ({ postId: id, tagId })),
+            skipDuplicates: true,
+          });
+        }
+      }
+    });
+
+    await this.searchIndex.refresh(id);
+    return this.loadDetail(id, viewer);
+  }
+
+  async remove(id: string): Promise<void> {
+    await this.requirePost(id);
+    // PostTag 与 ShareLink 都是 onDelete: Cascade，删除文章即级联清理
+    await this.prisma.post.delete({ where: { id } });
+  }
+
+  async setVisibility(
+    id: string,
+    visibility: Visibility,
+    viewer: Viewer,
+  ): Promise<PostDetailDto> {
+    const post = await this.requirePost(id);
+    if (post.status !== 'published') {
+      throw new ConflictException({
+        statusCode: 409,
+        code: ErrorCode.CONFLICT,
+        message: '草稿文章不能切换可见性，请先发布后再切换',
+      });
+    }
+
+    await this.prisma.post.update({ where: { id }, data: { visibility } });
+    await this.searchIndex.refresh(id);
+    return this.loadDetail(id, viewer);
+  }
+
+  /**
+   * 批量加入 / 移出系列。
+   *
+   * 全部校验先于写入，并在同一事务里逐篇落库：文章与系列不同空间时整批失败，
+   * 不会出现「一半进了系列、一半没进」的中间态。正文未变，因此不刷搜索索引。
+   */
+  async assignSeries(input: AssignSeriesInput): Promise<AssignSeriesResultDto> {
+    // 去重后以请求里的 ids 顺序为编号顺序（findMany 的返回顺序不作依赖）
+    const ids = [...new Set(input.ids)];
+    const rows = await this.prisma.post.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, spaceId: true },
+    });
+    const byId = new Map(rows.map((row) => [row.id, row] as const));
+    const posts = ids.map((id) => {
+      const post = byId.get(id);
+      if (!post) {
+        throw new NotFoundException({
+          statusCode: 404,
+          code: ErrorCode.NOT_FOUND,
+          message: '部分文章不存在或已被删除，请刷新后重试',
+        });
+      }
+      return post;
+    });
+
+    let seriesId: string | null = null;
+    if (input.seriesId !== null) {
+      // resolveSeries 会校验系列存在且与文章同属一个空间，不匹配直接 400
+      for (const post of posts) {
+        const resolved = await this.resolveSeries(post.spaceId, input.seriesId, null);
+        seriesId = resolved.seriesId;
+      }
+    }
+
+    // 移出系列时序号一并清空；未给 startOrder 则保 null，详情页回退到发布时间序
+    const useOrder = seriesId !== null && input.startOrder !== undefined;
+    const startOrder = input.startOrder ?? 0;
+    await this.prisma.$transaction(
+      posts.map((post, index) =>
+        this.prisma.post.update({
+          where: { id: post.id },
+          data: {
+            seriesId,
+            seriesOrder: useOrder ? startOrder + index : null,
+          },
+        }),
+      ),
+    );
+
+    return { updated: posts.length };
+  }
+
+  /** 自动保存：updatedAt 乐观并发（单条条件 UPDATE），冲突 409 并回传库内最新 updatedAt */
+  async autosave(id: string, input: AutosaveInput): Promise<{ updatedAt: string }> {
+    // 同 update：只写显式提供的字段，未提交的字段保持库内原值
+    const patch = selectProvidedFields(input);
+    const data: Prisma.PostUncheckedUpdateInput = {};
+    for (const field of pickAutosaveFields(patch)) {
+      if (field === 'title' && patch.title !== undefined) {
+        data.title = patch.title;
+      }
+      if (field === 'summary' && patch.summary !== undefined) {
+        data.summary = patch.summary;
+      }
+      if (field === 'contentMd' && patch.contentMd !== undefined) {
+        data.contentMd = patch.contentMd;
+      }
+    }
+
+    if (Object.keys(data).length === 0) {
+      const post = await this.prisma.post.findUnique({
+        where: { id },
+        select: { updatedAt: true },
+      });
+      if (!post) {
+        throw this.postNotFound();
+      }
+      return { updatedAt: post.updatedAt.toISOString() };
+    }
+
+    const expected = parseAutosaveUpdatedAt(input.updatedAt);
+    const result = expected
+      ? await applyAutosave(
+          // Prisma 条件 updateMany 与 AutosaveStore 结构一致，仅参数类型更窄
+          this.prisma.post as unknown as AutosaveStore,
+          id,
+          expected,
+          data as Record<string, unknown>,
+        )
+      : await this.latestAutosaveState(id);
+
+    if (!result.ok) {
+      if (result.missing) {
+        throw this.postNotFound();
+      }
+      throw new ConflictException({
+        statusCode: 409,
+        code: ErrorCode.CONFLICT,
+        message: AUTOSAVE_CONFLICT_MESSAGE,
+        details: { updatedAt: result.latestUpdatedAt.toISOString() },
+      });
+    }
+
+    await this.searchIndex.refresh(id);
+    return { updatedAt: result.updatedAt.toISOString() };
+  }
+
+  /** 非法 updatedAt / 冲突时回读库内最新状态，与手工 check-then-act 的响应体保持一致 */
+  private async latestAutosaveState(
+    id: string,
+  ): Promise<
+    | { ok: false; missing: true }
+    | { ok: false; missing: false; conflict: true; latestUpdatedAt: Date }
+  > {
+    const post = await this.prisma.post.findUnique({ where: { id }, select: { updatedAt: true } });
+    if (!post) {
+      return { ok: false, missing: true };
+    }
+    return { ok: false, missing: false, conflict: true, latestUpdatedAt: post.updatedAt };
+  }
+
+  /** 详情统一出口：修改类接口写完后都从这里回读，保证 DTO 一致 */
+  private async loadDetail(id: string, viewer: Viewer): Promise<PostDetailDto> {
+    const post = await this.prisma.post.findUnique({
+      where: { id },
+      select: POST_DETAIL_SELECT,
+    });
+    this.postAccess.assertReadable(post, viewer);
+
+    const [prev, next] = await Promise.all([
+      this.findNeighbor(post, 'prev', viewer),
+      this.findNeighbor(post, 'next', viewer),
+    ]);
+
+    return toPostDetailDto(post, prev, next);
+  }
+
+  /**
+   * 相邻文章：
+   * - 属于系列且有序号 → 同系列按 seriesOrder 相邻
+   * - 否则按 publishedAt 相邻（无发布时间即孤立，返回 null）
+   * 两条路径都叠加 whereFor(viewer)，匿名不会看到草稿或私密文章
+   */
+  private async findNeighbor(
+    post: PostDetailRecord,
+    direction: 'prev' | 'next',
+    viewer: Viewer,
+  ): Promise<PostNeighborRecord | null> {
+    const isPrev = direction === 'prev';
+    const base: Prisma.PostWhereInput = {
+      spaceId: post.spaceId,
+      id: { not: post.id },
+      ...this.postAccess.whereFor(viewer),
+    };
+
+    if (post.seriesId && post.seriesOrder !== null) {
+      const orderBy: Prisma.PostOrderByWithRelationInput[] = isPrev
+        ? [{ seriesOrder: 'desc' }, { publishedAt: 'desc' }]
+        : [{ seriesOrder: 'asc' }, { publishedAt: 'asc' }];
+
+      return this.prisma.post.findFirst({
+        where: {
+          ...base,
+          seriesId: post.seriesId,
+          seriesOrder: isPrev ? { lt: post.seriesOrder } : { gt: post.seriesOrder },
+        },
+        orderBy,
+        select: POST_NEIGHBOR_SELECT,
+      });
+    }
+
+    if (!post.publishedAt) {
+      return null;
+    }
+
+    return this.prisma.post.findFirst({
+      where: {
+        ...base,
+        publishedAt: isPrev ? { lt: post.publishedAt } : { gt: post.publishedAt },
+      },
+      orderBy: { publishedAt: isPrev ? 'desc' : 'asc' },
+      select: POST_NEIGHBOR_SELECT,
+    });
+  }
+
+  /** 显式 slug 优先；否则标题转写；同空间冲突自动追加 -2 / -3 */
+  private async allocateSlug(
+    spaceId: string,
+    requestedSlug: string | undefined,
+    title: string,
+    excludePostId?: string,
+  ): Promise<string> {
+    const base = requestedSlug ? (normalizeSlug(requestedSlug) ?? slugifyTitle(title)) : slugifyTitle(title);
+
+    return findAvailableSlug(base, async (candidate) => {
+      const clash = await this.prisma.post.findUnique({
+        where: { spaceId_slug: { spaceId, slug: candidate } },
+        select: { id: true },
+      });
+      return clash !== null && clash.id !== excludePostId;
+    });
+  }
+
+  private async resolveSeries(
+    spaceId: string,
+    seriesId: string | null | undefined,
+    seriesOrder: number | null | undefined,
+  ): Promise<SeriesResolution> {
+    if (!seriesId) {
+      return { seriesId: null, seriesOrder: seriesOrder ?? null };
+    }
+
+    const series = await this.prisma.series.findUnique({
+      where: { id: seriesId },
+      select: { id: true, spaceId: true },
+    });
+    if (!series || series.spaceId !== spaceId) {
+      throw new BadRequestException({
+        statusCode: 400,
+        code: ErrorCode.VALIDATION_ERROR,
+        message: '系列不属于当前空间或不存在',
+      });
+    }
+
+    return { seriesId: series.id, seriesOrder: seriesOrder ?? null };
+  }
+
+  /**
+   * 解析标签：
+   * - 两者都未传 → 返回 null，表示「不改动标签」
+   * - tagIds 必须全部属于该空间；tagNames 按 (spaceId, slug) upsert 复用旧标签
+   * - 纯符号标签名转写为空，直接跳过
+   */
+  private async resolveTagIds(
+    spaceId: string,
+    tagIds: string[] | undefined,
+    tagNames: string[] | undefined,
+  ): Promise<string[] | null> {
+    if (tagIds === undefined && tagNames === undefined) {
+      return null;
+    }
+
+    const resolved = new Set<string>();
+
+    if (tagIds && tagIds.length > 0) {
+      const uniqueIds = [...new Set(tagIds)];
+      const tags = await this.prisma.tag.findMany({
+        where: { id: { in: uniqueIds }, spaceId },
+        select: { id: true },
+      });
+      if (tags.length !== uniqueIds.length) {
+        throw new BadRequestException({
+          statusCode: 400,
+          code: ErrorCode.VALIDATION_ERROR,
+          message: '存在不属于当前空间的标签',
+        });
+      }
+      for (const tag of tags) {
+        resolved.add(tag.id);
+      }
+    }
+
+    for (const rawName of tagNames ?? []) {
+      const name = rawName.trim();
+      if (!name) {
+        continue;
+      }
+      const slug = slugifyName(name);
+      if (!slug) {
+        continue;
+      }
+      const tag = await this.prisma.tag.upsert({
+        where: { spaceId_slug: { spaceId, slug } },
+        update: {},
+        create: { spaceId, name, slug },
+        select: { id: true },
+      });
+      resolved.add(tag.id);
+    }
+
+    return [...resolved];
+  }
+
+  /** 封面图必须存在，否则数据库外键会抛不可读的 500 */
+  private async assertCoverImage(coverImageId: string | null | undefined): Promise<void> {
+    if (!coverImageId) {
+      return;
+    }
+
+    const image = await this.prisma.image.findUnique({
+      where: { id: coverImageId },
+      select: { id: true },
+    });
+    if (!image) {
+      throw new BadRequestException({
+        statusCode: 400,
+        code: ErrorCode.VALIDATION_ERROR,
+        message: '封面图片不存在',
+      });
+    }
+  }
+
+  private async requirePost(id: string): Promise<PostRef> {
+    const post = await this.prisma.post.findUnique({
+      where: { id },
+      select: { id: true, spaceId: true, status: true, publishedAt: true },
+    });
+    if (!post) {
+      throw this.postNotFound();
+    }
+    return post;
+  }
+
+  private postNotFound(): NotFoundException {
+    return new NotFoundException({
+      statusCode: 404,
+      code: ErrorCode.NOT_FOUND,
+      message: '文章不存在',
+    });
+  }
+}

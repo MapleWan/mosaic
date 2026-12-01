@@ -1,0 +1,1574 @@
+"use client";
+
+/**
+ * 写作页宿主：负责三件事
+ * 1. 挂载编辑器（next/dynamic + ssr:false）并做 markdown ↔ 外部 state 的单向同步；
+ * 2. 自动保存编排（1.5s 防抖：文本走 autosave 乐观并发，结构字段走 PATCH）；
+ * 3. 元信息面板、发布 / 可见性 / 删除、冲突处理与离开保护。
+ *
+ * 状态真实性的关键约定：
+ * - savedDraft 只记录「服务端已确认」的快照，请求期间的新输入不会被误标为已保存；
+ * - 任何写操作成功后都用响应的 updatedAt 更新乐观锁基准；
+ * - 离开页面（客户端导航 / 后退 / 刷新）前必须先把待保存内容 flush 出去：
+ *   App Router 的客户端导航不触发 beforeunload，只靠 beforeunload 会静默丢稿；
+ * - URL 别名（slug）参与结构字段自动保存；留空时先本地按标题生成候选，
+ *   纯中文标题本地无拼音能力，交给服务端（新建）或沿用当前别名（编辑）。
+ */
+import * as React from "react";
+import dynamic from "next/dynamic";
+import { usePathname, useRouter } from "next/navigation";
+import {
+  ArrowLeftIcon,
+  CircleAlertIcon,
+  EyeIcon,
+  ImagePlusIcon,
+  Loader2Icon,
+  PanelRightIcon,
+  RotateCcwIcon,
+  SaveIcon,
+  SendIcon,
+  Undo2Icon,
+} from "lucide-react";
+import { toast } from "sonner";
+import type {
+  PostDetailDto,
+  SeriesDto,
+  TagDto,
+  UpdatePostInput,
+  Visibility,
+} from "@maple/shared";
+
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import { ApiClientError, apiPath, csrfHeadersSync, toErrorMessage } from "@/lib/api/client";
+import {
+  autosavePost,
+  createPost,
+  deletePost,
+  extractFieldErrors,
+  fetchPost,
+  imageSrc,
+  readConflictUpdatedAt,
+  setPostVisibility,
+  updatePost,
+} from "@/lib/api/editor";
+import { formatDateTime } from "@/lib/format";
+import { slugCandidateFromTitle } from "@/lib/slug";
+import { cn } from "@/lib/utils";
+
+import { MarkdownPreview } from "./markdown-preview";
+import { MetaPanel } from "./meta-panel";
+import type {
+  EditorApi,
+  EditorMeta,
+  EditorMode,
+  EditorPostSnapshot,
+  EditorStatus,
+  FieldErrors,
+  SaveState,
+} from "./types";
+
+const AUTOSAVE_DELAY = 1500;
+/** 可重试失败的退避：2s → 4s → 8s → 16s → 32s，超过上限就停下来等用户点「重试保存」 */
+const RETRY_BASE_DELAY = 2000;
+const RETRY_MAX_ATTEMPTS = 5;
+/** keepalive 规范上限 64KB：超限部分浏览器直接抛错，所以超限时只提示不发送 */
+const KEEPALIVE_MAX_BYTES = 64 * 1024;
+
+/** 停留确认的目标：站内链接 or 浏览器后退/前进 */
+type LeaveIntent = { href: string; fromHistory: boolean };
+
+const MilkdownEditor = dynamic(
+  () => import("./milkdown-editor").then((mod) => mod.MilkdownEditor),
+  {
+    ssr: false,
+    loading: () => <EditorSkeleton />,
+  },
+);
+
+function EditorSkeleton() {
+  return (
+    <div className="space-y-3 py-6" role="status" aria-label="编辑器加载中">
+      <div className="h-4 w-2/3 animate-pulse rounded bg-muted" />
+      <div className="h-4 w-full animate-pulse rounded bg-muted" />
+      <div className="h-4 w-5/6 animate-pulse rounded bg-muted" />
+      <div className="h-24 w-full animate-pulse rounded-md bg-muted" />
+      <p className="text-xs text-muted-foreground">编辑器加载中…</p>
+    </div>
+  );
+}
+
+/* --------------------------------- 模型 --------------------------------- */
+
+type Draft = {
+  title: string;
+  slug: string;
+  summary: string;
+  contentMd: string;
+  tagNames: string[];
+  seriesId: string | null;
+  seriesOrder: string;
+  visibility: Visibility;
+  coverImageId: string | null;
+};
+
+type ConflictInfo = { remoteUpdatedAt: string | null };
+
+function metaToDraft(meta: EditorMeta, contentMd: string): Draft {
+  return {
+    title: meta.title,
+    slug: meta.slug,
+    summary: meta.summary,
+    contentMd,
+    tagNames: meta.tagNames,
+    seriesId: meta.seriesId,
+    seriesOrder: meta.seriesOrder,
+    visibility: meta.visibility,
+    coverImageId: meta.cover?.id ?? null,
+  };
+}
+
+function sameStringArray(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  return a.every((value, index) => value === b[index]);
+}
+
+function sameText(a: Draft, b: Draft): boolean {
+  return a.title === b.title && a.summary === b.summary && a.contentMd === b.contentMd;
+}
+
+function sameStructure(a: Draft, b: Draft): boolean {
+  return (
+    a.slug.trim() === b.slug.trim() &&
+    a.seriesId === b.seriesId &&
+    a.seriesOrder.trim() === b.seriesOrder.trim() &&
+    a.visibility === b.visibility &&
+    a.coverImageId === b.coverImageId &&
+    sameStringArray(a.tagNames, b.tagNames)
+  );
+}
+
+/**
+ * 重试策略：409 有自己的冲突流程；401/403/413/422 重试多少次也不会成功，
+ * 网络中断 / 5xx / 限流才是值得退避重试的。
+ */
+function isRetryableError(error: unknown): boolean {
+  if (!(error instanceof ApiClientError)) return true;
+  if (error.code === "NETWORK_ERROR") return true;
+  return error.status >= 500 || error.status === 408 || error.status === 429;
+}
+
+function sameDraft(a: Draft, b: Draft): boolean {
+  return sameText(a, b) && sameStructure(a, b);
+}
+
+/** 粗略字数：去掉 Markdown 标记与空白后的字符数 */
+function countChars(markdown: string): number {
+  const text = markdown
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/`[^`]*`/g, " ")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/[#>*_~|]/g, " ");
+  return text.replace(/\s+/g, "").length;
+}
+
+function parseSeriesOrder(raw: string): { value: number | null; error?: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) return { value: null };
+  const parsed = Number(trimmed);
+  if (!Number.isInteger(parsed) || parsed < 0) {
+    return { value: null, error: "序号需要是非负整数" };
+  }
+  return { value: parsed };
+}
+
+/**
+ * 显式提交时的 slug：输入优先；留空时按标题生成本地候选。
+ * 纯中文 / emoji 标题在浏览器侧拿不到拼音（后端有 pinyin-pro），返回 undefined，
+ * 由调用方决定交给服务端生成（新建）还是沿用当前别名（编辑）。
+ */
+function resolveSubmitSlug(draft: Draft): string | undefined {
+  const raw = draft.slug.trim();
+  if (raw) return raw;
+  return slugCandidateFromTitle(draft.title) ?? undefined;
+}
+
+/* --------------------------------- 组件 --------------------------------- */
+
+export type EditorHostProps = {
+  mode: EditorMode;
+  space: { id: string; slug: string; name: string };
+  tags: TagDto[];
+  series: SeriesDto[];
+  /** edit 模式必传：服务端文章快照 */
+  post?: EditorPostSnapshot;
+};
+
+export function EditorHost({ mode, space, tags, series, post }: EditorHostProps) {
+  const router = useRouter();
+  const pathname = usePathname();
+
+  const initialMeta = React.useMemo<EditorMeta>(
+    () => ({
+      title: post?.title ?? "",
+      slug: post?.slug ?? "",
+      summary: post?.summary ?? "",
+      tagNames: post?.tagNames ?? [],
+      seriesId: post?.seriesId ?? null,
+      seriesOrder: post?.seriesOrder == null ? "" : String(post.seriesOrder),
+      visibility: post?.visibility ?? "private",
+      cover: post?.coverImageId
+        ? { id: post.coverImageId, url: imageSrc(post.coverImageId) }
+        : null,
+    }),
+    [post],
+  );
+
+  const [meta, setMeta] = React.useState<EditorMeta>(initialMeta);
+  const [contentMd, setContentMd] = React.useState(post?.contentMd ?? "");
+  const [status, setStatus] = React.useState<EditorStatus>(post?.status ?? "draft");
+  const [publishedAt, setPublishedAt] = React.useState<string | null>(post?.publishedAt ?? null);
+  const [updatedAt, setUpdatedAt] = React.useState<string | null>(post?.updatedAt ?? null);
+  const [saveState, setSaveState] = React.useState<SaveState>({ phase: "idle" });
+  const [slugDirty, setSlugDirty] = React.useState(false);
+  const [conflict, setConflict] = React.useState<ConflictInfo | null>(null);
+  const [fieldErrors, setFieldErrors] = React.useState<FieldErrors>({});
+  const [pending, setPending] = React.useState<string | null>(null);
+  const [uploading, setUploading] = React.useState(false);
+  const [preview, setPreview] = React.useState(false);
+  const [mobileMetaOpen, setMobileMetaOpen] = React.useState(false);
+  const [editorReady, setEditorReady] = React.useState(false);
+  /** 待确认的离开目标：非空时悬阻断式确认弹窗 */
+  const [leaveIntent, setLeaveIntent] = React.useState<LeaveIntent | null>(null);
+
+  const metaRef = React.useRef(initialMeta);
+  const contentRef = React.useRef(post?.contentMd ?? "");
+  const initialDraft = metaToDraft(initialMeta, post?.contentMd ?? "");
+  const latestDraftRef = React.useRef<Draft>(initialDraft);
+  const savedDraftRef = React.useRef<Draft>(initialDraft);
+  const baseUpdatedAtRef = React.useRef(post?.updatedAt ?? "");
+  const postIdRef = React.useRef<string | null>(post?.id ?? null);
+  const postSlugRef = React.useRef(post?.slug ?? "");
+  const statusRef = React.useRef<EditorStatus>(post?.status ?? "draft");
+  const saveStateRef = React.useRef<SaveState>({ phase: "idle" });
+  const conflictRef = React.useRef<ConflictInfo | null>(null);
+  const inFlightRef = React.useRef(false);
+  const timerRef = React.useRef<number | undefined>(undefined);
+  /** 不可重试失败 / 重试达上限后的暂停开关：为 true 时不再自动排下一次保存 */
+  const pausedRef = React.useRef(false);
+  /** 连续可重试失败次数（指数退避用），成功后清零 */
+  const retryAttemptRef = React.useRef(0);
+  /** toast 去重：一轮失败提醒只弹一次，保存成功后重置 */
+  const errorToastShownRef = React.useRef(false);
+  /** 卸载 flush 只发一次（导航确认 + beforeunload + cleanup 可能连续触发） */
+  const flushedRef = React.useRef(false);
+  /** popstate 已确认离开：允许下一次 history.back 真正生效 */
+  const allowPopRef = React.useRef(false);
+  /** 当前编辑页路径：popstate 复位 URL 用（hook 更新跟不上 pushState） */
+  const currentPathRef = React.useRef("");
+  const editorApiRef = React.useRef<EditorApi | null>(null);
+  const fileInputRef = React.useRef<HTMLInputElement>(null);
+
+  function updateSaveState(next: SaveState) {
+    saveStateRef.current = next;
+    setSaveState(next);
+  }
+
+  function updateConflict(next: ConflictInfo | null) {
+    conflictRef.current = next;
+    setConflict(next);
+  }
+
+  function markDirty() {
+    if (conflictRef.current) return;
+    if (saveStateRef.current.phase === "saving") return;
+    // 编辑器回写的序列化结果常常和已保存快照一模一样（Milkdown 有 200ms 防抖，
+    // 显式保存／发布后还会再推一次）。这种情况下不能显示「未保存」，
+    // 否则页面永远停在脏状态，离开时还会弹一个没意义的确认框。
+    if (sameDraft(latestDraftRef.current, savedDraftRef.current)) {
+      const savedAt = saveStateRef.current.savedAt;
+      updateSaveState(savedAt ? { phase: "saved", savedAt } : { phase: "idle" });
+      return;
+    }
+    updateSaveState({ phase: "dirty" });
+  }
+
+  const runAutoSaveRef = React.useRef<() => Promise<void>>(async () => undefined);
+
+  function scheduleFlush(delay = AUTOSAVE_DELAY) {
+    if (!postIdRef.current) return;
+    if (pausedRef.current) return;
+    // 退避等待期间不排普通防抖定时器：否则持续输入会把退避窗口无限提前，变回“一失败就狂重试”
+    if (delay === AUTOSAVE_DELAY && retryAttemptRef.current > 0) return;
+    window.clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(() => {
+      void runAutoSaveRef.current();
+    }, delay);
+  }
+
+  function markDirtyAndSchedule() {
+    markDirty();
+    scheduleFlush();
+  }
+
+  /**
+   * 统一的保存失败处理。
+   *
+   * 三类失败：
+   * - 409：服务端有更新，进入既有冲突流程（暂停自动保存，等用户选重新载入/覆盖）；
+   * - 可重试（网络 / 5xx / 408 / 429）：指数退避 2s→4s→8s→16s→32s，最多 5 次；
+   * - 不可重试（401/403/413/422 等）：暂停自动保存，等用户点「重试保存」。
+   *
+   * toast 只在「一轮失败的第一枪」弹一次，退避重试不再刷屏。
+   */
+  function handleSaveError(error: unknown) {
+    window.clearTimeout(timerRef.current);
+
+    if (error instanceof ApiClientError && error.status === 409) {
+      updateConflict({ remoteUpdatedAt: readConflictUpdatedAt(error) });
+      updateSaveState({ phase: "conflict" });
+      pausedRef.current = true;
+      if (!errorToastShownRef.current) {
+        errorToastShownRef.current = true;
+        toast.error("内容已在别处更新，请重新载入或覆盖");
+      }
+      return;
+    }
+
+    const fields = extractFieldErrors(error);
+    if (Object.keys(fields).length > 0) setFieldErrors(fields);
+
+    const message = toErrorMessage(error, "保存失败，请稍后重试");
+
+    if (isRetryableError(error)) {
+      const attempts = retryAttemptRef.current + 1;
+      retryAttemptRef.current = attempts;
+      if (attempts > RETRY_MAX_ATTEMPTS) {
+        pausedRef.current = true;
+        updateSaveState({
+          phase: "error",
+          message: `${message}（已自动重试 ${RETRY_MAX_ATTEMPTS} 次仍未成功，自动保存已暂停）`,
+          retryable: true,
+          attempts,
+        });
+      } else {
+        const delay = RETRY_BASE_DELAY * 2 ** (attempts - 1);
+        updateSaveState({
+          phase: "error",
+          message: `${message}（${Math.round(delay / 1000)} 秒后重试，第 ${attempts}/${RETRY_MAX_ATTEMPTS} 次）`,
+          retryable: true,
+          attempts,
+        });
+        scheduleFlush(delay);
+      }
+    } else {
+      pausedRef.current = true;
+      updateSaveState({
+        phase: "error",
+        message: `${message}（自动保存已暂停，点「重试保存」可继续）`,
+        retryable: false,
+      });
+    }
+
+    if (!errorToastShownRef.current) {
+      errorToastShownRef.current = true;
+      toast.error(message);
+    }
+  }
+
+  /** 保存成功后：更新乐观锁基准 + 已保存快照，并解除重试/暂停状态 */
+  function markSaved(savedAt: string, snapshot: Draft) {
+    baseUpdatedAtRef.current = savedAt;
+    savedDraftRef.current = snapshot;
+    setUpdatedAt(savedAt);
+    retryAttemptRef.current = 0;
+    pausedRef.current = false;
+    errorToastShownRef.current = false;
+    if (sameDraft(latestDraftRef.current, snapshot)) {
+      updateSaveState({ phase: "saved", savedAt });
+    } else {
+      updateSaveState({ phase: "dirty" });
+    }
+  }
+
+  function buildPayload(
+    draft: Draft,
+    orderValue: number | null,
+    nextStatus?: EditorStatus,
+  ): UpdatePostInput {
+    const payload: UpdatePostInput = {
+      title: draft.title.trim(),
+      summary: draft.summary,
+      contentMd: draft.contentMd,
+      visibility: draft.visibility,
+      tagNames: draft.tagNames,
+      seriesId: draft.seriesId,
+      seriesOrder: orderValue,
+      coverImageId: draft.coverImageId,
+    };
+    // 留空时按标题生成本地候选；纯中文标题本地无法生成 → 新建交给服务端，编辑沿用当前别名
+    const slug = resolveSubmitSlug(draft);
+    if (slug) payload.slug = slug;
+    if (nextStatus) payload.status = nextStatus;
+    return payload;
+  }
+
+  function validateBeforeSave():
+    | { ok: true; orderValue: number | null }
+    | { ok: false } {
+    const draft = latestDraftRef.current;
+    const fields: FieldErrors = {};
+    if (!draft.title.trim()) fields.title = "标题不能为空";
+
+    const order = parseSeriesOrder(draft.seriesOrder);
+    if (order.error) fields.seriesOrder = order.error;
+
+    setFieldErrors(fields);
+    if (Object.keys(fields).length > 0) {
+      toast.error("请先修正表单里的错误");
+      return { ok: false };
+    }
+    return { ok: true, orderValue: order.value };
+  }
+
+  /**
+   * PATCH 前的乐观锁预检。
+   *
+   * autosave 在服务端是原子条件更新（带 updatedAt），但普通 PATCH 不接受版本参数，
+   * 会无条件覆盖。所以结构字段提交前先取一次远端详情：版本不一致就进入既有冲突流程，
+   * 让用户选择重新载入或覆盖，绝不静默覆盖别人的修改。
+   * 注意这是「检查后写入」，仍有 TOCTOU 窗口，彻底解决需要后端支持条件 PATCH。
+   *
+   * @returns true=可以继续提交；false=已进入冲突流程
+   */
+  async function ensureVersionCurrent(): Promise<boolean> {
+    const postId = postIdRef.current;
+    const slug = postSlugRef.current;
+    if (!postId || !slug) return true;
+
+    try {
+      const remote = await fetchPost(space.slug, slug);
+      if (remote.id === postId && remote.updatedAt !== baseUpdatedAtRef.current) {
+        updateConflict({ remoteUpdatedAt: remote.updatedAt });
+        updateSaveState({ phase: "conflict" });
+        pausedRef.current = true;
+        if (!errorToastShownRef.current) {
+          errorToastShownRef.current = true;
+          toast.error("内容已在别处更新，请重新载入或覆盖");
+        }
+        return false;
+      }
+      return true;
+    } catch (error) {
+      // 文章已被别处删除 / 改名：同样走冲突流程，不能当成网络重试
+      if (error instanceof ApiClientError && error.status === 404) {
+        updateConflict({ remoteUpdatedAt: null });
+        updateSaveState({ phase: "conflict" });
+        pausedRef.current = true;
+        return false;
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * 用写操作的响应刷新「基准版本 / slug / 状态」。
+   * slug 以服务端为准写回输入框，否则「本地空串 vs 远端有值」会每轮都判结构脏。
+   *
+   * @param sentDraft 传入时返回「已提交快照 + 服务端归一化后的 slug」
+   */
+  function applyServerPost(dto: PostDetailDto, sentDraft?: Draft): Draft {
+    postIdRef.current = dto.id;
+    postSlugRef.current = dto.slug;
+    baseUpdatedAtRef.current = dto.updatedAt;
+    statusRef.current = dto.status;
+    setStatus(dto.status);
+    setPublishedAt(dto.publishedAt ?? null);
+    setUpdatedAt(dto.updatedAt);
+
+    if (metaRef.current.slug !== dto.slug) {
+      const nextMeta = { ...metaRef.current, slug: dto.slug };
+      metaRef.current = nextMeta;
+      setMeta(nextMeta);
+      latestDraftRef.current = metaToDraft(nextMeta, contentRef.current);
+    }
+    // 任何写响应都代表服务端 slug 是权威的：清掉「别名待保存」标记，
+    // 否则 dirtyNow 里的 `|| slugDirty` 会让页面永远显示未保存
+    setSlugDirty(false);
+
+    return sentDraft ? { ...sentDraft, slug: dto.slug } : latestDraftRef.current;
+  }
+
+  /**
+   * 立即把待保存内容落盘（清掉防抖），用于「转草稿 / 切可见性」前的同步。
+   * @returns true=内容已同步；false=有冲突 / 保存失败 / 自动保存暂停，调用方应中止
+   */
+  async function flushPending(): Promise<boolean> {
+    window.clearTimeout(timerRef.current);
+    if (!postIdRef.current || conflictRef.current) return false;
+    if (!sameDraft(latestDraftRef.current, savedDraftRef.current)) {
+      await runAutoSaveRef.current();
+    }
+    return !conflictRef.current && sameDraft(latestDraftRef.current, savedDraftRef.current);
+  }
+
+  /**
+   * 状态类操作（转草稿 / 切可见性）成功后：按「本地与已保存快照是否一致」推导状态，
+   * 而不是无脑置 saved —— 正文还有未保存改动时不能伪造“已保存”。
+   */
+  function refreshSaveStateAfterWrite() {
+    if (conflictRef.current) return;
+    updateSaveState(
+      sameDraft(latestDraftRef.current, savedDraftRef.current)
+        ? { phase: "idle" }
+        : { phase: "dirty" },
+    );
+  }
+
+  /* ------------------------------ 自动保存 ------------------------------ */
+
+  async function runAutoSave() {
+    const postId = postIdRef.current;
+    if (!postId || conflictRef.current || inFlightRef.current) return;
+    if (pausedRef.current) return;
+
+    const draft = latestDraftRef.current;
+    const saved = savedDraftRef.current;
+    const structureDirty = !sameStructure(draft, saved);
+    const textDirty = !sameText(draft, saved);
+    if (!structureDirty && !textDirty) {
+      // 没有待保存内容：把可能残留的「未保存」状态收敛掉，别让徽标卡死
+      if (saveStateRef.current.phase === "dirty") markDirty();
+      return;
+    }
+
+    if (!draft.title.trim()) {
+      updateSaveState({ phase: "error", message: "标题为空，已暂停自动保存" });
+      return;
+    }
+
+    const order = parseSeriesOrder(draft.seriesOrder);
+    if (structureDirty && order.error) {
+      updateSaveState({ phase: "error", message: order.error });
+      return;
+    }
+
+    inFlightRef.current = true;
+    updateSaveState({ phase: "saving" });
+
+    try {
+      if (structureDirty) {
+        // PATCH 无原子锁：先校验版本，不一致进入冲突流程
+        if (!(await ensureVersionCurrent())) return;
+        const dto = await updatePost(postId, buildPayload(draft, order.value));
+        const snapshot = applyServerPost(dto, draft);
+        markSaved(dto.updatedAt, snapshot);
+      } else {
+        const result = await autosavePost(postId, {
+          title: draft.title,
+          summary: draft.summary,
+          contentMd: draft.contentMd,
+          updatedAt: baseUpdatedAtRef.current,
+        });
+        markSaved(result.updatedAt, draft);
+      }
+    } catch (error) {
+      handleSaveError(error);
+    } finally {
+      inFlightRef.current = false;
+      if (!conflictRef.current && !sameDraft(latestDraftRef.current, savedDraftRef.current)) {
+        scheduleFlush();
+      }
+    }
+  }
+
+  runAutoSaveRef.current = runAutoSave;
+
+  /* ------------------------------ 交互入口 ------------------------------ */
+
+  function handleMetaChange(patch: Partial<EditorMeta>) {
+    const next = { ...metaRef.current, ...patch };
+    metaRef.current = next;
+    setMeta(next);
+    latestDraftRef.current = metaToDraft(next, contentRef.current);
+
+    setFieldErrors((prev) => {
+      const keys = Object.keys(patch);
+      if (keys.length === 0 || Object.keys(prev).length === 0) return prev;
+      const copy = { ...prev };
+      let changed = false;
+      for (const key of keys) {
+        if (copy[key]) {
+          delete copy[key];
+          changed = true;
+        }
+      }
+      return changed ? copy : prev;
+    });
+
+    flushedRef.current = false;
+    if (patch.slug !== undefined) setSlugDirty(true);
+    // slug 也走结构字段自动保存：只 markDirty 会让「改别名」永远等手动保存
+    markDirtyAndSchedule();
+  }
+
+  function handleContentChange(markdown: string) {
+    contentRef.current = markdown;
+    setContentMd(markdown);
+    latestDraftRef.current = metaToDraft(metaRef.current, markdown);
+    flushedRef.current = false;
+    markDirtyAndSchedule();
+  }
+
+  /**
+   * 把编辑器里「还没来得及回传」的内容同步到外部 state。
+   * listener 的 markdownUpdated 有 200ms 防抖，用户粘贴图片后立刻点保存／发布时，
+   * 如果只读 contentRef 会丢掉最近的改动，所以任何显式提交前都必须先同步一次。
+   */
+  function syncEditorContent(): Draft {
+    const markdown = editorApiRef.current?.getMarkdown();
+    if (typeof markdown === "string" && markdown !== contentRef.current) {
+      contentRef.current = markdown;
+      setContentMd(markdown);
+      latestDraftRef.current = metaToDraft(metaRef.current, markdown);
+    }
+    return latestDraftRef.current;
+  }
+
+  /**
+   * 留空 slug 时把本地候选写回输入框（方案 ②）。
+   * 浏览器侧无法把中文转拼音，中文标题返回原 draft；此时提交不带 slug，
+   * 编辑模式由服务端沿用当前别名（服务端 SlugSchema 拒绝空串，不能发空串）。
+   */
+  function materializeSlug(draft: Draft): Draft {
+    if (draft.slug.trim()) return draft;
+    const candidate = slugCandidateFromTitle(draft.title);
+    if (!candidate) return draft;
+    const nextMeta = { ...metaRef.current, slug: candidate };
+    metaRef.current = nextMeta;
+    setMeta(nextMeta);
+    const nextDraft = metaToDraft(nextMeta, contentRef.current);
+    latestDraftRef.current = nextDraft;
+    return nextDraft;
+  }
+
+  const handleEditorReady = React.useCallback((api: EditorApi) => {
+    editorApiRef.current = api;
+    setEditorReady(true);
+  }, []);
+
+  async function saveNow() {
+    if (mode === "create") {
+      await createArticle(false);
+      return;
+    }
+
+    const postId = postIdRef.current;
+    if (!postId) return;
+    if (conflictRef.current) {
+      toast.error("请先处理冲突：重新载入或覆盖");
+      return;
+    }
+    if (inFlightRef.current) {
+      toast.info("正在保存，请稍候");
+      return;
+    }
+
+    const validation = validateBeforeSave();
+    if (!validation.ok) return;
+
+    window.clearTimeout(timerRef.current);
+    const draft = materializeSlug(syncEditorContent());
+    setPending("save");
+    updateSaveState({ phase: "saving" });
+
+    const previousSlug = postSlugRef.current;
+    try {
+      // 显式保存是全量 PATCH（服务端无原子锁）：先比对版本再提交
+      if (!(await ensureVersionCurrent())) return;
+      const dto = await updatePost(postId, buildPayload(draft, validation.orderValue));
+      applyServerPost(dto);
+      markSaved(dto.updatedAt, { ...draft, slug: dto.slug });
+      setSlugDirty(false);
+      setFieldErrors({});
+
+      toast.success("已保存");
+      if (dto.slug !== previousSlug) {
+        router.replace(`/${space.slug}/posts/${dto.slug}/edit`);
+      }
+    } catch (error) {
+      handleSaveError(error);
+    } finally {
+      setPending(null);
+    }
+  }
+
+  async function createArticle(publishNow: boolean) {
+    if (postIdRef.current) return;
+    const validation = validateBeforeSave();
+    if (!validation.ok) return;
+
+    const draft = materializeSlug(syncEditorContent());
+    setPending(publishNow ? "publish" : "create");
+
+    try {
+      const dto = await createPost(space.slug, {
+        title: draft.title.trim(),
+        slug: resolveSubmitSlug(draft),
+        summary: draft.summary,
+        contentMd: draft.contentMd,
+        visibility: draft.visibility,
+        status: publishNow ? "published" : "draft",
+        tagNames: draft.tagNames,
+        seriesId: draft.seriesId,
+        seriesOrder: validation.orderValue,
+        coverImageId: draft.coverImageId,
+      });
+
+      postIdRef.current = dto.id;
+      // 服务端可能对空 slug 做了拼音生成：写回输入框，避免本地与服务端漂移
+      const nextMeta = { ...metaRef.current, slug: dto.slug };
+      metaRef.current = nextMeta;
+      setMeta(nextMeta);
+      // 快照必须是「真正提交出去的内容」：latestDraftRef 可能含请求期间的新输入
+      const submitted = { ...draft, slug: dto.slug };
+      savedDraftRef.current = submitted;
+      latestDraftRef.current = metaToDraft(nextMeta, contentRef.current);
+      statusRef.current = dto.status;
+      setStatus(dto.status);
+      setPublishedAt(dto.publishedAt ?? null);
+      setSlugDirty(false);
+      markSaved(dto.updatedAt, submitted);
+      toast.success(publishNow ? "已发布" : "草稿已创建");
+      router.replace(`/${space.slug}/posts/${dto.slug}/edit`);
+      router.refresh();
+    } catch (error) {
+      const fields = extractFieldErrors(error);
+      setFieldErrors(fields);
+      toast.error(
+        Object.keys(fields).length > 0
+          ? "请检查表单里的字段"
+          : toErrorMessage(error, "创建失败，请稍后重试"),
+      );
+    } finally {
+      setPending(null);
+    }
+  }
+
+  async function publish() {
+    if (mode === "create") {
+      await createArticle(true);
+      return;
+    }
+    const postId = postIdRef.current;
+    if (!postId) return;
+    if (conflictRef.current) {
+      toast.error("请先处理冲突：重新载入或覆盖");
+      return;
+    }
+    if (inFlightRef.current) {
+      toast.info("正在保存，请稍候");
+      return;
+    }
+
+    const validation = validateBeforeSave();
+    if (!validation.ok) return;
+
+    window.clearTimeout(timerRef.current);
+    const draft = materializeSlug(syncEditorContent());
+    setPending("publish");
+    updateSaveState({ phase: "saving" });
+
+    const previousSlug = postSlugRef.current;
+    try {
+      if (!(await ensureVersionCurrent())) return;
+      const dto = await updatePost(postId, buildPayload(draft, validation.orderValue, "published"));
+      applyServerPost(dto);
+      markSaved(dto.updatedAt, { ...draft, slug: dto.slug });
+      setSlugDirty(false);
+      setFieldErrors({});
+
+      if (dto.slug !== previousSlug) {
+        router.replace(`/${space.slug}/posts/${dto.slug}/edit`);
+      }
+      toast.success(dto.status === "published" ? "已发布" : "已保存");
+    } catch (error) {
+      handleSaveError(error);
+    } finally {
+      setPending(null);
+    }
+  }
+
+  async function unpublish() {
+    const postId = postIdRef.current;
+    if (!postId) return;
+    if (conflictRef.current) {
+      toast.error("请先处理冲突：重新载入或覆盖");
+      return;
+    }
+    if (inFlightRef.current) {
+      toast.info("正在保存，请稍候再转草稿");
+      return;
+    }
+
+    // 先把待保存内容落盘，避免状态接口与自动保存抢 updatedAt（否则下次保存 409）
+    const flushed = await flushPending();
+    if (!flushed) {
+      toast.error("还有未保存内容，请先处理保存失败或冲突");
+      return;
+    }
+
+    setPending("unpublish");
+    try {
+      const dto = await updatePost(postId, { status: "draft" });
+      applyServerPost(dto);
+      // 只更新版本与状态；正文若仍有未保存改动，保持 dirty，不能伪造“已保存”
+      refreshSaveStateAfterWrite();
+      toast.success("已转为草稿");
+    } catch (error) {
+      handleSaveError(error);
+    } finally {
+      setPending(null);
+    }
+  }
+
+  async function toggleVisibility() {
+    const postId = postIdRef.current;
+    if (!postId) return;
+    if (statusRef.current === "draft") {
+      toast.error("草稿不能切换可见性，请先发布");
+      return;
+    }
+    if (conflictRef.current) {
+      toast.error("请先处理冲突：重新载入或覆盖");
+      return;
+    }
+    if (inFlightRef.current) {
+      toast.info("正在保存，请稍候再切换可见性");
+      return;
+    }
+
+    const target: Visibility = metaRef.current.visibility === "private" ? "public" : "private";
+    const flushed = await flushPending();
+    if (!flushed) {
+      toast.error("还有未保存内容，请先处理保存失败或冲突");
+      return;
+    }
+
+    setPending("visibility");
+    try {
+      const dto = await setPostVisibility(postId, target);
+      // 以响应为准整体同步可见性：只合并单个字段容易与服务端漂移
+      const nextMeta = { ...metaRef.current, visibility: dto.visibility };
+      metaRef.current = nextMeta;
+      setMeta(nextMeta);
+      latestDraftRef.current = metaToDraft(nextMeta, contentRef.current);
+      savedDraftRef.current = { ...savedDraftRef.current, visibility: dto.visibility };
+      applyServerPost(dto);
+      refreshSaveStateAfterWrite();
+      if (!sameDraft(latestDraftRef.current, savedDraftRef.current)) scheduleFlush();
+      toast.success(target === "public" ? "已切换为公开" : "已切换为私密");
+    } catch (error) {
+      toast.error(toErrorMessage(error, "切换可见性失败"));
+    } finally {
+      setPending(null);
+    }
+  }
+
+  async function deleteArticle() {
+    const postId = postIdRef.current;
+    if (!postId) return;
+    setPending("delete");
+    try {
+      await deletePost(postId);
+      toast.success("文章已删除");
+      router.push(`/${space.slug}`);
+      router.refresh();
+    } catch (error) {
+      toast.error(toErrorMessage(error, "删除失败"));
+      setPending(null);
+    }
+  }
+
+  async function reloadFromServer() {
+    const slug = postSlugRef.current;
+    if (!slug) return;
+    setPending("reload");
+    try {
+      const dto = await fetchPost(space.slug, slug);
+      applyServerSnapshot(dto);
+      toast.success("已载入最新版本");
+    } catch (error) {
+      toast.error(toErrorMessage(error, "重新载入失败"));
+    } finally {
+      setPending(null);
+    }
+  }
+
+  function applyServerSnapshot(dto: PostDetailDto) {
+    const matchedSeriesId = dto.series
+      ? (series.find((item) => item.slug === dto.series?.slug)?.id ?? null)
+      : null;
+
+    const nextMeta: EditorMeta = {
+      title: dto.title,
+      slug: dto.slug,
+      summary: dto.summary,
+      tagNames: dto.tags,
+      seriesId: matchedSeriesId,
+      seriesOrder: dto.series?.order == null ? "" : String(dto.series.order),
+      visibility: dto.visibility,
+      cover: dto.coverImage ? { id: dto.coverImage.id, url: imageSrc(dto.coverImage.id) } : null,
+    };
+
+    metaRef.current = nextMeta;
+    setMeta(nextMeta);
+    contentRef.current = dto.contentMd;
+    setContentMd(dto.contentMd);
+    latestDraftRef.current = metaToDraft(nextMeta, dto.contentMd);
+    savedDraftRef.current = latestDraftRef.current;
+    postSlugRef.current = dto.slug;
+    baseUpdatedAtRef.current = dto.updatedAt;
+    setUpdatedAt(dto.updatedAt);
+    statusRef.current = dto.status;
+    setStatus(dto.status);
+    setPublishedAt(dto.publishedAt ?? null);
+    setSlugDirty(false);
+    setFieldErrors({});
+    updateConflict(null);
+    // 内容已与服务器一致：回到「已同步」而不是伪造一次「已保存」
+    updateSaveState({ phase: "idle" });
+    retryAttemptRef.current = 0;
+    pausedRef.current = false;
+    errorToastShownRef.current = false;
+    flushedRef.current = false;
+    window.clearTimeout(timerRef.current);
+    editorApiRef.current?.setMarkdown(dto.contentMd);
+  }
+
+  async function overwriteRemote() {
+    const postId = postIdRef.current;
+    if (!postId) return;
+    const validation = validateBeforeSave();
+    if (!validation.ok) return;
+
+    setPending("overwrite");
+    updateSaveState({ phase: "saving" });
+    const draft = materializeSlug(syncEditorContent());
+    const previousSlug = postSlugRef.current;
+    try {
+      // 强制覆盖语义：不比对版本，直接用当前编辑内容写服务端
+      const dto = await updatePost(postId, buildPayload(draft, validation.orderValue));
+      updateConflict(null);
+      applyServerPost(dto);
+      markSaved(dto.updatedAt, { ...draft, slug: dto.slug });
+      setSlugDirty(false);
+      if (dto.slug !== previousSlug) {
+        router.replace(`/${space.slug}/posts/${dto.slug}/edit`);
+      }
+      toast.success("已用当前内容覆盖服务端版本");
+    } catch (error) {
+      handleSaveError(error);
+    } finally {
+      setPending(null);
+    }
+  }
+
+  function goBack() {
+    const href = `/${space.slug}`;
+    if (!dirtyRef.current) {
+      router.push(href);
+      return;
+    }
+    setLeaveIntent({ href, fromHistory: false });
+  }
+
+  function togglePreview() {
+    // 进入预览前把编辑器里尚未回传的防抖内容同步过来
+    if (!preview) syncEditorContent();
+    setPreview((prev) => !prev);
+  }
+
+  async function handleInsertImages(files: FileList | null) {
+    if (!files || files.length === 0) return;
+    const inserted = await editorApiRef.current?.insertImages(Array.from(files));
+    if (typeof inserted === "number" && inserted > 0) {
+      const markdown = editorApiRef.current?.getMarkdown();
+      if (typeof markdown === "string" && markdown !== contentRef.current) {
+        handleContentChange(markdown);
+      }
+    }
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  }
+
+  /* ------------------------------ 离开 / 快捷键 ------------------------------ */
+
+  const dirtyNow =
+    mode === "create"
+      ? latestDraftRef.current.title.trim() !== "" ||
+        latestDraftRef.current.contentMd.trim() !== ""
+      : !sameDraft(latestDraftRef.current, savedDraftRef.current) || slugDirty;
+  const dirtyRef = React.useRef(false);
+  dirtyRef.current = dirtyNow;
+
+  /**
+   * 离开页面前的最后一搏：用 keepalive fetch 把正文 autosave 出去。
+   *
+   * - App Router 客户端导航不触发 beforeunload，所以点击拦截 / 后退确认里主动调用；
+   * - 刷新 / 关闭走 beforeunload，同一函数，flushedRef 防重；
+   * - keepalive 有 64KB 总预算（含 header），超限就不发、只给明确提示，绝不静默丢稿；
+   * - 只发 autosave（带 updatedAt 乐观锁）：冲突时服务端拒绝，不会静默覆盖；
+   *   结构字段（URL 别名 / 标签等）无法在这里安全提交，脏了就给提示。
+   */
+  function flushOnUnload() {
+    if (flushedRef.current) return;
+    const postId = postIdRef.current;
+    if (!postId) {
+      if (dirtyRef.current) toast.warning("文章尚未创建，离开后当前内容不会保留");
+      return;
+    }
+    if (conflictRef.current) return;
+
+    let draft: Draft;
+    try {
+      draft = syncEditorContent();
+    } catch {
+      draft = latestDraftRef.current;
+    }
+    if (sameDraft(draft, savedDraftRef.current)) return;
+
+    if (!draft.title.trim()) {
+      toast.warning("标题为空，离开时无法自动保存正文");
+      return;
+    }
+
+    const payload = JSON.stringify({
+      title: draft.title,
+      summary: draft.summary,
+      contentMd: draft.contentMd,
+      updatedAt: baseUpdatedAtRef.current,
+    });
+    const size = new Blob([payload]).size;
+    if (size > KEEPALIVE_MAX_BYTES) {
+      toast.warning("正文超过 64KB，离开时无法自动提交，请返回后手动保存");
+      return;
+    }
+
+    flushedRef.current = true;
+    void fetch(apiPath(`/posts/${encodeURIComponent(postId)}/autosave`), {
+      method: "POST",
+      headers: { "content-type": "application/json", ...csrfHeadersSync() },
+      body: payload,
+      credentials: "same-origin",
+      keepalive: true,
+    }).catch(() => undefined);
+
+    if (!sameStructure(draft, savedDraftRef.current)) {
+      toast.warning("URL 别名、标签等设置未能随离开保存，请回到编辑页确认");
+    }
+  }
+
+  const flushOnUnloadRef = React.useRef(flushOnUnload);
+  flushOnUnloadRef.current = flushOnUnload;
+
+  /** 「重试保存」：清空重试计数并立即再试一次（常驻错误横幅的按钮） */
+  function retrySave() {
+    if (inFlightRef.current) {
+      toast.info("正在保存，请稍候");
+      return;
+    }
+    window.clearTimeout(timerRef.current);
+    retryAttemptRef.current = 0;
+    pausedRef.current = false;
+    errorToastShownRef.current = false;
+    updateSaveState({ phase: "dirty" });
+    void runAutoSaveRef.current();
+  }
+
+  function cancelLeave() {
+    setLeaveIntent(null);
+  }
+
+  function confirmLeave() {
+    const intent = leaveIntent;
+    setLeaveIntent(null);
+    if (!intent) return;
+    // 先把正文尽力发出去，再执行导航
+    flushOnUnloadRef.current();
+    if (intent.fromHistory) {
+      allowPopRef.current = true;
+      window.history.back();
+      return;
+    }
+    router.push(intent.href);
+  }
+
+  React.useEffect(() => {
+    const handler = (event: BeforeUnloadEvent) => {
+      if (!dirtyRef.current) return;
+      // 刷新 / 关闭前先把正文 flush 出去（keepalive 能在卸载后继续完成）
+      flushOnUnloadRef.current();
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handler);
+    return () => window.removeEventListener("beforeunload", handler);
+  }, []);
+
+  /** 站内链接点击拦截：脏状态下阻止默认导航并弹阻断式确认 */
+  React.useEffect(() => {
+    const handleClick = (event: MouseEvent) => {
+      if (!dirtyRef.current) return;
+      if (event.defaultPrevented) return;
+      // 新标签 / 新窗口 / 下载 / 中键右键都不属于「离开当前页」
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      if (event.button !== 0) return;
+
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const anchor = target.closest("a[href]");
+      if (!(anchor instanceof HTMLAnchorElement)) return;
+      if (anchor.target && anchor.target !== "_self") return;
+      if (anchor.hasAttribute("download")) return;
+
+      const rawHref = anchor.getAttribute("href");
+      if (!rawHref || rawHref.startsWith("#")) return;
+
+      const url = new URL(anchor.href, window.location.href);
+      if (url.origin !== window.location.origin) return;
+      if (url.pathname.startsWith("/api/")) return;
+      // 同页（仅 hash / query 变化）不算离开
+      if (url.pathname === window.location.pathname && url.search === window.location.search) {
+        return;
+      }
+
+      event.preventDefault();
+      event.stopPropagation();
+      setLeaveIntent({ href: `${url.pathname}${url.search}`, fromHistory: false });
+    };
+
+    document.addEventListener("click", handleClick, true);
+    return () => document.removeEventListener("click", handleClick, true);
+  }, []);
+
+  /** 浏览器后退 / 前进：popstate 不可取消，先复位 URL 再弹阻断确认 */
+  React.useEffect(() => {
+    const handlePopState = () => {
+      if (allowPopRef.current) {
+        allowPopRef.current = false;
+        return;
+      }
+      if (!dirtyRef.current) return;
+
+      const target = `${window.location.pathname}${window.location.search}`;
+      window.history.pushState(null, "", currentPathRef.current || window.location.pathname);
+      setLeaveIntent({ href: target, fromHistory: true });
+    };
+
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
+
+  React.useEffect(() => {
+    currentPathRef.current = `${pathname}${window.location.search}`;
+  }, [pathname]);
+
+  const saveHandlerRef = React.useRef({ save: () => undefined as void });
+  saveHandlerRef.current = { save: () => void saveNow() };
+
+  React.useEffect(() => {
+    const handler = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "s") return;
+      event.preventDefault();
+      saveHandlerRef.current.save();
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, []);
+
+  // 卸载时先 flush 再清理：原来只 clearTimeout，1.5s 防抖窗口内导航会静默丢稿
+  React.useEffect(
+    () => () => {
+      flushOnUnloadRef.current();
+      window.clearTimeout(timerRef.current);
+    },
+    [],
+  );
+
+  /* --------------------------------- 渲染 --------------------------------- */
+
+  const wordCount = React.useMemo(() => countChars(contentMd), [contentMd]);
+  const isPublished = status === "published";
+  const busy = pending !== null;
+
+  const saveLabel =
+    saveState.phase === "saving"
+      ? "保存中…"
+      : saveState.phase === "saved"
+        ? `已保存 ${formatDateTime(saveState.savedAt, "HH:mm")}`
+        : saveState.phase === "error"
+          ? "保存失败"
+          : saveState.phase === "conflict"
+            ? "有冲突"
+            : saveState.phase === "dirty"
+              ? "未保存"
+              : mode === "create"
+                ? "未创建"
+                : "已同步";
+
+  const saveTone =
+    saveState.phase === "error" || saveState.phase === "conflict"
+      ? "text-destructive"
+      : saveState.phase === "saved"
+        ? "text-primary"
+        : "text-muted-foreground";
+
+  const metaPanelProps = {
+    spaceId: space.id,
+    // 私密已发布文章：给出分享管理入口（公开文章不需要单独授权）
+    shareHref: post?.slug ? `/${space.slug}/posts/${post.slug}/share` : null,
+    mode,
+    status,
+    meta,
+    tags,
+    series,
+    // 系列下拉的数据来自首屏 RSC：新建系列后用 refresh 重新拉一份
+    onRefreshSeries: () => router.refresh(),
+    saveState,
+    slugDirty,
+    wordCount,
+    updatedAt,
+    publishedAt,
+    fieldErrors,
+    pending,
+    onMetaChange: handleMetaChange,
+    onSave: () => void saveNow(),
+    onPublish: () => void publish(),
+    onUnpublish: () => void unpublish(),
+    onToggleVisibility: () => void toggleVisibility(),
+    onDelete: () => void deleteArticle(),
+  };
+
+  return (
+    <div className="min-h-[calc(100dvh-4rem)]">
+      <header className="glass-bar sticky top-16 z-30 border-b border-border/60">
+        <div className="mx-auto w-full max-w-[86rem] px-3 sm:px-5">
+          <div className="flex min-h-12 flex-wrap items-center gap-1.5 py-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="返回空间页"
+              title="返回空间页"
+              onClick={goBack}
+            >
+              <ArrowLeftIcon aria-hidden />
+            </Button>
+
+            <div className="min-w-0 flex-1 px-0.5">
+              <p className="truncate text-sm font-medium">
+                {meta.title.trim() || (mode === "create" ? "新文章" : "未命名文章")}
+              </p>
+              <p className="hidden truncate text-[0.65rem] text-muted-foreground sm:block">
+                {space.name} · {status === "draft" ? "草稿" : "已发布"} ·{" "}
+                {meta.visibility === "private" ? "私密" : "公开"}
+              </p>
+            </div>
+
+            <span
+              className={cn(
+                "hidden items-center gap-1 text-[0.7rem] md:inline-flex",
+                saveTone,
+              )}
+              aria-live="polite"
+            >
+              {saveState.phase === "saving" && (
+                <Loader2Icon className="size-3 animate-spin" aria-hidden />
+              )}
+              {(saveState.phase === "error" || saveState.phase === "conflict") && (
+                <CircleAlertIcon className="size-3" aria-hidden />
+              )}
+              {saveLabel}
+            </span>
+
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="插入图片"
+              title="插入图片"
+              className="hidden sm:inline-flex"
+              disabled={!editorReady || busy || uploading || preview}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              {uploading ? (
+                <Loader2Icon className="size-4 animate-spin" aria-hidden />
+              ) : (
+                <ImagePlusIcon aria-hidden />
+              )}
+            </Button>
+
+            <Button
+              type="button"
+              variant={preview ? "secondary" : "ghost"}
+              size="sm"
+              aria-pressed={preview}
+              aria-label={preview ? "退出预览，回到编辑" : "预览渲染效果"}
+              onClick={togglePreview}
+            >
+              <EyeIcon aria-hidden />
+              <span className="hidden md:inline">{preview ? "编辑" : "预览"}</span>
+            </Button>
+
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="打开文章信息面板"
+              title="文章信息"
+              className="lg:hidden"
+              onClick={() => setMobileMetaOpen(true)}
+            >
+              <PanelRightIcon aria-hidden />
+            </Button>
+
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="立即保存"
+              title="立即保存（⌘/Ctrl+S）"
+              className="hidden sm:inline-flex"
+              disabled={busy}
+              onClick={() => void saveNow()}
+            >
+              <SaveIcon aria-hidden />
+            </Button>
+
+            <Button
+              type="button"
+              size="sm"
+              disabled={busy}
+              onClick={() => (isPublished ? void unpublish() : void publish())}
+            >
+              {pending === "publish" || pending === "unpublish" || pending === "create" ? (
+                <Loader2Icon className="size-3.5 animate-spin" aria-hidden />
+              ) : isPublished ? (
+                <Undo2Icon className="size-3.5" aria-hidden />
+              ) : (
+                <SendIcon className="size-3.5" aria-hidden />
+              )}
+              <span className="hidden sm:inline">{isPublished ? "转草稿" : "发布"}</span>
+              <span className="sm:hidden">{isPublished ? "草稿" : "发布"}</span>
+            </Button>
+          </div>
+
+          <div className="flex items-center gap-2 pb-2 sm:hidden">
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              disabled={!editorReady || busy || uploading || preview}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              {uploading ? (
+                <Loader2Icon className="size-3 animate-spin" aria-hidden />
+              ) : (
+                <ImagePlusIcon className="size-3" aria-hidden />
+              )}
+              插入图片
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              disabled={busy}
+              onClick={() => void saveNow()}
+            >
+              <SaveIcon className="size-3" aria-hidden />
+              保存
+            </Button>
+            <span className={cn("min-w-0 flex-1 truncate text-[0.7rem]", saveTone)}>
+              {saveLabel}
+            </span>
+          </div>
+        </div>
+      </header>
+
+      {conflict && (
+        <div role="alert" className="border-b border-destructive/30 bg-destructive/10">
+          <div className="mx-auto flex w-full max-w-[86rem] flex-wrap items-center gap-2 px-3 py-2 sm:px-5">
+            <CircleAlertIcon className="size-4 shrink-0 text-destructive" aria-hidden />
+            <p className="min-w-0 flex-1 text-xs leading-relaxed">
+              内容已在别处更新。重新载入会丢弃这里的改动；覆盖会把当前编辑写入服务端。
+            </p>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              disabled={busy}
+              onClick={() => void reloadFromServer()}
+            >
+              {pending === "reload" ? (
+                <Loader2Icon className="size-3 animate-spin" aria-hidden />
+              ) : (
+                <RotateCcwIcon className="size-3" aria-hidden />
+              )}
+              重新载入
+            </Button>
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+              disabled={busy}
+              onClick={() => void overwriteRemote()}
+            >
+              用我的版本覆盖
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* 保存失败常驻警示：不因 toast 消失而丢失错误信息，随时可点重试 */}
+      {saveState.phase === "error" && !conflict && (
+        <div role="alert" className="border-b border-destructive/30 bg-destructive/10">
+          <div className="mx-auto flex w-full max-w-[86rem] flex-wrap items-center gap-2 px-3 py-2 sm:px-5">
+            <CircleAlertIcon className="size-4 shrink-0 text-destructive" aria-hidden />
+            <p className="min-w-0 flex-1 text-xs leading-relaxed">
+              {saveState.message ?? "保存失败"}
+            </p>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              disabled={busy}
+              onClick={retrySave}
+            >
+              <RotateCcwIcon className="size-3" aria-hidden />
+              重试保存
+            </Button>
+          </div>
+        </div>
+      )}
+
+      <div className="mx-auto flex w-full max-w-[86rem] items-start gap-6 px-3 sm:px-5">
+        <main className="mx-auto w-full min-w-0 max-w-[46rem] flex-1">
+          <div className="pt-4 pb-2 sm:pt-6">
+            <label htmlFor="post-title-input" className="sr-only">
+              文章标题
+            </label>
+            <textarea
+              id="post-title-input"
+              rows={1}
+              value={meta.title}
+              maxLength={200}
+              placeholder="无标题文章"
+              aria-invalid={fieldErrors.title ? true : undefined}
+              onChange={(event) => handleMetaChange({ title: event.target.value })}
+              className="w-full resize-none rounded-[var(--radius-lg)] border border-border/70 bg-card px-4 py-3 font-serif text-2xl leading-tight font-semibold tracking-tight outline-none transition-colors duration-[var(--motion-quick)] [field-sizing:content] placeholder:text-muted-foreground/60 focus-visible:border-primary/50 focus-visible:ring-2 focus-visible:ring-ring/30 aria-invalid:border-destructive/60 sm:text-3xl"
+            />
+            {fieldErrors.title && (
+              <p className="mt-1 text-xs text-destructive" role="alert">
+                {fieldErrors.title}
+              </p>
+            )}
+            <p className="mt-1 text-[0.7rem] text-muted-foreground sm:hidden">
+              {status === "draft" ? "草稿" : "已发布"} ·{" "}
+              {meta.visibility === "private" ? "私密" : "公开"} · {wordCount} 字
+            </p>
+          </div>
+
+          <div className="pb-10">
+            <div className={preview ? "hidden" : "block"}>
+              <MilkdownEditor
+                initialMarkdown={post?.contentMd ?? ""}
+                spaceId={space.id}
+                ariaLabel="Markdown 正文编辑器"
+                onChange={handleContentChange}
+                onReady={handleEditorReady}
+                onUploadingChange={setUploading}
+              />
+            </div>
+
+            {preview && (
+              <div className="pt-4">
+                <MarkdownPreview content={contentMd} />
+              </div>
+            )}
+          </div>
+        </main>
+
+        <aside className="hidden w-80 shrink-0 lg:block">
+          <div className="py-4">
+            <MetaPanel idPrefix="desktop" {...metaPanelProps} />
+          </div>
+        </aside>
+      </div>
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
+        multiple
+        className="sr-only"
+        aria-label="选择要插入的图片"
+        onChange={(event) => void handleInsertImages(event.target.files)}
+      />
+
+      <Sheet open={mobileMetaOpen} onOpenChange={setMobileMetaOpen}>
+        <SheetContent
+          side="right"
+          className="glass-panel w-[min(23rem,94vw)] overflow-y-auto sm:max-w-sm"
+        >
+          <SheetHeader>
+            <SheetTitle className="font-serif">文章信息</SheetTitle>
+            <SheetDescription>标题、封面、系列、标签与发布设置</SheetDescription>
+          </SheetHeader>
+          <div className="px-4 pb-10">
+            <MetaPanel idPrefix="sheet" {...metaPanelProps} />
+          </div>
+        </SheetContent>
+      </Sheet>
+
+      {/* 脏状态下的阻断式离开确认：点击捕获 / popstate 切入，确认后先 flush 再导航 */}
+      <AlertDialog
+        open={leaveIntent !== null}
+        onOpenChange={(open) => {
+          if (!open) cancelLeave();
+        }}
+      >
+        <AlertDialogContent className="glass-panel">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="font-serif">还有未保存的改动</AlertDialogTitle>
+            <AlertDialogDescription>
+              离开前会尽力自动保存一次正文；超过 64KB，或 URL 别名 / 标签等设置可能无法提交。
+              确定离开吗？
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>留在这里</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmLeave}>保存并离开</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}

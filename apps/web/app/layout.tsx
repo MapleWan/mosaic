@@ -1,0 +1,91 @@
+import type { ReactNode } from "react";
+import type { Metadata } from "next";
+
+import { BackToTop } from "@/components/layout/back-to-top";
+import { SiteFooter } from "@/components/layout/site-footer";
+import { SiteHeader } from "@/components/layout/site-header";
+import { SkipLink } from "@/components/layout/skip-link";
+import { ThemeProvider } from "@/components/theme/theme-provider";
+import { Toaster } from "@/components/ui/sonner";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { getSiteSettingsSafe, getSpacesSafe, getViewerSafe } from "@/lib/api/public";
+import { FALLBACK_SITE_NAME, SITE_URL } from "@/lib/seo";
+import { THEME_INIT_SCRIPT } from "@/lib/theme";
+
+import "./globals.css";
+
+const DEFAULT_DESCRIPTION =
+  "按空间收纳的笔记与长文，支持私密写作、分享链接与全文搜索。";
+
+/**
+ * 全站按登录态渲染：viewer / spaces / 站点设置都随请求变化。
+ * force-dynamic 让 build 阶段不预渲染任何页面（无 API 也能构建成功），
+ * 同时保证 cookies() 读取到的登录态不会被静态缓存。
+ */
+export const dynamic = "force-dynamic";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const settings = await getSiteSettingsSafe();
+  const siteName = settings.siteTitle?.trim() || FALLBACK_SITE_NAME;
+  const description = settings.siteDescription?.trim() || DEFAULT_DESCRIPTION;
+
+  return {
+    metadataBase: new URL(SITE_URL),
+    title: {
+      default: `${siteName} · 写作空间`,
+      template: `%s · ${siteName}`,
+    },
+    description,
+    applicationName: siteName,
+    authors: [{ name: siteName }],
+    keywords: ["写作空间", "笔记", "写作", "Markdown", siteName],
+    openGraph: {
+      type: "website",
+      locale: "zh_CN",
+      siteName,
+      title: `${siteName} · 写作空间`,
+      description,
+      url: SITE_URL,
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: `${siteName} · 写作空间`,
+      description,
+    },
+    robots: { index: true, follow: true },
+  };
+}
+
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  const [viewer, spaces, settings] = await Promise.all([
+    getViewerSafe(),
+    getSpacesSafe(),
+    getSiteSettingsSafe(),
+  ]);
+
+  const siteName = settings.siteTitle?.trim() || FALLBACK_SITE_NAME;
+  const tagline = settings.siteDescription?.trim() || "";
+
+  return (
+    <html lang="zh-CN" data-theme="mint" data-scroll-behavior="smooth" suppressHydrationWarning>
+      <head>
+        {/* 首帧前同步主题，避免刷新闪烁；必须在 body 解析之前 */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
+      <body className="flex min-h-dvh flex-col bg-background text-foreground antialiased">
+        <ThemeProvider>
+          <TooltipProvider delayDuration={150}>
+            <SkipLink />
+            <SiteHeader viewer={viewer} spaces={spaces} siteName={siteName} />
+            <main id="main" className="flex-1">
+              {children}
+            </main>
+            <BackToTop />
+            <SiteFooter siteName={siteName} tagline={tagline} />
+          </TooltipProvider>
+          <Toaster position="top-center" closeButton />
+        </ThemeProvider>
+      </body>
+    </html>
+  );
+}

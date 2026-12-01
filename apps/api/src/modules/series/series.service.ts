@@ -1,0 +1,206 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  ErrorCode,
+  type CreateSeriesInput,
+  type SeriesDetailDto,
+  type SeriesDto,
+  type UpdateSeriesInput,
+  type Viewer,
+} from '@maple/shared';
+import { PrismaService } from '../../common/prisma/prisma.service.js';
+import { PostAccessService } from '../../common/visibility/post-access.service.js';
+import { normalizeSlug, randomSlug, slugifyName } from '../../common/slug/slug.util.js';
+import { POST_LIST_SELECT, toPostListItemDto } from '../posts/post.mapper.js';
+import { SpacesService } from '../spaces/spaces.service.js';
+import { SERIES_SUMMARY_SELECT, toSeriesDto } from './series.mapper.js';
+
+/**
+ * 系列（专栏）读写。
+ *
+ * 详情里的文章列表经 whereFor(viewer) 过滤，按 seriesOrder 升序、
+ * publishedAt 升序排列；匿名不会在系列页里看到草稿或私密文章。
+ */
+@Injectable()
+export class SeriesService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly spaces: SpacesService,
+    private readonly postAccess: PostAccessService,
+  ) {}
+
+  async listBySpace(spaceSlug: string, viewer: Viewer): Promise<SeriesDto[]> {
+    const space = await this.spaces.requireReadable(spaceSlug, viewer);
+
+    const seriesList = await this.prisma.series.findMany({
+      where: { spaceId: space.id },
+      orderBy: { name: 'asc' },
+      select: SERIES_SUMMARY_SELECT,
+    });
+    if (seriesList.length === 0) {
+      return [];
+    }
+
+    const counts = await this.prisma.post.groupBy({
+      by: ['seriesId'],
+      where: {
+        seriesId: { in: seriesList.map((series) => series.id) },
+        ...this.postAccess.whereFor(viewer),
+        status: 'published',
+      },
+      _count: { _all: true },
+    });
+    const countBySeriesId = new Map(
+      counts
+        .filter((row): row is typeof row & { seriesId: string } => row.seriesId !== null)
+        .map((row) => [row.seriesId, row._count._all]),
+    );
+
+    return seriesList.map((series) =>
+      toSeriesDto(series, countBySeriesId.get(series.id) ?? 0),
+    );
+  }
+
+  async getDetail(
+    spaceSlug: string,
+    seriesSlug: string,
+    viewer: Viewer,
+  ): Promise<SeriesDetailDto> {
+    const space = await this.spaces.requireReadable(spaceSlug, viewer);
+    const series = await this.prisma.series.findUnique({
+      where: { spaceId_slug: { spaceId: space.id, slug: seriesSlug } },
+      select: SERIES_SUMMARY_SELECT,
+    });
+    if (!series) {
+      throw this.notFound();
+    }
+
+    const posts = await this.prisma.post.findMany({
+      where: {
+        spaceId: space.id,
+        seriesId: series.id,
+        ...this.postAccess.whereFor(viewer),
+      },
+      select: POST_LIST_SELECT,
+      orderBy: [
+        { seriesOrder: { sort: 'asc', nulls: 'last' } },
+        { publishedAt: { sort: 'asc', nulls: 'last' } },
+      ],
+    });
+
+    return {
+      series: toSeriesDto(series, posts.length),
+      posts: posts.map(toPostListItemDto),
+    };
+  }
+
+  async create(input: CreateSeriesInput): Promise<SeriesDto> {
+    const space = await this.prisma.space.findUnique({
+      where: { id: input.spaceId },
+      select: { id: true },
+    });
+    if (!space) {
+      throw new NotFoundException({
+        statusCode: 404,
+        code: ErrorCode.NOT_FOUND,
+        message: '空间不存在',
+      });
+    }
+
+    const slug =
+      (input.slug ? normalizeSlug(input.slug) : slugifyName(input.name)) ?? randomSlug('series');
+    await this.assertSlugAvailable(space.id, slug);
+
+    const series = await this.prisma.series.create({
+      data: {
+        spaceId: space.id,
+        slug,
+        name: input.name,
+        description: input.description ?? '',
+      },
+      select: SERIES_SUMMARY_SELECT,
+    });
+
+    return toSeriesDto(series, 0);
+  }
+
+  async update(id: string, input: UpdateSeriesInput, viewer: Viewer): Promise<SeriesDto> {
+    const existing = await this.prisma.series.findUnique({
+      where: { id },
+      select: { id: true, spaceId: true, slug: true },
+    });
+    if (!existing) {
+      throw this.notFound();
+    }
+
+    const data: { name?: string; description?: string; slug?: string } = {};
+    if (input.name !== undefined) {
+      data.name = input.name;
+    }
+    if (input.description !== undefined) {
+      data.description = input.description;
+    }
+    if (input.slug !== undefined) {
+      const slug = normalizeSlug(input.slug);
+      if (!slug) {
+        throw new BadRequestException({
+          statusCode: 400,
+          code: ErrorCode.VALIDATION_ERROR,
+          message: 'slug 规范化后为空，请使用字母、数字或中文',
+        });
+      }
+      if (slug !== existing.slug) {
+        await this.assertSlugAvailable(existing.spaceId, slug);
+        data.slug = slug;
+      }
+    }
+
+    const series = await this.prisma.series.update({
+      where: { id },
+      data,
+      select: SERIES_SUMMARY_SELECT,
+    });
+
+    const postCount = await this.prisma.post.count({
+      where: { seriesId: id, ...this.postAccess.whereFor(viewer), status: 'published' },
+    });
+
+    return toSeriesDto(series, postCount);
+  }
+
+  /** 系列内文章的 seriesId 由外键 onDelete: SetNull 自动置空 */
+  async remove(id: string): Promise<void> {
+    const existing = await this.prisma.series.findUnique({ where: { id }, select: { id: true } });
+    if (!existing) {
+      throw this.notFound();
+    }
+
+    await this.prisma.series.delete({ where: { id } });
+  }
+
+  private async assertSlugAvailable(spaceId: string, slug: string): Promise<void> {
+    const existing = await this.prisma.series.findUnique({
+      where: { spaceId_slug: { spaceId, slug } },
+      select: { id: true },
+    });
+    if (existing) {
+      throw new ConflictException({
+        statusCode: 409,
+        code: ErrorCode.CONFLICT,
+        message: `系列 slug 已被占用：${slug}`,
+      });
+    }
+  }
+
+  private notFound(): NotFoundException {
+    return new NotFoundException({
+      statusCode: 404,
+      code: ErrorCode.NOT_FOUND,
+      message: '系列不存在',
+    });
+  }
+}

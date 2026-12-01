@@ -1,0 +1,153 @@
+# Mosaic
+
+一套自用的写作与发布系统：同一套代码同时承载「公开博客」与「私人写作空间」。匿名访客只能看到公开空间里的公开文章；站长登录后在同一套页面上解锁私密文章、草稿与编辑能力；私密文章可生成带密码与有效期的独立分享链接。
+
+## 技术栈
+
+| 层 | 选型 |
+|---|---|
+| 前端 | Next.js 16（App Router）+ React 19 + Tailwind CSS 4 |
+| 后端 | NestJS 12（ESM）+ zod 校验 |
+| 数据 | PostgreSQL 16（pgvector + zhparser + pg_trgm）+ Prisma 7（driver adapter） |
+| 对象存储 | RustFS（S3 兼容，经 API 代理读图，不暴露浏览器） |
+| 工程 | pnpm workspace monorepo，TypeScript 6 |
+
+## 目录结构
+
+```
+maple/
+├─ apps/web/            Next.js 前端（App Router）+ 生产镜像 Dockerfile
+├─ apps/api/            NestJS REST API + Prisma schema / migrations / seed + Dockerfile
+├─ packages/shared/     前后端共享的 zod schema、类型与常量（唯一契约来源）
+├─ docker/postgres/     自建 PG 镜像（pgvector + zhparser/SCWS）与 init/00-extensions.sql
+├─ docs/                requirements.md（需求文档）与 screenshots/（界面截图）
+├─ scripts/verify-api.sh  交付级 API 端到端冒烟脚本（见「验收与冒烟」）
+├─ docker-compose.yml   postgres / db-init / rustfs / api / web 五服务
+└─ pnpm-workspace.yaml
+```
+
+约定：`apps/web` 不直连数据库，只走 HTTP；所有请求 / 响应类型定义在 `packages/shared`，前后端同时导入。
+
+## 启动顺序
+
+两条路径按用途选：**改代码走第 1 条（宿主机 dev + 容器化基础设施），演示与部署走第 2 条（整栈容器，与生产同构）。**
+
+### 1. 宿主机开发（只有基础设施进容器）
+
+```bash
+cp .env.example .env  # 填必填项
+pnpm install          # 安装依赖并构建 workspace 链接
+pnpm infra:up         # 只起 postgres / db-init / rustfs（不构建 web、api 镜像）
+pnpm db:migrate       # = prisma migrate dev：开发期生成并应用迁移
+pnpm db:seed          # 写入站长账号与初始站点设置（幂等，可重复执行）
+pnpm dev              # 并行启动 web(3000) 与 api(3001)
+```
+
+`pnpm dev:web` / `pnpm dev:api` 可单独启动；`pnpm infra:down`（= `docker compose down`）停止并移除容器，**数据卷 `pgdata` / `rustfs-*` 保留**，重新 `infra:up` 后数据还在。另外两个常用命令：生产构建 `pnpm build`，全量类型检查 `pnpm typecheck`。
+
+### 2. 整栈容器（与生产同构）
+
+```bash
+docker compose up -d --build   # postgres → db-init → rustfs → api → web
+```
+
+web 对外 `3000`，api 只绑 `127.0.0.1:3001`。这条路里 web/api 是镜像产物，改源码必须重新 `--build` 才生效，所以日常开发仍用第 1 条。
+
+**迁移分工（重要）**：
+
+| 场景 | 命令 | 行为 |
+|---|---|---|
+| 开发期改 schema | `pnpm db:migrate`（`prisma migrate dev`） | 生成新迁移目录并应用；**不要在生产用** |
+| 生产 / CI / 整栈升级 | `pnpm db:deploy`（`prisma migrate deploy`） | 只应用 `prisma/migrations` 里已有的迁移，绝不生成新的 |
+
+API 镜像的 entrypoint 已经在启动时自动执行一次 `prisma migrate deploy`（失败即非 0 退出，不带病启动），因此整栈形态下通常不需要手工跑 `db:deploy`；只有从宿主机直连 `127.0.0.1:5432` 做升级或回滚验证时才显式执行。**容器里没有种子数据步骤**，首次起整栈后需再跑一次 `pnpm db:seed`（走 `.env` 里的 `DATABASE_URL`，PostgreSQL 端口已映射到 127.0.0.1）。
+
+## 验收与冒烟
+
+```bash
+pnpm verify:api                                    # 默认打 http://localhost:3001/api
+BASE_URL=http://127.0.0.1:3001/api pnpm verify:api # 指定目标
+VERIFY_DB_CHECK=0 pnpm verify:api                  # 跳过 docker/psql 的库内计数核对
+```
+
+`scripts/verify-api.sh` 是纯 bash + curl（JSON 解析优先用 python3，缺失时退化为 grep，不依赖 jq）的端到端断言脚本，覆盖 100 项：健康检查、CSRF 双提交、登录限流（5×401 + 429）、会话与登出、空间 / 文章 / 图片 / 标签创建、匿名可见性过滤、中文搜索高亮、sitemap 白名单、分页上限、12MB 体积上限（413）、分享链接全生命周期（创建 / 错密 / 解锁 / 正文图片 URL 重写 / 撤销 / 公开文章 409）、图片可读性与删除，最后核对库里回到「1 user + 1 site_settings + 内容表全 0」。
+
+前置条件与注意点：
+
+- API 必须在运行（容器 `maple-api-1` 或宿主机 `pnpm dev:api`），且 `.env` 里有 `ADMIN_USERNAME` / `ADMIN_PASSWORD`（脚本只读键值，**任何情况下都不打印密码**）。
+- 容器里 `NODE_ENV=production`，`Set-Cookie` 带 `Secure`，curl 走 http 时**不会自动回传**会话 Cookie；脚本因此不用 cookie jar，而是自己解析 `maple_session` / `maple_csrf` / `maple_share_*` 再拼 `Cookie` 头。
+- 每个请求带 `Origin: $SITE_ORIGIN`（取 `.env` 的 `NEXT_PUBLIC_SITE_URL`），否则 CSRF 的 Origin 校验会 403。
+- 自建数据全部带 `verify-<时间戳>` 前缀，退出时由 `trap` 清理（失败 / Ctrl-C 同样清理），开头还有一次 preflight 清历史残留，因此可以反复执行、也能直接丢进 CI。
+
+## 端口约定
+
+| 服务 | 端口 |
+|---|---|
+| web（Next.js） | 3000 |
+| api（NestJS，统一前缀 `/api`） | 3001 |
+| PostgreSQL | 5432（仅绑 127.0.0.1） |
+| RustFS S3 API | 9000（仅绑 127.0.0.1） |
+| RustFS 控制台 | 9001（仅绑 127.0.0.1） |
+
+RustFS 的控制台端口 **始终映射**，但控制台进程由 `RUSTFS_CONSOLE_ENABLE`（compose 默认 `false`）控制，默认并没有在监听 9001；本地要用的话在 `.env` 设 `RUSTFS_CONSOLE_ENABLE=true` 后 `docker compose up -d rustfs`。
+
+浏览器侧所有请求走同源 `/api/*`，由 Next rewrites 代理到 `API_INTERNAL_URL`，避免 CORS 与跨站 Cookie。注意：rewrites **不会**追加真实客户端 IP（详见下文「部署与限流」）。
+
+## 环境变量
+
+复制 `.env.example` 为 `.env` 并填入真实值；两份文件都位于仓库根目录，API 与 web 都会读取。`.env` 不提交版本库。
+
+| 变量 | 说明 |
+|---|---|
+| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | PostgreSQL 初始化参数；缺失时 compose 拒绝启动 |
+| `DATABASE_URL` | API 连接串；密码含特殊字符时需 URL 编码 |
+| `ADMIN_USERNAME` / `ADMIN_PASSWORD` | 站长唯一账号，seed 时以 argon2id 哈希写入 |
+| `SHARE_SECRET` | 分享链接签名密钥，**至少 32 个字符**（`openssl rand -hex 32`），不足时 API 启动即失败 |
+| `TRUST_PROXY` | 反向代理信任范围，**默认留空 = 不信任任何代理头**；`1` 信任最近 1 跳，也支持 `loopback` / CIDR。仅当前置代理会**覆盖** `X-Forwarded-For` 时才开启 |
+| `THROTTLE_GLOBAL_LIMIT` | 全局限流上限（次 / 60s），默认 `100`；图片与 `/api/health` 已豁免，其余接口共享这一额度 |
+| `S3_ENDPOINT` / `S3_REGION` / `S3_BUCKET` | RustFS 访问端点、区域与私有 bucket |
+| `S3_ACCESS_KEY` / `S3_SECRET_KEY` | RustFS 凭据 |
+| `RUSTFS_CONSOLE_ENABLE` | 是否启动 RustFS 管理控制台进程，默认 `false`（9001 端口仍会映射，但默认没有服务在听） |
+| `API_INTERNAL_URL` | Next 服务端访问 API 的地址（容器内为 `http://api:3001`） |
+| `NEXT_PUBLIC_SITE_URL` | 站点对外地址，用于分享链接与 SEO 元信息 |
+
+> `next.config.ts` 的 rewrites 在构建期固化，构建镜像时必须传入正确的 `API_INTERNAL_URL`。
+>
+> 会话与分享是两套独立密钥：会话令牌由服务端随机生成并存库（`sessions` 表），分享链接签名用 `SHARE_SECRET`；代码里 **不读取** `SESSION_SECRET`，旧 `.env` 里若还有这一行可以直接删掉。
+
+## 部署与限流
+
+**暴露面**：API 只监听 `127.0.0.1:3001`（compose 端口映射）或内网地址，不直接暴露公网；对外只有 web 容器的 `3000`。
+
+**一个必须知道的事实**：Next 的 rewrites 代理（httpxy，未开启 `xfwd`）**不会追加**真实客户端 IP，客户端自带的 `X-Forwarded-For` 会原样透传给 API。也就是说，在整栈 compose 形态下 API **拿不到可信的客户端 IP**。
+
+因此默认配置（`TRUST_PROXY` 留空）选择「不信任任何代理头」，并且限流键不依赖 IP：
+
+| 接口 | 限流键 | 额度 |
+|---|---|---|
+| `POST /api/auth/login` | `username`（trim + lowercase，缺省退化为常量桶） | 5 / 60s |
+| `POST /api/share/:token/unlock` | `token` | 10 / 60s |
+| `GET /api/images/:id`、`GET /api/share/:token/images/:imageId` | — | 豁免全局限流 |
+| `GET /api/health` | — | 豁免全局限流 |
+| 其余接口（含写操作） | 客户端 IP 兜底 | `THROTTLE_GLOBAL_LIMIT`（默认 100 / 60s） |
+
+这样即使伪造 `X-Forwarded-For` 也无法换桶（同一账号 / 同一分享永远落在同一个桶），同时匿名浏览图片不会把全局限额打满。
+
+**前置 Caddy / Nginx 时的正确配置**：反向代理必须**覆盖**（而不是追加）`X-Forwarded-For`，然后再把 `TRUST_PROXY=1`（或 `loopback` / 内网 CIDR）交给 API：
+
+```caddyfile
+# Caddy：用真实对端地址覆盖客户端自带的值
+reverse_proxy api:3001 {
+  header_up X-Forwarded-For {remote_host}
+}
+```
+
+```nginx
+# Nginx：$remote_addr 同样会覆盖客户端伪造值
+proxy_set_header X-Forwarded-For $remote_addr;
+proxy_set_header X-Forwarded-Proto $scheme;
+```
+
+`TRUST_PROXY=1` 但上游只「透传」`X-Forwarded-For`（例如只在前面再套一层 Next）时，IP 兜底桶会重新变成攻击者可控，请不要这样配。
+
+**调优**：未开 `TRUST_PROXY` 时所有访客共用一个兜底桶，匿名流量较大的站点可把 `THROTTLE_GLOBAL_LIMIT` 调大；若发现正常浏览偶发 429，先确认图片链路是否已豁免，再考虑提额度或前置代理。

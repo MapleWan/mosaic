@@ -1,0 +1,187 @@
+/**
+ * Milkdown 编辑器样式。
+ *
+ * 原则：
+ * - 不重复发明排印：编辑器正文挂 `prose prose-maple`（与阅读页同一套），
+ *   这里只补 ProseMirror 运行态（光标、选中、上传占位、代码块、表格滚动）；
+ * - 颜色 / 圆角 / 动效全部走 globals.css 的四态 token，不写死色值；
+ * - kraft 主题下 body 字体由 --font-body 自动切成衬线，无需额外分支。
+ */
+
+.md-editor {
+  --md-editor-pad-inline: clamp(1rem, 4vw, 2.25rem);
+  position: relative;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background-color: var(--card);
+  transition:
+    border-color var(--motion-standard) var(--ease-maple),
+    box-shadow var(--motion-standard) var(--ease-maple);
+}
+
+/* 写作中给编辑区一个明确的“聚焦了”反馈 */
+.md-editor:focus-within {
+  border-color: color-mix(in oklch, var(--primary) 45%, var(--border));
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--primary) 12%, transparent);
+}
+
+/* ProseMirror 根：容器负责 46rem，正文自身不再限宽 */
+.md-editor .ProseMirror {
+  max-width: none;
+  min-height: 55vh;
+  padding: 1.25rem var(--md-editor-pad-inline) calc(38vh + 4rem);
+  outline: none;
+  caret-color: var(--primary);
+}
+
+.md-editor .ProseMirror:focus,
+.md-editor .ProseMirror:focus-visible {
+  outline: none;
+}
+
+/* 选中文本用 primary 的浅色，暗色下也保持可读 */
+.md-editor .ProseMirror ::selection {
+  background-color: color-mix(in oklch, var(--primary) 26%, transparent);
+  color: inherit;
+}
+
+/* 顶部一段被工具条遮挡时留出呼吸空间 */
+.md-editor .ProseMirror > :first-child {
+  margin-top: 0;
+}
+
+/* ---------------------------------- 图片 --------------------------------- */
+
+.md-editor .ProseMirror img {
+  height: auto;
+  max-width: 100%;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+}
+
+.md-editor .ProseMirror img.ProseMirror-selectednode {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+
+/* -------------------------------- 代码块 -------------------------------- */
+
+/* 编辑器内不做语法高亮（阅读页由 shiki 按主题染色），只保证等宽与可读 */
+.md-editor .ProseMirror pre {
+  overflow-x: auto;
+  padding: 0.95rem 1.05rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background-color: var(--muted);
+  color: var(--foreground);
+  font-family: var(--font-code);
+  font-size: 0.875rem;
+  line-height: 1.7;
+  tab-size: 2;
+}
+
+.md-editor .ProseMirror pre code {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font-size: inherit;
+}
+
+/* -------------------------------- 表格滚动 ------------------------------- */
+
+.md-editor .ProseMirror .tableWrapper {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.md-editor .ProseMirror table {
+  font-size: 0.95em;
+}
+
+.md-editor .ProseMirror th,
+.md-editor .ProseMirror td {
+  border-color: var(--border);
+}
+
+/* 选中的单元格给出可见边界（prosemirror-tables 默认用 outline） */
+.md-editor .ProseMirror .selectedCell::after {
+  background: color-mix(in oklch, var(--primary) 14%, transparent);
+}
+
+/* ------------------------------ 上传中的占位 ------------------------------ */
+
+.md-upload-widget {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-inline: 0.15rem;
+  padding: 0.3rem 0.7rem;
+  border-radius: calc(var(--radius) * 0.75);
+  border: 1px dashed color-mix(in oklch, var(--primary) 42%, var(--border));
+  background-color: color-mix(in oklch, var(--accent) 55%, transparent);
+  color: var(--accent-foreground);
+  font-family: var(--font-body);
+  font-size: 0.8rem;
+  line-height: 1.4;
+  vertical-align: baseline;
+  user-select: none;
+}
+
+.md-upload-widget::before {
+  content: "";
+  inline-size: 0.7rem;
+  block-size: 0.7rem;
+  border-radius: 999px;
+  border: 2px solid color-mix(in oklch, var(--primary) 45%, transparent);
+  border-top-color: var(--primary);
+  animation: md-upload-spin 0.8s linear infinite;
+}
+
+@keyframes md-upload-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .md-upload-widget::before {
+    animation-duration: 3s;
+  }
+}
+
+/* --------------------------- 拖拽光标 / 空块光标 -------------------------- */
+
+.md-editor .ProseMirror-gapcursor::after {
+  border-top-color: var(--foreground);
+}
+
+.md-editor .ProseMirror.drop-indicator {
+  border-bottom-color: var(--primary);
+}
+
+/* 拖入文件时给编辑区一层提示 */
+.md-editor[data-dragging="true"] .ProseMirror {
+  outline: 2px dashed color-mix(in oklch, var(--primary) 55%, transparent);
+  outline-offset: -8px;
+  border-radius: var(--radius-lg);
+  background-color: color-mix(in oklch, var(--accent) 30%, transparent);
+}
+
+/* ------------------------------ 预览容器兜底 ------------------------------ */
+
+/* 预览复用 .prose prose-maple；46rem 由外层容器控制 */
+.md-preview .prose-maple {
+  max-width: none;
+}
+
+/* 预览里图片、表格与阅读页行为一致 */
+.md-preview img {
+  height: auto;
+  max-width: 100%;
+}
+
+.md-preview table {
+  display: block;
+  overflow-x: auto;
+}

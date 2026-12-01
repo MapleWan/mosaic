@@ -1,0 +1,186 @@
+# Mosaic 本地基础设施 + 全栈服务
+#
+# 只起基础设施（后续开发任务常用）：
+#   docker compose up -d postgres db-init rustfs
+#
+# 注意：
+#   - 不使用已废弃的 version 字段；
+#   - 全部服务固定 platform: linux/arm64（开发机为 Apple Silicon）；
+#   - RustFS 凭据强制复用 .env 的 S3_ACCESS_KEY / S3_SECRET_KEY，
+#     `${VAR:?}` 在缺失时直接让 compose 报错，绝不回退到 rustfsadmin 默认值；
+#   - api 的 DATABASE_URL 用容器内主机名 postgres 重新拼装，.env 里那份指向 localhost，
+#     只能给宿主机上的 pnpm dev 用。
+
+name: maple
+
+services:
+  # ---------------------------------------------------------------------------
+  # PostgreSQL 16 + pgvector 0.8.5 + zhparser/SCWS（自建镜像，见 docker/postgres）
+  # ---------------------------------------------------------------------------
+  postgres:
+    build:
+      context: ./docker/postgres
+      args:
+        PGVECTOR_TAG: pg16
+        PG_MAJOR: "16"
+    image: maple/postgres:pg16-zhparser-pgvector
+    platform: linux/arm64
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER 未配置，请先在 .env 中设置}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 未配置，请先在 .env 中设置}
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB 未配置，请先在 .env 中设置}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # 空数据卷首次 initdb 时执行；已有数据卷靠 db-init 服务补齐
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    ports:
+      # 只绑回环：数据库不对外网暴露，宿主机 pnpm dev 仍可连
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:?POSTGRES_USER 未配置} -d ${POSTGRES_DB:?POSTGRES_DB 未配置}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # 一次性初始化：把 00-extensions.sql 再跑一遍（幂等），保证已有卷也装好扩展
+  # ---------------------------------------------------------------------------
+  db-init:
+    image: maple/postgres:pg16-zhparser-pgvector
+    platform: linux/arm64
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 未配置}
+    volumes:
+      - ./docker/postgres/init:/init:ro
+    entrypoint: ["psql"]
+    command:
+      - "-v"
+      - "ON_ERROR_STOP=1"
+      - "-h"
+      - "postgres"
+      - "-U"
+      - "${POSTGRES_USER:?POSTGRES_USER 未配置}"
+      - "-d"
+      - "${POSTGRES_DB:?POSTGRES_DB 未配置}"
+      - "-f"
+      - "/init/00-extensions.sql"
+    restart: "no"
+
+  # ---------------------------------------------------------------------------
+  # RustFS（S3 兼容对象存储）：API 通过 http://rustfs:9000 访问，浏览器不直连
+  # ---------------------------------------------------------------------------
+  rustfs:
+    image: rustfs/rustfs:1.0.7
+    platform: linux/arm64
+    environment:
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY:?S3_ACCESS_KEY 未配置，请先在 .env 中设置}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_KEY:?S3_SECRET_KEY 未配置，请先在 .env 中设置}
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CONSOLE_ADDRESS: ":9001"
+      # 控制台默认关闭：生产/整栈场景不对外暴露；本地需要时在 .env 设 RUSTFS_CONSOLE_ENABLE=true
+      RUSTFS_CONSOLE_ENABLE: ${RUSTFS_CONSOLE_ENABLE:-false}
+      RUSTFS_VOLUMES: /data
+      RUSTFS_REGION: us-east-1
+      RUSTFS_OBS_LOG_DIRECTORY: /logs
+    volumes:
+      - rustfs-data:/data
+      - rustfs-logs:/logs
+    ports:
+      # 只绑回环：API 仅经 Next 反代对外服务，宿主浏览器不直连
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # NestJS API（apps/api/Dockerfile 由 P8 容器化任务创建）
+  # ---------------------------------------------------------------------------
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    platform: linux/arm64
+    environment:
+      NODE_ENV: production
+      PORT: "3001"
+      # 容器内直连 postgres 服务；.env 里那份 localhost 只适用于宿主机 pnpm dev
+      DATABASE_URL: postgresql://${POSTGRES_USER:?POSTGRES_USER 未配置}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 未配置}@postgres:5432/${POSTGRES_DB:?POSTGRES_DB 未配置}?schema=public
+      # 默认不信任代理：Next rewrites（httpxy 未开 xfwd）只会透传客户端自带的
+      # X-Forwarded-For，不追加真实 IP，信任它等于把限流键交给攻击者。
+      # 仅当本 API 前面还有会「覆盖」XFF 的反向代理（Caddy/Nginx）时才在 .env 设 TRUST_PROXY=1。
+      TRUST_PROXY: ${TRUST_PROXY:-}
+      # 全局限流（次/分钟）：默认 100；图片读取与 /health 已豁免
+      THROTTLE_GLOBAL_LIMIT: ${THROTTLE_GLOBAL_LIMIT:-100}
+      # 容器内走服务名；RustFS 不暴露给浏览器
+      S3_ENDPOINT: http://rustfs:9000
+      S3_REGION: ${S3_REGION:?S3_REGION 未配置}
+      S3_BUCKET: ${S3_BUCKET:?S3_BUCKET 未配置}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?S3_ACCESS_KEY 未配置}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?S3_SECRET_KEY 未配置}
+      # 对外站点地址：CSRF Origin 校验与分享链接都依赖它。
+      # 必须与 web 构建期的 NEXT_PUBLIC_SITE_URL 完全一致，故同源取值。
+      SITE_URL: ${NEXT_PUBLIC_SITE_URL:-http://localhost:3000}
+      NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-http://localhost:3000}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:?ADMIN_USERNAME 未配置}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD 未配置}
+      SHARE_SECRET: ${SHARE_SECRET:?SHARE_SECRET 未配置（至少 32 个字符）}
+    ports:
+      - "127.0.0.1:3001:3001"
+    # 与镜像内 HEALTHCHECK 等价：只看 API 自身 status=ok；
+    # storage=down 不判失败（重启修不好 S3）。web 的 depends_on 依赖此探针。
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3001/api/health').then(r=>{if(!r.ok)process.exit(1);return r.json()}).then(j=>{if(!j||j.status!=='ok')process.exit(1)}).catch(()=>process.exit(1))\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 45s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
+      rustfs:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # Next.js Web（apps/web/Dockerfile 由 P8 容器化任务创建，standalone 产物）
+  # ---------------------------------------------------------------------------
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        # NEXT_PUBLIC_* 在 next build 时烘焙进客户端产物，必须在构建期传入
+        NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-http://localhost:3000}
+        # rewrites 的 destination 同样在构建期固化进 routes-manifest.json，
+        # 不传会退化成 localhost:3001（容器内不可达）
+        API_INTERNAL_URL: http://api:3001
+    platform: linux/arm64
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      # 运行期同名变量用于 RSC 服务端直连（lib/api/server.ts），与构建期保持一致
+      API_INTERNAL_URL: http://api:3001
+      NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-http://localhost:3000}
+    ports:
+      - "3000:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  rustfs-data:
+  rustfs-logs:

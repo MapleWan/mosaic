@@ -1,0 +1,266 @@
+"use client";
+
+/**
+ * Milkdown 编辑器封装（真正的 ProseMirror 实例）。
+ *
+ * 只通过 @milkdown/react 的 MilkdownProvider + useEditor 挂载：
+ * useEditor 内部会调用 editor.create() 并在卸载时 destroy()，我们负责返回
+ * 一个「未创建」的 Editor 实例。
+ *
+ * 对外只暴露最小 API（getMarkdown / setMarkdown / insertImages / focus），
+ * 通过 onReady 交给宿主；宿主不要在每次渲染时重建编辑器，回调统一走 ref。
+ */
+import * as React from "react";
+import { Milkdown, MilkdownProvider, useEditor } from "@milkdown/react";
+import {
+  Editor,
+  defaultValueCtx,
+  editorViewCtx,
+  editorViewOptionsCtx,
+  rootCtx,
+} from "@milkdown/kit/core";
+import { clipboard } from "@milkdown/kit/plugin/clipboard";
+import { cursor } from "@milkdown/kit/plugin/cursor";
+import { history } from "@milkdown/kit/plugin/history";
+import { listener, listenerCtx } from "@milkdown/kit/plugin/listener";
+import { commonmark } from "@milkdown/kit/preset/commonmark";
+import { gfm } from "@milkdown/kit/preset/gfm";
+import { getMarkdown, insert, replaceAll } from "@milkdown/kit/utils";
+import { Decoration } from "@milkdown/kit/prose/view";
+import { upload, uploadConfig, type UploadOptions } from "@milkdown/plugin-upload";
+import { toast } from "sonner";
+
+import { toErrorMessage } from "@/lib/api/client";
+import { imageSrc, uploadImages } from "@/lib/api/editor";
+
+import type { EditorApi } from "./types";
+
+import "@milkdown/kit/prose/view/style/prosemirror.css";
+import "@milkdown/kit/prose/gapcursor/style/gapcursor.css";
+import "@milkdown/kit/prose/tables/style/tables.css";
+import "./editor.css";
+
+export type MilkdownEditorApi = EditorApi;
+
+export type MilkdownEditorProps = {
+  /** 首次创建时读取；后续替换请用 api.setMarkdown */
+  initialMarkdown: string;
+  /** 上传图片时归入的空间（GET /images 的筛选依据） */
+  spaceId?: string;
+  ariaLabel?: string;
+  onChange?: (markdown: string) => void;
+  onReady?: (api: EditorApi) => void;
+  /** 上传中的全局指示（工具栏按钮可据此 disabled） */
+  onUploadingChange?: (uploading: boolean) => void;
+};
+
+function escapeMarkdownAlt(name: string): string {
+  return name.replace(/([\\[\]])/g, "\\$1");
+}
+
+function MilkdownSurface(props: MilkdownEditorProps) {
+  const propsRef = React.useRef(props);
+  propsRef.current = props;
+
+  const uploadingCountRef = React.useRef(0);
+  const [dragging, setDragging] = React.useState(false);
+
+  const setUploading = React.useCallback((delta: number) => {
+    uploadingCountRef.current = Math.max(0, uploadingCountRef.current + delta);
+    propsRef.current.onUploadingChange?.(uploadingCountRef.current > 0);
+  }, []);
+
+  const getEditor = React.useCallback((root: HTMLElement) => {
+    /** 插件 uploader：粘贴 / 拖拽文件时调用，返回节点数组交给 ProseMirror 替换占位 */
+    const uploader: UploadOptions["uploader"] = async (fileList, schema) => {
+      const files = Array.from(fileList).filter((file) => file.type.startsWith("image/"));
+      if (files.length === 0) {
+        toast.error("只能上传图片文件（png / jpg / webp / gif / avif）");
+        return [schema.text("（未插入：不是图片文件）")];
+      }
+
+      const imageType = schema.nodes.image;
+      if (!imageType) {
+        toast.error("当前编辑器不支持图片节点");
+        return [schema.text("（当前编辑器不支持图片节点）")];
+      }
+
+      setUploading(1);
+      try {
+        const images = await uploadImages(files, propsRef.current.spaceId);
+        if (images.length === 0) throw new Error("服务端没有返回图片信息");
+
+        const nodes = images
+          .map((image) =>
+            imageType.createAndFill({
+              src: imageSrc(image.id),
+              alt: image.originalName,
+            }),
+          )
+          .filter((node): node is NonNullable<typeof node> => Boolean(node));
+
+        if (nodes.length === 0) throw new Error("图片节点创建失败");
+        toast.success(`已上传 ${nodes.length} 张图片`);
+        return nodes;
+      } catch (error) {
+        toast.error(`图片上传失败：${toErrorMessage(error, "请稍后重试")}`);
+        // 失败时保留一行可见占位（插件会同时移除「上传中」装饰）
+        return [
+          schema.text(`（图片上传失败：${files.map((file) => file.name).join("、")}）`),
+        ];
+      } finally {
+        setUploading(-1);
+      }
+    };
+
+    return Editor.make()
+      .config((ctx) => {
+        ctx.set(rootCtx, root);
+        ctx.set(defaultValueCtx, propsRef.current.initialMarkdown);
+
+        ctx.update(editorViewOptionsCtx, (prev) => ({
+          ...prev,
+          attributes: {
+            ...prev.attributes,
+            "aria-label": propsRef.current.ariaLabel ?? "Markdown 正文编辑器",
+            "aria-multiline": "true",
+            spellcheck: "true",
+          },
+        }));
+
+        // markdownUpdated 自带 200ms 防抖，且只在文档变化时触发
+        ctx.get(listenerCtx).markdownUpdated((_ctx, markdown, prevMarkdown) => {
+          if (markdown === prevMarkdown) return;
+          propsRef.current.onChange?.(markdown);
+        });
+
+        ctx.set(uploadConfig.key, {
+          uploader,
+          enableHtmlFileUploader: false,
+          uploadWidgetFactory: (pos, spec) => {
+            const dom = document.createElement("span");
+            dom.className = "md-upload-widget";
+            dom.textContent = "图片上传中…";
+            dom.setAttribute("role", "status");
+            dom.setAttribute("aria-live", "polite");
+            return Decoration.widget(pos, dom, spec);
+          },
+        });
+      })
+      .use(commonmark)
+      .use(gfm)
+      .use(history)
+      .use(listener)
+      .use(cursor)
+      .use(clipboard)
+      .use(upload);
+  }, [setUploading]);
+
+  const { loading, get } = useEditor(getEditor, []);
+  const readyRef = React.useRef(false);
+
+  React.useEffect(() => {
+    if (loading || readyRef.current) return;
+
+    const api: EditorApi = {
+      getMarkdown: () => get()?.action(getMarkdown()) ?? "",
+      setMarkdown: (markdown) => {
+        const editor = get();
+        if (!editor) return;
+        editor.action((ctx) => {
+          if (getMarkdown()(ctx) === markdown) return;
+          // flush = true：重建 EditorState，清空旧的 undo 历史
+          replaceAll(markdown, true)(ctx);
+        });
+      },
+      insertImages: async (files) => {
+        const list = files.filter((file) => file.type.startsWith("image/"));
+        if (list.length === 0) {
+          toast.error("只能上传图片文件（png / jpg / webp / gif / avif）");
+          return 0;
+        }
+
+        setUploading(1);
+        try {
+          const images = await uploadImages(list, propsRef.current.spaceId);
+          if (images.length === 0) throw new Error("服务端没有返回图片信息");
+
+          const markdown = images
+            .map(
+              (image) =>
+                `![${escapeMarkdownAlt(image.originalName)}](${imageSrc(image.id)})`,
+            )
+            .join("\n\n");
+
+          get()?.action(insert(markdown));
+          toast.success(`已插入 ${images.length} 张图片`);
+          return images.length;
+        } catch (error) {
+          toast.error(`图片上传失败：${toErrorMessage(error, "请稍后重试")}`);
+          get()?.action(
+            insert(`（图片上传失败：${list.map((file) => file.name).join("、")}）`),
+          );
+          return 0;
+        } finally {
+          setUploading(-1);
+        }
+      },
+      focus: () => {
+        get()?.action((ctx) => {
+          ctx.get(editorViewCtx).focus();
+        });
+      },
+    };
+
+    readyRef.current = true;
+    propsRef.current.onReady?.(api);
+  }, [get, loading, setUploading]);
+
+  const hasFiles = (event: React.DragEvent) =>
+    Array.from(event.dataTransfer?.types ?? []).includes("Files");
+
+  return (
+    <div
+      className="md-editor prose prose-maple"
+      data-dragging={dragging ? "true" : undefined}
+      onDragEnter={(event) => {
+        if (!hasFiles(event)) return;
+        setDragging(true);
+      }}
+      onDragOver={(event) => {
+        if (!hasFiles(event)) return;
+        // 阻止浏览器把图片直接打开成新页面
+        event.preventDefault();
+      }}
+      onDragLeave={(event) => {
+        const next = event.relatedTarget;
+        if (next instanceof Node && event.currentTarget.contains(next)) return;
+        setDragging(false);
+      }}
+      onDrop={() => setDragging(false)}
+      onClick={(event) => {
+        // 点击正文下方的留白时聚焦编辑器
+        if (event.target === event.currentTarget) {
+          get()?.action((ctx) => {
+            ctx.get(editorViewCtx).focus();
+          });
+        }
+      }}
+    >
+      <Milkdown />
+      {loading && (
+        <p className="px-1 pb-6 text-sm text-muted-foreground" role="status">
+          编辑器加载中…
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function MilkdownEditor(props: MilkdownEditorProps) {
+  return (
+    <MilkdownProvider>
+      <MilkdownSurface {...props} />
+    </MilkdownProvider>
+  );
+}

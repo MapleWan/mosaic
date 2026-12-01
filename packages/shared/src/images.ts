@@ -1,0 +1,29 @@
+import { z } from 'zod';
+import { DateTimeStringSchema, PaginationQuerySchema, VisibilitySchema } from './common.js';
+
+/** 图片元信息；url / thumbUrl 为经 API 代理的相对路径（/api/images/{id}） */
+export const ImageDtoSchema = z.object({
+  id: z.string(),
+  spaceId: z.string().nullable().optional(),
+  /** 显式可见性：public 的图片匿名可读；旧客户端忽略该字段也不受影响 */
+  visibility: VisibilitySchema.optional(),
+  mime: z.string(),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  sizeBytes: z.number().int().positive(),
+  originalName: z.string(),
+  url: z.string().min(1),
+  thumbUrl: z.string().min(1),
+  createdAt: DateTimeStringSchema,
+});
+export type ImageDto = z.infer<typeof ImageDtoSchema>;
+
+/** 图片库查询：可按空间筛选 */
+export const ImageListQuerySchema = PaginationQuerySchema.extend({
+  spaceId: z.string().min(1).optional(),
+});
+export type ImageListQuery = z.infer<typeof ImageListQuerySchema>;
+
+/** 批量上传表单里的可见性字段（可省略，默认 private） */
+export const ImageUploadVisibilitySchema = VisibilitySchema.optional();
+export type ImageUploadVisibility = z.infer<typeof ImageUploadVisibilitySchema>;

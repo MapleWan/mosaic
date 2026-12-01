@@ -1,0 +1,538 @@
+"use client";
+
+/**
+ * 元信息面板：桌面固定在右侧，移动端放进 Sheet（同一组件双实例，id 用 idPrefix 隔离）。
+ * 只负责展示与受控回调，保存 / 发布 / 删除的编排都在 editor-host。
+ */
+import * as React from "react";
+import Link from "next/link";
+import {
+  CalendarClockIcon,
+  CircleAlertIcon,
+  EyeIcon,
+  EyeOffIcon,
+  Loader2Icon,
+  SaveIcon,
+  SendIcon,
+  Share2Icon,
+  Trash2Icon,
+  Undo2Icon,
+} from "lucide-react";
+import type { SeriesDto, TagDto } from "@maple/shared";
+
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import { formatDateTime } from "@/lib/format";
+import { cn } from "@/lib/utils";
+
+import { CoverPicker } from "./cover-picker";
+import { TagInput } from "./tag-input";
+import type {
+  EditorMeta,
+  EditorMode,
+  EditorStatus,
+  FieldErrors,
+  SaveState,
+} from "./types";
+
+const NO_SERIES = "__none__";
+
+export type MetaPanelProps = {
+  /** 桌面与 Sheet 双实例，用它保证 label/input id 唯一 */
+  idPrefix: string;
+  /** 当前空间 id：封面选择器按空间筛图、上传也归到这个空间 */
+  spaceId?: string;
+  /** 私密已发布文章的分享管理入口（编辑模式才有） */
+  shareHref?: string | null;
+  mode: EditorMode;
+  status: EditorStatus;
+  meta: EditorMeta;
+  tags: TagDto[];
+  series: SeriesDto[];
+  /** 重新拉取首屏数据：在「设置 · 系列管理」新建系列后，用它把新系列灌进下拉 */
+  onRefreshSeries?: () => void;
+  saveState: SaveState;
+  slugDirty: boolean;
+  wordCount: number;
+  updatedAt?: string | null;
+  publishedAt?: string | null;
+  fieldErrors: FieldErrors;
+  /** 正在执行的操作，非空时全部按钮禁用：save / publish / unpublish / visibility / delete / create */
+  pending: string | null;
+  onMetaChange: (patch: Partial<EditorMeta>) => void;
+  onSave: () => void;
+  onPublish: () => void;
+  onUnpublish: () => void;
+  onToggleVisibility: () => void;
+  onDelete: () => void;
+};
+
+function saveStateText(state: SaveState, mode: EditorMode): string {
+  switch (state.phase) {
+    case "saving":
+      return "保存中…";
+    case "saved":
+      return `已保存 ${formatDateTime(state.savedAt, "HH:mm")}`;
+    case "error":
+      return `保存失败${state.message ? `：${state.message}` : ""}`;
+    case "conflict":
+      return "内容已在别处更新";
+    case "dirty":
+      return "有未保存改动";
+    default:
+      return mode === "create" ? "尚未创建" : "已同步";
+  }
+}
+
+export function MetaPanel(props: MetaPanelProps) {
+  const {
+    idPrefix,
+    spaceId,
+    shareHref,
+    mode,
+    status,
+    meta,
+    tags,
+    series,
+    onRefreshSeries,
+    saveState,
+    slugDirty,
+    wordCount,
+    updatedAt,
+    publishedAt,
+    fieldErrors,
+    pending,
+    onMetaChange,
+    onSave,
+    onPublish,
+    onUnpublish,
+    onToggleVisibility,
+    onDelete,
+  } = props;
+
+  const busy = pending !== null;
+  const isDraft = status === "draft";
+  const isPublished = status === "published";
+  const isPrivate = meta.visibility === "private";
+  const titleId = `${idPrefix}-title`;
+  const slugId = `${idPrefix}-slug`;
+  const summaryId = `${idPrefix}-summary`;
+  const coverId = `${idPrefix}-cover`;
+  const seriesId = `${idPrefix}-series`;
+  const orderId = `${idPrefix}-order`;
+  const tagsId = `${idPrefix}-tags`;
+  const visibilityGroupId = `${idPrefix}-visibility`;
+
+  const saveStateTone =
+    saveState.phase === "error" || saveState.phase === "conflict"
+      ? "text-destructive"
+      : saveState.phase === "saved"
+        ? "text-primary"
+        : "text-muted-foreground";
+
+  return (
+    <div className="space-y-5">
+      {/* ------------------------------- 状态 ------------------------------- */}
+      <section className="glass-panel space-y-3 p-3.5" aria-label="文章状态">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Badge variant={isDraft ? "outline" : "secondary"} className="font-normal">
+            {isDraft ? "草稿" : "已发布"}
+          </Badge>
+          <Badge variant={isPrivate ? "outline" : "secondary"} className="font-normal">
+            {isPrivate ? "私密" : "公开"}
+          </Badge>
+          <span className="ml-auto font-mono text-[0.65rem] text-muted-foreground">
+            {wordCount.toLocaleString("zh-CN")} 字
+          </span>
+        </div>
+
+        <p className={cn("text-xs", saveStateTone)}>{saveStateText(saveState, mode)}</p>
+
+        <dl className="space-y-1 text-[0.7rem] text-muted-foreground">
+          {updatedAt && (
+            <div className="flex items-center justify-between gap-2">
+              <dt className="inline-flex items-center gap-1">
+                <CalendarClockIcon className="size-3" aria-hidden />
+                最后更新
+              </dt>
+              <dd>{formatDateTime(updatedAt, "M月d日 HH:mm")}</dd>
+            </div>
+          )}
+          {isPublished && publishedAt && (
+            <div className="flex items-center justify-between gap-2">
+              <dt>发布于</dt>
+              <dd>{formatDateTime(publishedAt, "M月d日 HH:mm")}</dd>
+            </div>
+          )}
+        </dl>
+      </section>
+
+      {/* ------------------------------- 操作 ------------------------------- */}
+      <section className="space-y-2" aria-label="保存与发布">
+        <div className="flex flex-wrap gap-1.5">
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            className="flex-1"
+            disabled={busy}
+            onClick={onSave}
+          >
+            {pending === "save" ? (
+              <Loader2Icon className="size-3.5 animate-spin" aria-hidden />
+            ) : (
+              <SaveIcon className="size-3.5" aria-hidden />
+            )}
+            {mode === "create" ? "创建草稿" : "保存"}
+            <kbd className="ml-0.5 hidden rounded border border-border bg-muted px-1 font-mono text-[0.6rem] text-muted-foreground lg:inline">
+              ⌘/Ctrl+S
+            </kbd>
+          </Button>
+
+          {mode === "edit" && isPublished ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="flex-1"
+              disabled={busy}
+              onClick={onUnpublish}
+            >
+              {pending === "unpublish" ? (
+                <Loader2Icon className="size-3.5 animate-spin" aria-hidden />
+              ) : (
+                <Undo2Icon className="size-3.5" aria-hidden />
+              )}
+              转为草稿
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              size="sm"
+              className="flex-1"
+              disabled={busy}
+              onClick={onPublish}
+            >
+              {pending === "publish" || pending === "create" ? (
+                <Loader2Icon className="size-3.5 animate-spin" aria-hidden />
+              ) : (
+                <SendIcon className="size-3.5" aria-hidden />
+              )}
+              {mode === "create" ? "立即发布" : "发布"}
+            </Button>
+          )}
+        </div>
+
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="w-full"
+          disabled={busy || isDraft}
+          title={isDraft ? "草稿不能切换可见性，请先发布" : undefined}
+          onClick={onToggleVisibility}
+        >
+          {pending === "visibility" ? (
+            <Loader2Icon className="size-3.5 animate-spin" aria-hidden />
+          ) : isPrivate ? (
+            <EyeIcon className="size-3.5" aria-hidden />
+          ) : (
+            <EyeOffIcon className="size-3.5" aria-hidden />
+          )}
+          {isDraft ? "可见性（发布后可切换）" : isPrivate ? "切换为公开" : "切换为私密"}
+        </Button>
+
+        {mode === "edit" && isPublished && isPrivate && shareHref && (
+          <Button asChild size="sm" variant="outline" className="w-full">
+            <Link href={shareHref}>
+              <Share2Icon className="size-3.5" aria-hidden />
+              生成分享链接
+            </Link>
+          </Button>
+        )}
+
+        {mode === "edit" && (
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="w-full text-destructive hover:bg-destructive/10 hover:text-destructive"
+                disabled={busy}
+              >
+                <Trash2Icon className="size-3.5" aria-hidden />
+                删除文章
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent className="glass-panel">
+              <AlertDialogHeader>
+                <AlertDialogTitle className="font-serif">
+                  删除《{meta.title.trim() || "未命名"}》？
+                </AlertDialogTitle>
+                <AlertDialogDescription>
+                  正文、标签关联与分享链接会一起删除，且无法恢复。
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel disabled={busy}>取消</AlertDialogCancel>
+                <AlertDialogAction
+                  className="bg-destructive text-white hover:bg-destructive/90"
+                  disabled={busy}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    onDelete();
+                  }}
+                >
+                  {pending === "delete" ? "删除中…" : "确认删除"}
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        )}
+      </section>
+
+      {/* ------------------------------- 标题 ------------------------------- */}
+      <section className="space-y-3 border-t border-border pt-4">
+        <div className="space-y-1.5">
+          <Label htmlFor={titleId}>标题</Label>
+          <Input
+            id={titleId}
+            value={meta.title}
+            maxLength={200}
+            placeholder="给文章起个标题"
+            disabled={busy}
+            aria-invalid={fieldErrors.title ? true : undefined}
+            aria-describedby={fieldErrors.title ? `${titleId}-error` : undefined}
+            onChange={(event) => onMetaChange({ title: event.target.value })}
+          />
+          {fieldErrors.title && (
+            <p id={`${titleId}-error`} className="text-xs text-destructive" role="alert">
+              {fieldErrors.title}
+            </p>
+          )}
+        </div>
+
+        <div className="space-y-1.5">
+          <Label htmlFor={slugId}>URL 别名</Label>
+          <Input
+            id={slugId}
+            value={meta.slug}
+            placeholder="留空按标题自动生成"
+            disabled={busy}
+            spellCheck={false}
+            autoCapitalize="off"
+            aria-invalid={fieldErrors.slug ? true : undefined}
+            aria-describedby={`${slugId}-hint`}
+            onChange={(event) => onMetaChange({ slug: event.target.value })}
+          />
+          <p id={`${slugId}-hint`} className="text-xs text-muted-foreground">
+            {slugDirty
+              ? "已修改，自动保存会同步到服务端；发布后再改会影响旧链接"
+              : "留空时保存会按标题生成（浏览器只能转写拉丁字符，纯中文标题会沿用当前别名）"}
+          </p>
+          {fieldErrors.slug && (
+            <p className="text-xs text-destructive" role="alert">
+              {fieldErrors.slug}
+            </p>
+          )}
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between">
+            <Label htmlFor={summaryId}>摘要</Label>
+            <span className="font-mono text-[0.65rem] text-muted-foreground">
+              {meta.summary.length}/500
+            </span>
+          </div>
+          <Textarea
+            id={summaryId}
+            value={meta.summary}
+            rows={3}
+            maxLength={500}
+            placeholder="一两句话说明这篇写什么（可选）"
+            disabled={busy}
+            aria-invalid={fieldErrors.summary ? true : undefined}
+            onChange={(event) => onMetaChange({ summary: event.target.value })}
+          />
+          {fieldErrors.summary && (
+            <p className="text-xs text-destructive" role="alert">
+              {fieldErrors.summary}
+            </p>
+          )}
+        </div>
+
+        <div className="space-y-1.5">
+          <Label id={coverId}>封面</Label>
+          <CoverPicker
+            spaceId={spaceId}
+            value={meta.cover}
+            onChange={(next) => onMetaChange({ cover: next })}
+            disabled={busy}
+            labelId={coverId}
+          />
+        </div>
+
+        <div className="grid grid-cols-[minmax(0,1fr)_5.5rem] gap-2">
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <Label htmlFor={seriesId}>系列</Label>
+              {onRefreshSeries && (
+                <Button
+                  type="button"
+                  variant="link"
+                  size="xs"
+                  className="h-auto px-0 text-xs text-muted-foreground hover:text-foreground"
+                  disabled={busy}
+                  onClick={onRefreshSeries}
+                >
+                  刷新列表
+                </Button>
+              )}
+            </div>
+            <Select
+              value={meta.seriesId ?? NO_SERIES}
+              disabled={busy}
+              onValueChange={(value) =>
+                onMetaChange({ seriesId: value === NO_SERIES ? null : value })
+              }
+            >
+              <SelectTrigger id={seriesId} className="w-full">
+                <SelectValue placeholder="不属于系列" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NO_SERIES}>不属于系列</SelectItem>
+                {series.map((item) => (
+                  <SelectItem key={item.id} value={item.id}>
+                    {item.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              {series.length === 0 ? "这个空间还没有系列，" : "需要新的系列？"}
+              <Link
+                href="/settings/series"
+                target="_blank"
+                rel="noreferrer"
+                className="underline underline-offset-4 hover:text-foreground"
+              >
+                去系列管理新建
+              </Link>
+              ，回来点「刷新列表」即可选到。
+            </p>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor={orderId}>序号</Label>
+            <Input
+              id={orderId}
+              type="number"
+              min={0}
+              step={1}
+              inputMode="numeric"
+              value={meta.seriesOrder}
+              placeholder="—"
+              disabled={busy || !meta.seriesId}
+              aria-invalid={fieldErrors.seriesOrder ? true : undefined}
+              onChange={(event) => onMetaChange({ seriesOrder: event.target.value })}
+            />
+          </div>
+        </div>
+        {fieldErrors.seriesOrder && (
+          <p className="text-xs text-destructive" role="alert">
+            {fieldErrors.seriesOrder}
+          </p>
+        )}
+
+        <div className="space-y-1.5">
+          <Label htmlFor={tagsId}>标签</Label>
+          <TagInput
+            id={tagsId}
+            value={meta.tagNames}
+            suggestions={tags}
+            disabled={busy}
+            error={fieldErrors.tagNames}
+            onChange={(tagNames) => onMetaChange({ tagNames })}
+          />
+        </div>
+
+        <fieldset className="space-y-1.5">
+          <legend className="mb-1.5 text-sm font-medium">可见性</legend>
+          <div
+            id={visibilityGroupId}
+            role="group"
+            aria-label="文章可见性"
+            className="grid grid-cols-2 gap-1.5"
+          >
+            {(
+              [
+                { value: "public", label: "公开", hint: "访客可见" },
+                { value: "private", label: "私密", hint: "仅自己可见" },
+              ] as const
+            ).map((option) => {
+              const active = meta.visibility === option.value;
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  aria-pressed={active}
+                  disabled={busy}
+                  onClick={() => onMetaChange({ visibility: option.value })}
+                  className={cn(
+                    "rounded-lg border px-2 py-1.5 text-left transition-colors",
+                    "focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none",
+                    active
+                      ? "border-primary bg-primary/10 text-foreground"
+                      : "border-border text-muted-foreground hover:border-primary/40 hover:text-foreground",
+                    "disabled:pointer-events-none disabled:opacity-60",
+                  )}
+                >
+                  <span className="block text-xs font-medium">{option.label}</span>
+                  <span className="block text-[0.65rem] text-muted-foreground">
+                    {option.hint}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-[0.7rem] leading-relaxed text-muted-foreground">
+            {isDraft
+              ? "草稿发布时会沿用这里的可见性；发布前任何人都看不到。"
+              : isPrivate
+                ? "私密文章匿名访问返回 404，可用分享链接单独授权。"
+                : "公开文章会出现在空间、标签、系列与搜索里。"}
+          </p>
+        </fieldset>
+      </section>
+
+      {fieldErrors._form && (
+        <p className="flex items-start gap-1.5 text-xs text-destructive" role="alert">
+          <CircleAlertIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+          {fieldErrors._form}
+        </p>
+      )}
+    </div>
+  );
+}

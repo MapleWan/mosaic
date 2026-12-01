@@ -1,0 +1,150 @@
+import { z } from 'zod';
+import {
+  DateTimeStringSchema,
+  PaginationQuerySchema,
+  PostStatusSchema,
+  SlugSchema,
+  VisibilitySchema,
+} from './common.js';
+
+/** 文章列表项里的系列引用 */
+export const PostSeriesRefSchema = z.object({
+  slug: SlugSchema,
+  name: z.string(),
+  order: z.number().int().nullable().optional(),
+});
+export type PostSeriesRefDto = z.infer<typeof PostSeriesRefSchema>;
+
+/** 文章列表项里的封面图引用（前端拼 /api/images/{id}） */
+export const PostCoverImageRefSchema = z.object({
+  id: z.string(),
+  width: z.number().int(),
+  height: z.number().int(),
+});
+export type PostCoverImageRefDto = z.infer<typeof PostCoverImageRefSchema>;
+
+/** 文章列表项；匿名响应中不会出现 draft 或 private 记录 */
+export const PostListItemDtoSchema = z.object({
+  id: z.string(),
+  slug: SlugSchema,
+  title: z.string(),
+  summary: z.string(),
+  spaceSlug: SlugSchema,
+  spaceName: z.string(),
+  visibility: VisibilitySchema,
+  status: PostStatusSchema,
+  tags: z.array(z.string()),
+  series: PostSeriesRefSchema.nullable().optional(),
+  coverImage: PostCoverImageRefSchema.nullable().optional(),
+  publishedAt: DateTimeStringSchema.nullable().optional(),
+  createdAt: DateTimeStringSchema,
+  updatedAt: DateTimeStringSchema,
+});
+export type PostListItemDto = z.infer<typeof PostListItemDtoSchema>;
+
+/** 详情页上一篇 / 下一篇的最小摘要 */
+export const PostNeighborDtoSchema = z.object({
+  /** 可选追加字段：便于前端以后按 id 预取，老代码只用 slug 也不受影响 */
+  id: z.string().optional(),
+  slug: SlugSchema,
+  title: z.string(),
+});
+export type PostNeighborDto = z.infer<typeof PostNeighborDtoSchema>;
+
+/** 文章详情：列表字段 + Markdown 正文 + 上下篇 */
+export const PostDetailDtoSchema = PostListItemDtoSchema.extend({
+  contentMd: z.string(),
+  prev: PostNeighborDtoSchema.nullable(),
+  next: PostNeighborDtoSchema.nullable(),
+});
+export type PostDetailDto = z.infer<typeof PostDetailDtoSchema>;
+
+/** 正文单篇上限（字符数）：约 2M 字符，覆盖长文与内嵌 base64；超过返回 400 */
+export const MAX_POST_CONTENT_LENGTH = 2_000_000;
+
+/**
+ * 新建 / 更新共用的字段定义，**不含任何默认值**。
+ *
+ * 更新 schema 必须从这份基座派生：zod 的 .partial() 只是把字段包成 optional，
+ * 字段自带的 .default() 在「键缺失」时依然会补值——于是 PATCH { status: 'published' }
+ * 会被补成 contentMd: '' 并写库，正文被清空（数据丢失）。
+ * 因此默认值只允许出现在 CreatePostInputSchema 上。
+ */
+const PostInputFieldsSchema = z.object({
+  title: z.string().min(1).max(200),
+  slug: SlugSchema.optional(),
+  summary: z.string().max(500).optional(),
+  contentMd: z.string().max(MAX_POST_CONTENT_LENGTH),
+  visibility: VisibilitySchema,
+  status: PostStatusSchema,
+  seriesId: z.string().nullable().optional(),
+  seriesOrder: z.number().int().min(0).nullable().optional(),
+  tagIds: z.array(z.string().min(1)).optional(),
+  tagNames: z.array(z.string().min(1).max(50)).optional(),
+  coverImageId: z.string().nullable().optional(),
+});
+
+/** 新建文章。正文允许空字符串（草稿）；默认 draft + private，需显式选择后才发布 */
+export const CreatePostInputSchema = PostInputFieldsSchema.extend({
+  contentMd: z.string().max(MAX_POST_CONTENT_LENGTH).default(''),
+  visibility: VisibilitySchema.default('private'),
+  status: PostStatusSchema.default('draft'),
+});
+export type CreatePostInput = z.infer<typeof CreatePostInputSchema>;
+
+/**
+ * 更新文章：字段全部可选，语义是「未提供 = 不修改」。
+ * 派生自无默认值的基座，parse 结果里不会凭空多出未提交的键。
+ */
+export const UpdatePostInputSchema = PostInputFieldsSchema.partial();
+export type UpdatePostInput = z.infer<typeof UpdatePostInputSchema>;
+
+/** 自动保存：带 updatedAt 做乐观并发，冲突返回 409 */
+export const AutosaveInputSchema = z.object({
+  title: z.string().min(1).max(200).optional(),
+  summary: z.string().max(500).optional(),
+  contentMd: z.string().max(MAX_POST_CONTENT_LENGTH).optional(),
+  updatedAt: DateTimeStringSchema,
+});
+export type AutosaveInput = z.infer<typeof AutosaveInputSchema>;
+
+/** 一键切换可见性 */
+export const VisibilityInputSchema = z.object({
+  visibility: VisibilitySchema,
+});
+export type VisibilityInput = z.infer<typeof VisibilityInputSchema>;
+
+/** 单次批量归集系列的文章数上限（与列表 pageSize 上限对齐） */
+export const MAX_BULK_SERIES_IDS = 50;
+
+/**
+ * 批量加入 / 移出系列。
+ *
+ * - seriesId = null 表示批量移出（同时清空 seriesOrder）；
+ * - startOrder 提供时按 ids 顺序依次编号，未提供则留空，
+ *   系列详情页会回退到「发布时间升序」；
+ * - ids 的顺序即编号顺序，服务端在同一事务内逐篇校验归属空间，
+ *   任一篇不合法整批失败，不留半更新状态。
+ */
+export const AssignSeriesInputSchema = z.object({
+  ids: z.array(z.string().min(1)).min(1).max(MAX_BULK_SERIES_IDS),
+  seriesId: z.string().nullable(),
+  startOrder: z.number().int().min(1).max(10_000).optional(),
+});
+export type AssignSeriesInput = z.infer<typeof AssignSeriesInputSchema>;
+
+/** 批量归集结果：实际写入的文章数（已去重） */
+export const AssignSeriesResultDtoSchema = z.object({
+  updated: z.number().int().nonnegative(),
+});
+export type AssignSeriesResultDto = z.infer<typeof AssignSeriesResultDtoSchema>;
+
+/** 文章列表查询：分页 + 标签 / 系列 / 状态过滤 */
+export const PostListQuerySchema = PaginationQuerySchema.extend({
+  tagSlug: z.string().min(1).optional(),
+  seriesSlug: z.string().min(1).optional(),
+  status: PostStatusSchema.optional(),
+  /** 只看尚未归属任何系列的文章（批量挑选弹层用）；只做收窄，不放宽可见性 */
+  noSeries: z.enum(['true', 'false']).optional(),
+});
+export type PostListQuery = z.infer<typeof PostListQuerySchema>;

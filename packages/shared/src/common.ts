@@ -1,0 +1,92 @@
+import { z } from 'zod';
+
+/** 可见性：public 对所有访客可见，private 仅站长可见（分享链接是独立通道，不改变可见性） */
+export const VisibilitySchema = z.enum(['public', 'private']);
+export type Visibility = z.infer<typeof VisibilitySchema>;
+
+/** 文章发布状态：draft 仅站长可见 */
+export const PostStatusSchema = z.enum(['draft', 'published']);
+export type PostStatus = z.infer<typeof PostStatusSchema>;
+
+/** 统一错误码，与 HTTP 状态码一并返回 */
+export const ErrorCodeSchema = z.enum([
+  'VALIDATION_ERROR',
+  'UNAUTHORIZED',
+  'FORBIDDEN',
+  'NOT_FOUND',
+  'CONFLICT',
+  'RATE_LIMITED',
+  'SHARE_LOCKED',
+  'SHARE_EXPIRED',
+  /** 请求体超过上限（413）：与 body parser / 导入尺寸校验共用 */
+  'PAYLOAD_TOO_LARGE',
+  /** 未预期异常（500）；仅兜底用，业务错误必须给出更精确的 code */
+  'INTERNAL_ERROR',
+]);
+export type ErrorCode = z.infer<typeof ErrorCodeSchema>;
+/** 常量形式，便于 `ErrorCode.NOT_FOUND` 直接使用 */
+export const ErrorCode = ErrorCodeSchema.enum;
+
+/** 统一错误响应体 */
+export const ApiErrorSchema = z.object({
+  statusCode: z.number().int(),
+  code: ErrorCodeSchema,
+  message: z.string(),
+  details: z.unknown().optional(),
+});
+export type ApiError = z.infer<typeof ApiErrorSchema>;
+
+/** 小写字母 / 数字 / 单连字符的 slug（不允许首尾或连续连字符） */
+export const SlugSchema = z
+  .string()
+  .min(1)
+  .max(120)
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, '仅允许小写字母、数字与连字符');
+export type Slug = z.infer<typeof SlugSchema>;
+
+/** ISO 8601 时间字符串 */
+export const DateTimeStringSchema = z.string().min(1);
+
+/**
+ * 分页查询参数：page 从 1 开始（上限 1000，避免深 OFFSET 拖垮数据库），
+ * pageSize 默认 12、上限 50
+ */
+export const PaginationQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).max(1000).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(12),
+});
+export type PaginationQuery = z.infer<typeof PaginationQuerySchema>;
+
+/** 分页响应结构 */
+export type Paginated<T> = {
+  items: T[];
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+};
+
+/** 由条目 schema 构造分页响应 schema */
+export function paginatedSchema<T extends z.ZodType>(item: T) {
+  return z.object({
+    items: z.array(item),
+    page: z.number().int(),
+    pageSize: z.number().int(),
+    total: z.number().int(),
+    totalPages: z.number().int(),
+  });
+}
+
+/** 当前访问者身份：匿名 / 站长（单账号） */
+export const ViewerUserSchema = z.object({
+  id: z.string(),
+  username: z.string(),
+});
+export type ViewerUserDto = z.infer<typeof ViewerUserSchema>;
+
+export const ViewerSchema = z.object({
+  authenticated: z.boolean(),
+  user: ViewerUserSchema.optional(),
+  canEdit: z.boolean(),
+});
+export type Viewer = z.infer<typeof ViewerSchema>;
