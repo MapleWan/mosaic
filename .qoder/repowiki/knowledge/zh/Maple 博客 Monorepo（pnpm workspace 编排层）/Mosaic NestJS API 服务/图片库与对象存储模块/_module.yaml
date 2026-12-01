@@ -1,0 +1,10 @@
+schema_version: 1
+module_path: api/images_module
+title: 图片库与对象存储模块
+scope:
+    - apps/api/src/modules/images/
+source_files: []
+depends_on: []
+related_to:
+    - path: infra
+    - path: web/lib_utils

@@ -3,11 +3,11 @@ schema_version: 1
 locale: zh-CN
 branch: main
 nodes_managed: true
-exported_at: "2026-12-01T11:50:30Z"
+exported_at: "2026-12-01T12:36:13Z"
 modules:
     "":
-        dir_name: Maple 全栈博客工程（pnpm monorepo）
-        title: Maple 全栈博客工程（pnpm monorepo）
+        dir_name: Maple 博客 Monorepo（pnpm workspace 编排层）
+        title: Maple 博客 Monorepo（pnpm workspace 编排层）
         scope:
             - README.md
             - .gitignore
@@ -58,10 +58,10 @@ modules:
         children: []
         depends_on: []
         related_to:
-            - path: api/common_infrastructure
+            - path: web/lib_utils
     api/common_infrastructure:
-        dir_name: API 应用基础设施与公共能力层
-        title: API 应用基础设施与公共能力层
+        dir_name: NestJS API 启动引导与横切基础设施
+        title: NestJS API 启动引导与横切基础设施
         scope:
             - apps/api/src/common/
             - apps/api/src/app.module.ts
@@ -69,12 +69,7 @@ modules:
         source_files: []
         children: []
         depends_on: []
-        related_to:
-            - path: api/auth_module
-            - path: api/images_module
-            - path: api/share_module
-            - path: api/spaces_module
-            - path: shared
+        related_to: []
     api/database_schema:
         dir_name: Prisma 数据模型与数据库迁移
         title: Prisma 数据模型与数据库迁移
@@ -83,9 +78,7 @@ modules:
         source_files: []
         children: []
         depends_on: []
-        related_to:
-            - path: api/settings_module
-            - path: infra
+        related_to: []
     api/images_module:
         dir_name: 图片库与对象存储模块
         title: 图片库与对象存储模块
@@ -95,7 +88,8 @@ modules:
         children: []
         depends_on: []
         related_to:
-            - path: api/common_infrastructure
+            - path: infra
+            - path: web/lib_utils
     api/import_module:
         dir_name: Markdown 批量导入模块
         title: Markdown 批量导入模块
@@ -106,6 +100,7 @@ modules:
         depends_on: []
         related_to:
             - path: api/search_module
+            - path: web/lib_utils
     api/posts_module:
         dir_name: 文章（Posts）领域模块
         title: 文章（Posts）领域模块
@@ -116,8 +111,6 @@ modules:
         depends_on: []
         related_to:
             - path: api/search_module
-            - path: api/series_module
-            - path: api/tags_module
     api/search_module:
         dir_name: PostgreSQL 全文搜索模块
         title: PostgreSQL 全文搜索模块
@@ -129,7 +122,7 @@ modules:
         related_to:
             - path: api/import_module
             - path: api/posts_module
-            - path: infra
+            - path: web/lib_utils
     api/series_module:
         dir_name: 系列（专栏）管理模块
         title: 系列（专栏）管理模块
@@ -139,7 +132,7 @@ modules:
         children: []
         depends_on: []
         related_to:
-            - path: api/posts_module
+            - path: web/lib_utils
     api/settings_module:
         dir_name: 站点设置与 About_Sitemap 管理模块
         title: 站点设置与 About/Sitemap 管理模块
@@ -149,17 +142,17 @@ modules:
         children: []
         depends_on: []
         related_to:
-            - path: api/database_schema
+            - path: web/lib_utils
     api/share_module:
-        dir_name: 文章分享模块（私密链接生成与公开读取）
-        title: 文章分享模块（私密链接生成与公开读取）
+        dir_name: 文章分享链接与私密内容公开读取
+        title: 文章分享链接与私密内容公开读取
         scope:
             - apps/api/src/modules/share/
         source_files: []
         children: []
         depends_on: []
         related_to:
-            - path: api/common_infrastructure
+            - path: web/lib_utils
     api/spaces_module:
         dir_name: 空间（Space）资源管理模块
         title: 空间（Space）资源管理模块
@@ -169,7 +162,7 @@ modules:
         children: []
         depends_on: []
         related_to:
-            - path: api/common_infrastructure
+            - path: web/lib_utils
     api/tags_module:
         dir_name: 空间标签查询模块
         title: 空间标签查询模块
@@ -179,7 +172,7 @@ modules:
         children: []
         depends_on: []
         related_to:
-            - path: api/posts_module
+            - path: web/lib_utils
     infra:
         dir_name: PostgreSQL 自定义镜像与中文检索初始化
         title: PostgreSQL 自定义镜像与中文检索初始化
@@ -190,8 +183,7 @@ modules:
         children: []
         depends_on: []
         related_to:
-            - path: api/database_schema
-            - path: api/search_module
+            - path: api/images_module
     shared:
         dir_name: 前后端共享契约包 (@maple_shared)
         title: 前后端共享契约包 (@maple/shared)
@@ -200,9 +192,7 @@ modules:
         source_files: []
         children: []
         depends_on: []
-        related_to:
-            - path: api/common_infrastructure
-            - path: web/lib_utils
+        related_to: []
     web:
         dir_name: Maple Web 前端应用（Next.js）
         title: Maple Web 前端应用（Next.js）
@@ -225,7 +215,15 @@ modules:
         children: []
         depends_on: []
         related_to:
-            - path: shared
+            - path: api/auth_module
+            - path: api/images_module
+            - path: api/import_module
+            - path: api/search_module
+            - path: api/series_module
+            - path: api/settings_module
+            - path: api/share_module
+            - path: api/spaces_module
+            - path: api/tags_module
     web/next_routes:
         dir_name: Next.js App Router 页面路由层
         title: Next.js App Router 页面路由层

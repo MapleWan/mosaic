@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: api/settings_module
+title: 站点设置与 About/Sitemap 管理模块
+scope:
+    - apps/api/src/modules/settings/
+source_files: []
+depends_on: []
+related_to:
+    - path: web/lib_utils

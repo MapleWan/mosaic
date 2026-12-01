@@ -1,9 +1,0 @@
-schema_version: 1
-module_path: api/share_module
-title: 文章分享模块（私密链接生成与公开读取）
-scope:
-    - apps/api/src/modules/share/
-source_files: []
-depends_on: []
-related_to:
-    - path: api/common_infrastructure
