@@ -1,0 +1,246 @@
+# 知识卡导出索引文件
+schema_version: 1
+locale: zh-CN
+branch: main
+nodes_managed: true
+exported_at: "2026-12-01T11:50:30Z"
+modules:
+    "":
+        dir_name: Maple 全栈博客工程（pnpm monorepo）
+        title: Maple 全栈博客工程（pnpm monorepo）
+        scope:
+            - README.md
+            - .gitignore
+            - docker-compose.yml
+            - package.json
+            - pnpm-workspace.yaml
+            - tsconfig.base.json
+            - .editorconfig
+            - .env.example
+            - .nvmrc
+            - pnpm-lock.yaml
+        source_files: []
+        children:
+            - api
+            - infra
+            - shared
+            - web
+        depends_on: []
+        related_to: []
+    api:
+        dir_name: Mosaic NestJS API 服务
+        title: Mosaic NestJS API 服务
+        scope:
+            - apps/api/
+        source_files: []
+        children:
+            - api/auth_module
+            - api/common_infrastructure
+            - api/database_schema
+            - api/images_module
+            - api/import_module
+            - api/posts_module
+            - api/search_module
+            - api/series_module
+            - api/settings_module
+            - api/share_module
+            - api/spaces_module
+            - api/tags_module
+        depends_on: []
+        related_to:
+            - path: web
+    api/auth_module:
+        dir_name: 认证与会话管理模块
+        title: 认证与会话管理模块
+        scope:
+            - apps/api/src/modules/auth/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: api/common_infrastructure
+    api/common_infrastructure:
+        dir_name: API 应用基础设施与公共能力层
+        title: API 应用基础设施与公共能力层
+        scope:
+            - apps/api/src/common/
+            - apps/api/src/app.module.ts
+            - apps/api/src/main.ts
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: api/auth_module
+            - path: api/images_module
+            - path: api/share_module
+            - path: api/spaces_module
+            - path: shared
+    api/database_schema:
+        dir_name: Prisma 数据模型与数据库迁移
+        title: Prisma 数据模型与数据库迁移
+        scope:
+            - apps/api/prisma/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: api/settings_module
+            - path: infra
+    api/images_module:
+        dir_name: 图片库与对象存储模块
+        title: 图片库与对象存储模块
+        scope:
+            - apps/api/src/modules/images/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: api/common_infrastructure
+    api/import_module:
+        dir_name: Markdown 批量导入模块
+        title: Markdown 批量导入模块
+        scope:
+            - apps/api/src/modules/import/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: api/search_module
+    api/posts_module:
+        dir_name: 文章（Posts）领域模块
+        title: 文章（Posts）领域模块
+        scope:
+            - apps/api/src/modules/posts/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: api/search_module
+            - path: api/series_module
+            - path: api/tags_module
+    api/search_module:
+        dir_name: PostgreSQL 全文搜索模块
+        title: PostgreSQL 全文搜索模块
+        scope:
+            - apps/api/src/modules/search/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: api/import_module
+            - path: api/posts_module
+            - path: infra
+    api/series_module:
+        dir_name: 系列（专栏）管理模块
+        title: 系列（专栏）管理模块
+        scope:
+            - apps/api/src/modules/series/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: api/posts_module
+    api/settings_module:
+        dir_name: 站点设置与 About_Sitemap 管理模块
+        title: 站点设置与 About/Sitemap 管理模块
+        scope:
+            - apps/api/src/modules/settings/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: api/database_schema
+    api/share_module:
+        dir_name: 文章分享模块（私密链接生成与公开读取）
+        title: 文章分享模块（私密链接生成与公开读取）
+        scope:
+            - apps/api/src/modules/share/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: api/common_infrastructure
+    api/spaces_module:
+        dir_name: 空间（Space）资源管理模块
+        title: 空间（Space）资源管理模块
+        scope:
+            - apps/api/src/modules/spaces/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: api/common_infrastructure
+    api/tags_module:
+        dir_name: 空间标签查询模块
+        title: 空间标签查询模块
+        scope:
+            - apps/api/src/modules/tags/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: api/posts_module
+    infra:
+        dir_name: PostgreSQL 自定义镜像与中文检索初始化
+        title: PostgreSQL 自定义镜像与中文检索初始化
+        scope:
+            - docker/postgres/
+            - .dockerignore
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: api/database_schema
+            - path: api/search_module
+    shared:
+        dir_name: 前后端共享契约包 (@maple_shared)
+        title: 前后端共享契约包 (@maple/shared)
+        scope:
+            - packages/shared/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: api/common_infrastructure
+            - path: web/lib_utils
+    web:
+        dir_name: Maple Web 前端应用（Next.js）
+        title: Maple Web 前端应用（Next.js）
+        scope:
+            - apps/web/
+        source_files: []
+        children:
+            - web/lib_utils
+            - web/next_routes
+            - web/shared_components
+        depends_on: []
+        related_to:
+            - path: api
+    web/lib_utils:
+        dir_name: Web 应用通用工具与 API 客户端
+        title: Web 应用通用工具与 API 客户端
+        scope:
+            - apps/web/lib/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: shared
+    web/next_routes:
+        dir_name: Next.js App Router 页面路由层
+        title: Next.js App Router 页面路由层
+        scope:
+            - apps/web/app/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    web/shared_components:
+        dir_name: Web 端共享组件库
+        title: Web 端共享组件库
+        scope:
+            - apps/web/components/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []

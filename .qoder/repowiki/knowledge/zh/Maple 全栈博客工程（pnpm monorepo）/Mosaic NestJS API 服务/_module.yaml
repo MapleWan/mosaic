@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: api
+title: Mosaic NestJS API 服务
+scope:
+    - apps/api/
+source_files: []
+depends_on: []
+related_to:
+    - path: web

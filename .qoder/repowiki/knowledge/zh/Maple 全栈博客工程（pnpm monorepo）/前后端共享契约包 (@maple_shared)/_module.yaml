@@ -1,0 +1,10 @@
+schema_version: 1
+module_path: shared
+title: 前后端共享契约包 (@maple/shared)
+scope:
+    - packages/shared/
+source_files: []
+depends_on: []
+related_to:
+    - path: api/common_infrastructure
+    - path: web/lib_utils
