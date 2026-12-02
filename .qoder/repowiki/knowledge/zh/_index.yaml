@@ -3,11 +3,11 @@ schema_version: 1
 locale: zh-CN
 branch: main
 nodes_managed: true
-exported_at: "2026-12-01T12:36:13Z"
+exported_at: "2026-12-02T08:54:17Z"
 modules:
     "":
-        dir_name: Maple 博客 Monorepo（pnpm workspace 编排层）
-        title: Maple 博客 Monorepo（pnpm workspace 编排层）
+        dir_name: Maple 博客 Monorepo 编排层
+        title: Maple 博客 Monorepo 编排层
         scope:
             - README.md
             - .gitignore
@@ -194,8 +194,8 @@ modules:
         depends_on: []
         related_to: []
     web:
-        dir_name: Maple Web 前端应用（Next.js）
-        title: Maple Web 前端应用（Next.js）
+        dir_name: Maple 博客 Web 前端应用
+        title: Maple 博客 Web 前端应用
         scope:
             - apps/web/
         source_files: []
@@ -207,8 +207,8 @@ modules:
         related_to:
             - path: api
     web/lib_utils:
-        dir_name: Web 应用通用工具与 API 客户端
-        title: Web 应用通用工具与 API 客户端
+        dir_name: Web 展示工具与 API 客户端封装
+        title: Web 展示工具与 API 客户端封装
         scope:
             - apps/web/lib/
         source_files: []
@@ -234,8 +234,8 @@ modules:
         depends_on: []
         related_to: []
     web/shared_components:
-        dir_name: Web 端共享组件库
-        title: Web 端共享组件库
+        dir_name: Web 端共享 UI 与业务组件库
+        title: Web 端共享 UI 与业务组件库
         scope:
             - apps/web/components/
         source_files: []

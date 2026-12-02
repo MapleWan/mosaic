@@ -1,6 +1,6 @@
 schema_version: 1
 module_path: ""
-title: Maple 博客 Monorepo（pnpm workspace 编排层）
+title: Maple 博客 Monorepo 编排层
 scope:
     - README.md
     - .gitignore
