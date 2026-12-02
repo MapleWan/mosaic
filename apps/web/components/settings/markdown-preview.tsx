@@ -38,7 +38,8 @@ export function MarkdownPreview({
         components={{
           "mermaid-block": MermaidBlock,
 
-          a({ href, children, ...props }) {
+          // node 是 hast 原始节点（对象），透传会渲染成 node="[object Object]" 脏属性，必须剔除
+          a({ href, children, node: _node, ...props }) {
             const target = typeof href === "string" ? href : undefined;
             const external = Boolean(target && /^https?:/i.test(target));
             return (

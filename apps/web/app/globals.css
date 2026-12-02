@@ -1102,8 +1102,53 @@ html.dark body::after {
 
 /* 8.2 Mermaid 图表（客户端 MermaidBlock） --------------------------- */
 @layer utilities {
-  .prose-maple .mermaid-diagram {
+  .prose-maple .mermaid-figure {
     margin-block: 1.9em;
+  }
+
+  /* 整图可点击：打开全屏预览 */
+  .prose-maple .mermaid-trigger {
+    position: relative;
+    display: block;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    text-align: start;
+    cursor: zoom-in;
+    border-radius: var(--radius-lg);
+  }
+
+  .prose-maple .mermaid-trigger:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  .prose-maple .mermaid-zoom-hint {
+    position: absolute;
+    inset-block-start: 0.6rem;
+    inset-inline-end: 0.6rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.25rem 0.55rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background-color: color-mix(in srgb, var(--card) 85%, transparent);
+    color: var(--muted-foreground);
+    font-size: 0.7rem;
+    opacity: 0;
+    transition: opacity var(--motion-quick) var(--ease-maple);
+    pointer-events: none;
+  }
+
+  .prose-maple .mermaid-trigger:hover .mermaid-zoom-hint,
+  .prose-maple .mermaid-trigger:focus-visible .mermaid-zoom-hint {
+    opacity: 1;
+  }
+
+  .prose-maple .mermaid-diagram {
+    margin-block: 0;
     padding: 1.2rem 1.4rem;
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
@@ -1140,6 +1185,27 @@ html.dark body::after {
     margin-block: 0 0.5em;
     font-size: 0.8rem;
     color: var(--destructive);
+  }
+}
+
+/* 全屏预览（Dialog 经 Portal 挂在 body 下，不在 .prose-maple 作用域内） */
+@layer utilities {
+  .mermaid-fullscreen .mermaid-zoom-scroll {
+    cursor: grab;
+    overscroll-behavior: contain;
+    touch-action: pan-x pan-y;
+  }
+
+  .mermaid-fullscreen .mermaid-zoom-scroll:active {
+    cursor: grabbing;
+  }
+
+  /* 缩放靠容器宽度百分比实现：svg 必须填满容器并交给 viewBox 等比缩放 */
+  .mermaid-fullscreen .mermaid-zoom-scroll svg {
+    display: block;
+    width: 100% !important;
+    max-width: none !important;
+    height: auto;
   }
 }
 

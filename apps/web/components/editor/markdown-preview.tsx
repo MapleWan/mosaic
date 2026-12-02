@@ -38,7 +38,8 @@ function HeadingAnchor({ id }: { id?: string }) {
 const components: Components = {
   "mermaid-block": MermaidBlock,
 
-  a({ href, children, ...props }) {
+  // node 是 hast 原始节点（对象），透传会渲染成 node="[object Object]" 脏属性，必须剔除
+  a({ href, children, node: _node, ...props }) {
     const target = typeof href === "string" ? href : undefined;
 
     if (target && target.startsWith("/")) {
@@ -62,7 +63,7 @@ const components: Components = {
     );
   },
 
-  img({ src, alt, ...props }) {
+  img({ src, alt, node: _node, ...props }) {
     if (typeof src !== "string" || src.length === 0) return null;
     return (
       // eslint-disable-next-line @next/next/no-img-element
@@ -77,7 +78,7 @@ const components: Components = {
     );
   },
 
-  table({ children, ...props }) {
+  table({ children, node: _node, ...props }) {
     return (
       <table {...props} tabIndex={0} aria-label="数据表格，可横向滚动查看">
         {children}
@@ -85,7 +86,7 @@ const components: Components = {
     );
   },
 
-  h1({ id, children, ...props }) {
+  h1({ id, children, node: _node, ...props }) {
     return (
       <h1 id={id} {...props}>
         <HeadingAnchor id={id} />
@@ -93,7 +94,7 @@ const components: Components = {
       </h1>
     );
   },
-  h2({ id, children, ...props }) {
+  h2({ id, children, node: _node, ...props }) {
     return (
       <h2 id={id} {...props}>
         <HeadingAnchor id={id} />
@@ -101,7 +102,7 @@ const components: Components = {
       </h2>
     );
   },
-  h3({ id, children, ...props }) {
+  h3({ id, children, node: _node, ...props }) {
     return (
       <h3 id={id} {...props}>
         <HeadingAnchor id={id} />

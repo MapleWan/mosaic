@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import type { CSSProperties } from "react";
 import Link from "next/link";
-import { ExternalLinkIcon, GlobeIcon, PencilIcon } from "lucide-react";
+import { ExternalLinkIcon, GlobeIcon, Link2Icon, MailIcon, PencilIcon, PhoneIcon } from "lucide-react";
 
 import { EmptyState } from "@/components/post/empty-state";
 import { MarkdownRenderer } from "@/components/markdown/markdown-renderer";
@@ -9,6 +9,8 @@ import { imageUrl } from "@/components/post/post-card";
 import { Button } from "@/components/ui/button";
 import { attempt, getAbout, getSiteSettingsSafe, getViewerSafe } from "@/lib/api/public";
 import { pageMetadata } from "@/lib/seo";
+import { cn } from "@/lib/utils";
+import { checkSocialLinkUrl } from "@maple/shared";
 
 export async function generateMetadata(): Promise<Metadata> {
   const settings = await getSiteSettingsSafe();
@@ -124,20 +126,48 @@ export default async function AboutPage() {
             在别处找到我
           </h2>
           <ul className="mt-4 flex flex-wrap gap-2">
-            {socialLinks.map((link) => (
-              <li key={`${link.label}-${link.url}`}>
-                <a
-                  href={link.url}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                  className="inline-flex items-center gap-2 rounded-full border border-border/70 bg-card/50 px-4 py-2 text-sm text-muted-foreground transition-all duration-[var(--motion-standard)] ease-[var(--ease-maple)] hover:-translate-y-0.5 hover:border-primary/40 hover:text-foreground hover:shadow-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
-                >
-                  <GlobeIcon className="size-4" aria-hidden />
-                  {link.label}
-                  <ExternalLinkIcon className="size-3.5 opacity-60" aria-hidden />
-                </a>
-              </li>
-            ))}
+            {socialLinks.map((link) => {
+              const checked = checkSocialLinkUrl(link.url);
+              const chipClass =
+                "inline-flex items-center gap-2 rounded-full border border-border/70 bg-card/50 px-4 py-2 text-sm text-muted-foreground transition-all duration-[var(--motion-standard)] ease-[var(--ease-maple)]";
+
+              // 历史数据里可能存在不受支持的链接：不渲染成可点击的 a，避免 href 注入
+              if (!checked.ok) {
+                return (
+                  <li key={`${link.label}-${link.url}`}>
+                    <span className={cn(chipClass, "opacity-60")} title={link.url}>
+                      <Link2Icon className="size-4" aria-hidden />
+                      {link.label}
+                    </span>
+                  </li>
+                );
+              }
+
+              const Icon =
+                checked.protocol === "mailto:"
+                  ? MailIcon
+                  : checked.protocol === "tel:"
+                    ? PhoneIcon
+                    : GlobeIcon;
+
+              return (
+                <li key={`${link.label}-${link.url}`}>
+                  <a
+                    href={checked.url}
+                    // 只有 http(s) 外链才新窗口打开；mailto/tel 交给系统应用
+                    {...(checked.external ? { target: "_blank", rel: "noreferrer noopener" } : {})}
+                    className={cn(
+                      chipClass,
+                      "hover:-translate-y-0.5 hover:border-primary/40 hover:text-foreground hover:shadow-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none",
+                    )}
+                  >
+                    <Icon className="size-4" aria-hidden />
+                    {link.label}
+                    {checked.external && <ExternalLinkIcon className="size-3.5 opacity-60" aria-hidden />}
+                  </a>
+                </li>
+              );
+            })}
           </ul>
         </section>
       )}

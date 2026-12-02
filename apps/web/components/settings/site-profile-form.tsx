@@ -12,7 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { toErrorMessage } from "@/lib/api/client";
 import { updateSiteProfile } from "@/lib/api/settings";
-import type { SiteSettingsDto } from "@maple/shared";
+import { checkSocialLinkUrl, type SocialLinkUrlIssue, type SiteSettingsDto } from "@maple/shared";
 
 type SocialRow = { key: string; label: string; url: string };
 
@@ -53,14 +53,13 @@ function comparable(form: FormState): string {
   });
 }
 
-function isHttpUrl(value: string): boolean {
-  try {
-    const parsed = new URL(value);
-    return parsed.protocol === "http:" || parsed.protocol === "https:";
-  } catch {
-    return false;
-  }
-}
+/** 各校验失败原因对应的文案 */
+const SOCIAL_URL_ERRORS: Record<SocialLinkUrlIssue, string> = {
+  empty: "请填写链接",
+  too_long: "链接最多 500 个字符",
+  invalid: "链接格式无法识别，试试 https://… 或 mailto:…",
+  protocol: "仅支持 http/https/mailto/tel 链接",
+};
 
 type SiteProfileFormProps = {
   initial: SiteSettingsDto;
@@ -87,9 +86,9 @@ export function SiteProfileForm({ initial }: SiteProfileFormProps) {
     if (!label && !url) return null;
     if (!label) return "请填写名称";
     if (!url) return "请填写链接";
-    if (!isHttpUrl(url)) return "链接需以 http:// 或 https:// 开头";
     if (label.length > 40) return "名称最多 40 个字符";
-    if (url.length > 500) return "链接最多 500 个字符";
+    const checked = checkSocialLinkUrl(url);
+    if (!checked.ok) return SOCIAL_URL_ERRORS[checked.issue];
     return null;
   });
 
@@ -133,7 +132,11 @@ export function SiteProfileForm({ initial }: SiteProfileFormProps) {
         avatarImageId: form.avatarImageId,
         socialLinks: form.socials
           .filter((row) => row.label.trim() || row.url.trim())
-          .map((row) => ({ label: row.label.trim(), url: row.url.trim() })),
+          .map((row) => {
+            const checked = checkSocialLinkUrl(row.url.trim());
+            // 归一化后入库：裸域名补 https://，裸邮箱补 mailto:
+            return { label: row.label.trim(), url: checked.ok ? checked.url : row.url.trim() };
+          }),
       });
       const next = toForm(saved);
       setForm(next);
@@ -223,7 +226,7 @@ export function SiteProfileForm({ initial }: SiteProfileFormProps) {
           <div>
             <p className="text-sm font-medium">社交链接</p>
             <p className="text-xs text-muted-foreground">
-              可留空；显示在「关于」页，点击会在新标签页打开。
+              可留空；显示在「关于」页。支持 https:// 与 mailto: 链接，直接填域名或邮箱也会自动补全协议。
             </p>
           </div>
           <Button
@@ -276,7 +279,7 @@ export function SiteProfileForm({ initial }: SiteProfileFormProps) {
                         value={row.url}
                         maxLength={500}
                         inputMode="url"
-                        placeholder="https://github.com/you"
+                        placeholder="github.com/you 或 you@example.com"
                         onChange={(event) => updateSocial(row.key, { url: event.target.value })}
                         aria-invalid={Boolean(rowError)}
                       />
