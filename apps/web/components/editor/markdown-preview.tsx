@@ -13,6 +13,9 @@ import rehypePrettyCode, { type Options as PrettyCodeOptions } from "rehype-pret
 import rehypeSlug from "rehype-slug";
 import remarkGfm from "remark-gfm";
 
+import { MermaidBlock } from "@/components/markdown/mermaid-block";
+import { rehypeMermaidBlock } from "@/lib/rehype-mermaid-block";
+
 const prettyCodeOptions: PrettyCodeOptions = {
   theme: {
     light: "github-light",
@@ -33,6 +36,8 @@ function HeadingAnchor({ id }: { id?: string }) {
 }
 
 const components: Components = {
+  "mermaid-block": MermaidBlock,
+
   a({ href, children, ...props }) {
     const target = typeof href === "string" ? href : undefined;
 
@@ -127,7 +132,7 @@ export function MarkdownPreview({ content }: MarkdownPreviewProps) {
     <div className="md-preview prose prose-maple min-w-0">
       <MarkdownHooks
         remarkPlugins={[remarkGfm]}
-        rehypePlugins={[rehypeSlug, [rehypePrettyCode, prettyCodeOptions]]}
+        rehypePlugins={[rehypeMermaidBlock, rehypeSlug, [rehypePrettyCode, prettyCodeOptions]]}
         components={components}
         fallback={
           <div aria-hidden className="space-y-3">

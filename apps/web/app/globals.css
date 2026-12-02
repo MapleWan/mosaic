@@ -1100,6 +1100,49 @@ html.dark body::after {
   }
 }
 
+/* 8.2 Mermaid 图表（客户端 MermaidBlock） --------------------------- */
+@layer utilities {
+  .prose-maple .mermaid-diagram {
+    margin-block: 1.9em;
+    padding: 1.2rem 1.4rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    /* mermaid default 主题按浅底设计，容器用近白的 card 托底 */
+    background-color: var(--card);
+    overflow-x: auto;
+  }
+
+  html.dark .prose-maple .mermaid-diagram {
+    background-color: color-mix(in srgb, var(--muted) 60%, transparent);
+  }
+
+  .prose-maple .mermaid-diagram svg {
+    display: block;
+    margin-inline: auto;
+    /* mermaid 会在 svg 上写内联 max-width，这里强制不超出正文宽 */
+    max-width: 100% !important;
+    height: auto;
+  }
+
+  /* 加载中 / 解析失败：回退为源码展示，观感对齐普通代码块 */
+  .prose-maple .mermaid-fallback pre {
+    background-color: var(--muted);
+    color: var(--foreground);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 1.05rem 1.2rem;
+    overflow-x: auto;
+    font-size: 0.875rem;
+    line-height: 1.7;
+  }
+
+  .prose-maple .mermaid-fallback .mermaid-error {
+    margin-block: 0 0.5em;
+    font-size: 0.8rem;
+    color: var(--destructive);
+  }
+}
+
 /* 8.5 轻量入场与交互反馈 ------------------------------------------- */
 @keyframes motion-page-in {
   from {

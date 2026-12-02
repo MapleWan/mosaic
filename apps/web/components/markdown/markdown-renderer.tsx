@@ -4,6 +4,8 @@ import rehypePrettyCode, { type Options as PrettyCodeOptions } from "rehype-pret
 import rehypeSlug from "rehype-slug";
 import remarkGfm from "remark-gfm";
 
+import { MermaidBlock } from "@/components/markdown/mermaid-block";
+import { rehypeMermaidBlock } from "@/lib/rehype-mermaid-block";
 import { cn } from "@/lib/utils";
 
 /**
@@ -13,7 +15,9 @@ import { cn } from "@/lib/utils";
  *   rehype-pretty-code 的 transformer 是 async 的，必须走 Async 版本；
  * - shiki 双主题输出 --shiki-light / --shiki-dark 变量，颜色由 globals.css 的
  *   `.prose-maple figure[data-rehype-pretty-code-figure]` 规则接管；
- * - rehype-slug 生成 heading id，与 lib/toc.ts 的 github-slugger 保持一致。
+ * - rehype-slug 生成 heading id，与 lib/toc.ts 的 github-slugger 保持一致；
+ * - rehypeMermaidBlock 必须排在 pretty-code 之前，把 ```mermaid 转成
+ *   自定义节点交给客户端 MermaidBlock 渲染。
  */
 const prettyCodeOptions: PrettyCodeOptions = {
   theme: {
@@ -36,6 +40,8 @@ function HeadingAnchor({ id }: { id?: string }) {
 }
 
 const components: Components = {
+  "mermaid-block": MermaidBlock,
+
   a({ href, children, ...props }) {
     const target = typeof href === "string" ? href : undefined;
 
@@ -137,7 +143,7 @@ export async function MarkdownRenderer({
     <div className={cn(prose && "prose prose-maple", "min-w-0", className)}>
       <MarkdownAsync
         remarkPlugins={[remarkGfm]}
-        rehypePlugins={[rehypeSlug, [rehypePrettyCode, prettyCodeOptions]]}
+        rehypePlugins={[rehypeMermaidBlock, rehypeSlug, [rehypePrettyCode, prettyCodeOptions]]}
         components={components}
       >
         {content}

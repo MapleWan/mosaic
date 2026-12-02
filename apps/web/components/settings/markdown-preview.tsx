@@ -3,6 +3,8 @@
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
+import { MermaidBlock } from "@/components/markdown/mermaid-block";
+import { rehypeMermaidBlock } from "@/lib/rehype-mermaid-block";
 import { cn } from "@/lib/utils";
 
 type MarkdownPreviewProps = {
@@ -32,7 +34,10 @@ export function MarkdownPreview({
     <div className={cn("prose prose-maple min-w-0", className)}>
       <Markdown
         remarkPlugins={[remarkGfm]}
+        rehypePlugins={[rehypeMermaidBlock]}
         components={{
+          "mermaid-block": MermaidBlock,
+
           a({ href, children, ...props }) {
             const target = typeof href === "string" ? href : undefined;
             const external = Boolean(target && /^https?:/i.test(target));
