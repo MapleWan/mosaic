@@ -1,6 +1,6 @@
 schema_version: 1
 module_path: shared
-title: 前后端共享契约包 (@maple/shared)
+title: 前后端共享数据契约库 (@maple/shared)
 scope:
     - packages/shared/
 source_files: []

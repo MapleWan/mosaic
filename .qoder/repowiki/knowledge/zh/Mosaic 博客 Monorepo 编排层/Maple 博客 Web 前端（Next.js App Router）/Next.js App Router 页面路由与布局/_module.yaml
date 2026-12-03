@@ -1,6 +1,6 @@
 schema_version: 1
 module_path: web/next_routes
-title: Next.js App Router 页面路由层
+title: Next.js App Router 页面路由与布局
 scope:
     - apps/web/app/
 source_files: []

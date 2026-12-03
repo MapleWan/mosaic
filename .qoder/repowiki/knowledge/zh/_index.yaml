@@ -3,11 +3,11 @@ schema_version: 1
 locale: zh-CN
 branch: main
 nodes_managed: true
-exported_at: "2026-12-02T08:54:17Z"
+exported_at: "2026-12-03T02:44:28Z"
 modules:
     "":
-        dir_name: Maple 博客 Monorepo 编排层
-        title: Maple 博客 Monorepo 编排层
+        dir_name: Mosaic 博客 Monorepo 编排层
+        title: Mosaic 博客 Monorepo 编排层
         scope:
             - README.md
             - .gitignore
@@ -185,8 +185,8 @@ modules:
         related_to:
             - path: api/images_module
     shared:
-        dir_name: 前后端共享契约包 (@maple_shared)
-        title: 前后端共享契约包 (@maple/shared)
+        dir_name: 前后端共享数据契约库 (@maple_shared)
+        title: 前后端共享数据契约库 (@maple/shared)
         scope:
             - packages/shared/
         source_files: []
@@ -194,8 +194,8 @@ modules:
         depends_on: []
         related_to: []
     web:
-        dir_name: Maple 博客 Web 前端应用
-        title: Maple 博客 Web 前端应用
+        dir_name: Maple 博客 Web 前端（Next.js App Router）
+        title: Maple 博客 Web 前端（Next.js App Router）
         scope:
             - apps/web/
         source_files: []
@@ -225,8 +225,8 @@ modules:
             - path: api/spaces_module
             - path: api/tags_module
     web/next_routes:
-        dir_name: Next.js App Router 页面路由层
-        title: Next.js App Router 页面路由层
+        dir_name: Next.js App Router 页面路由与布局
+        title: Next.js App Router 页面路由与布局
         scope:
             - apps/web/app/
         source_files: []
@@ -234,8 +234,8 @@ modules:
         depends_on: []
         related_to: []
     web/shared_components:
-        dir_name: Web 端共享 UI 与业务组件库
-        title: Web 端共享 UI 与业务组件库
+        dir_name: Web 端共享组件库与业务组合组件
+        title: Web 端共享组件库与业务组合组件
         scope:
             - apps/web/components/
         source_files: []

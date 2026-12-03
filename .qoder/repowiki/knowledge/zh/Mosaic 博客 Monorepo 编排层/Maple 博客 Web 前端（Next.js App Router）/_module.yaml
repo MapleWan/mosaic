@@ -1,6 +1,6 @@
 schema_version: 1
 module_path: web
-title: Maple 博客 Web 前端应用
+title: Maple 博客 Web 前端（Next.js App Router）
 scope:
     - apps/web/
 source_files: []
