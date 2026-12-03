@@ -6,8 +6,8 @@ nodes_managed: true
 exported_at: "2026-12-03T03:15:19Z"
 modules:
     "":
-        dir_name: Maple 博客 Monorepo 根编排
-        title: Maple 博客 Monorepo 根编排
+        dir_name: Mosaic 博客 Monorepo 根编排
+        title: Mosaic 博客 Monorepo 根编排
         scope:
             - README.md
             - .gitignore
@@ -216,8 +216,8 @@ modules:
         related_to:
             - path: api/database_schema
     shared:
-        dir_name: 前后端共享数据契约库 (@maple_shared)
-        title: 前后端共享数据契约库 (@maple/shared)
+        dir_name: 前后端共享数据契约库（Zod Schema）
+        title: 前后端共享数据契约库（Zod Schema）
         scope:
             - packages/shared/
         source_files: []
@@ -266,8 +266,8 @@ modules:
             - path: api/spaces_module
             - path: api/tags_module
     web/shared_components:
-        dir_name: Web 端共享组件库与业务组合组件
-        title: Web 端共享组件库与业务组合组件
+        dir_name: Web 端共享 UI 与业务组件库
+        title: Web 端共享 UI 与业务组件库
         scope:
             - apps/web/components/
         source_files: []

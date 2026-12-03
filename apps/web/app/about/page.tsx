@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import type { CSSProperties } from "react";
 import Link from "next/link";
-import { ExternalLinkIcon, GlobeIcon, Link2Icon, MailIcon, PencilIcon, PhoneIcon } from "lucide-react";
+import { ExternalLinkIcon, GlobeIcon, Link2Icon, PencilIcon } from "lucide-react";
 
 import { EmptyState } from "@/components/post/empty-state";
 import { MarkdownRenderer } from "@/components/markdown/markdown-renderer";
 import { imageUrl } from "@/components/post/post-card";
+import { resolveSocialIcon, SocialLinkGlyph } from "@/components/social/social-icons";
 import { Button } from "@/components/ui/button";
 import { attempt, getAbout, getSiteSettingsSafe, getViewerSafe } from "@/lib/api/public";
 import { pageMetadata } from "@/lib/seo";
@@ -126,44 +127,40 @@ export default async function AboutPage() {
             在别处找到我
           </h2>
           <ul className="mt-4 flex flex-wrap gap-2">
-            {socialLinks.map((link) => {
+            {socialLinks.map((link, index) => {
               const checked = checkSocialLinkUrl(link.url);
               const chipClass =
-                "inline-flex items-center gap-2 rounded-full border border-border/70 bg-card/50 px-4 py-2 text-sm text-muted-foreground transition-all duration-[var(--motion-standard)] ease-[var(--ease-maple)]";
+                "inline-flex max-w-full items-center gap-2 rounded-full border border-border/70 bg-card/50 px-4 py-2 text-sm text-muted-foreground transition-all duration-[var(--motion-standard)] ease-[var(--ease-maple)]";
 
               // 历史数据里可能存在不受支持的链接：不渲染成可点击的 a，避免 href 注入
               if (!checked.ok) {
                 return (
-                  <li key={`${link.label}-${link.url}`}>
+                  <li key={`${link.url}-${index}`}>
                     <span className={cn(chipClass, "opacity-60")} title={link.url}>
-                      <Link2Icon className="size-4" aria-hidden />
-                      {link.label}
+                      <Link2Icon className="size-4 shrink-0" aria-hidden />
+                      <span className="break-all">{link.url}</span>
                     </span>
                   </li>
                 );
               }
 
-              const Icon =
-                checked.protocol === "mailto:"
-                  ? MailIcon
-                  : checked.protocol === "tel:"
-                    ? PhoneIcon
-                    : GlobeIcon;
+              const icon = resolveSocialIcon(link.icon, checked.url);
 
               return (
-                <li key={`${link.label}-${link.url}`}>
+                <li key={`${link.url}-${index}`}>
                   <a
                     href={checked.url}
                     // 只有 http(s) 外链才新窗口打开；mailto/tel 交给系统应用
                     {...(checked.external ? { target: "_blank", rel: "noreferrer noopener" } : {})}
+                    title={checked.url}
                     className={cn(
                       chipClass,
                       "hover:-translate-y-0.5 hover:border-primary/40 hover:text-foreground hover:shadow-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none",
                     )}
                   >
-                    <Icon className="size-4" aria-hidden />
-                    {link.label}
-                    {checked.external && <ExternalLinkIcon className="size-3.5 opacity-60" aria-hidden />}
+                    <SocialLinkGlyph kind={icon} className="shrink-0" />
+                    <span className="break-all">{checked.url}</span>
+                    {checked.external && <ExternalLinkIcon className="size-3.5 shrink-0 opacity-60" aria-hidden />}
                   </a>
                 </li>
               );

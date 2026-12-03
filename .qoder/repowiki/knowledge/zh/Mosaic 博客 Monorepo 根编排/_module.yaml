@@ -1,6 +1,6 @@
 schema_version: 1
 module_path: ""
-title: Maple 博客 Monorepo 根编排
+title: Mosaic 博客 Monorepo 根编排
 scope:
     - README.md
     - .gitignore

@@ -1,6 +1,6 @@
 schema_version: 1
 module_path: shared
-title: 前后端共享数据契约库 (@maple/shared)
+title: 前后端共享数据契约库（Zod Schema）
 scope:
     - packages/shared/
 source_files: []

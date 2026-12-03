@@ -86,24 +86,71 @@ export function checkSocialLinkUrl(raw: string): SocialLinkUrlCheck {
 }
 
 /**
+ * 社交链接图标类型。
+ *
+ * - auto：按地址自动识别（github.com → GitHub、@qq.com → QQ 邮箱、
+ *   weixin.qq.com → 微信、qq.com → QQ），无法识别时退到 link；
+ * - 其余为手动指定，用于微信号、QQ 号这类没有标准 URL 的联系方式。
+ */
+export const SOCIAL_LINK_ICONS = [
+  'auto',
+  'github',
+  'qqmail',
+  'wechat',
+  'qq',
+  'mail',
+  'phone',
+  'link',
+] as const;
+export type SocialLinkIcon = (typeof SOCIAL_LINK_ICONS)[number];
+
+const QQ_MAIL_DOMAINS = new Set(['qq.com', 'vip.qq.com']);
+const WECHAT_DOMAINS = new Set(['weixin.qq.com', 'wechat.com', 'weixin.com']);
+
+/**
+ * 按地址自动识别图标类型（永远返回一个具体类型，不返回 auto）。
+ *
+ * 判定顺序有讲究：weixin.qq.com 是 qq.com 的子域，必须先判微信再判 QQ；
+ * 邮箱只在 mailto: 下按域名区分 QQ 邮箱与普通邮箱。
+ */
+export function detectSocialLinkIcon(raw: string): SocialLinkIcon {
+  const checked = checkSocialLinkUrl(raw);
+  if (!checked.ok) return 'link';
+
+  const { url, protocol } = checked;
+  if (protocol === 'mailto:') {
+    const domain = url.slice('mailto:'.length).split('@')[1]?.toLowerCase() ?? '';
+    return QQ_MAIL_DOMAINS.has(domain) ? 'qqmail' : 'mail';
+  }
+  if (protocol === 'tel:') return 'phone';
+
+  const host = (/^https?:\/\/([^/?#]+)/i.exec(url)?.[1] ?? '').toLowerCase();
+  if (!host) return 'link';
+  if (host === 'github.com' || host.endsWith('.github.com')) return 'github';
+  if (WECHAT_DOMAINS.has(host) || host.endsWith('.weixin.qq.com')) return 'wechat';
+  if (host === 'qq.com' || host.endsWith('.qq.com')) return 'qq';
+  return 'link';
+}
+
+/**
  * 社交链接（读取用）。
  *
- * 读路径刻意宽松：只校验非空与长度。历史数据里可能存在任意字符串，
+ * 读路径刻意宽松：只校验地址非空与长度。历史数据里可能存在任意字符串，
  * 若在这里加协议白名单，脏数据会让整组链接降级为空数组。
+ * label 字段已废弃：zod object 默认 strip 未声明字段，历史 label 会被自动丢弃。
  */
 export const SocialLinkSchema = z.object({
-  label: z.string().min(1).max(40),
   url: z.string().min(1).max(500),
+  icon: z.enum(SOCIAL_LINK_ICONS).optional(),
 });
 export type SocialLinkDto = z.infer<typeof SocialLinkSchema>;
 
 /**
- * 社交链接（写入用）：协议白名单 + 自动补全协议头。
+ * 社交链接（写入用）：协议白名单 + 自动补全协议头 + 可选手动图标。
  *
  * transform 会把归一化后的 url 写进数据库，保证库里存的是可直接渲染的地址。
  */
 export const SocialLinkInputSchema = z.object({
-  label: z.string().trim().min(1).max(40),
   url: z
     .string()
     .trim()
@@ -114,6 +161,7 @@ export const SocialLinkInputSchema = z.object({
       const checked = checkSocialLinkUrl(value);
       return checked.ok ? checked.url : value;
     }),
+  icon: z.enum(SOCIAL_LINK_ICONS).optional(),
 });
 export type SocialLinkInput = z.infer<typeof SocialLinkInputSchema>;
 

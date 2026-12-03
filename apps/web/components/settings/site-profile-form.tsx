@@ -5,16 +5,32 @@ import { AlertCircleIcon, Loader2Icon, PlusIcon, RotateCcwIcon, SaveIcon, Trash2
 import { toast } from "sonner";
 
 import { AvatarPicker } from "@/components/settings/avatar-picker";
+import {
+  SOCIAL_ICON_OPTIONS,
+  SocialLinkGlyph,
+} from "@/components/social/social-icons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { toErrorMessage } from "@/lib/api/client";
 import { updateSiteProfile } from "@/lib/api/settings";
-import { checkSocialLinkUrl, type SocialLinkUrlIssue, type SiteSettingsDto } from "@maple/shared";
+import {
+  checkSocialLinkUrl,
+  type SocialLinkIcon,
+  type SocialLinkUrlIssue,
+  type SiteSettingsDto,
+} from "@maple/shared";
 
-type SocialRow = { key: string; label: string; url: string };
+type SocialRow = { key: string; url: string; icon: SocialLinkIcon };
 
 type FormState = {
   siteTitle: string;
@@ -36,8 +52,8 @@ function toForm(settings: SiteSettingsDto): FormState {
     avatarImageId: settings.avatarImageId ?? null,
     socials: (settings.socialLinks ?? []).map((link) => ({
       key: rowKey(),
-      label: link.label,
       url: link.url,
+      icon: link.icon ?? "auto",
     })),
   };
 }
@@ -48,8 +64,8 @@ function comparable(form: FormState): string {
     siteDescription: form.siteDescription.trim(),
     avatarImageId: form.avatarImageId ?? null,
     socials: form.socials
-      .filter((row) => row.label.trim() || row.url.trim())
-      .map((row) => ({ label: row.label.trim(), url: row.url.trim() })),
+      .filter((row) => row.url.trim())
+      .map((row) => ({ url: row.url.trim(), icon: row.icon })),
   });
 }
 
@@ -81,12 +97,8 @@ export function SiteProfileForm({ initial }: SiteProfileFormProps) {
     form.siteDescription.length > 300 ? "描述最多 300 个字符" : null;
 
   const socialErrors = form.socials.map((row) => {
-    const label = row.label.trim();
     const url = row.url.trim();
-    if (!label && !url) return null;
-    if (!label) return "请填写名称";
-    if (!url) return "请填写链接";
-    if (label.length > 40) return "名称最多 40 个字符";
+    if (!url) return null;
     const checked = checkSocialLinkUrl(url);
     if (!checked.ok) return SOCIAL_URL_ERRORS[checked.issue];
     return null;
@@ -105,10 +117,10 @@ export function SiteProfileForm({ initial }: SiteProfileFormProps) {
       toast.message("最多 20 条社交链接");
       return;
     }
-    patch({ socials: [...form.socials, { key: rowKey(), label: "", url: "" }] });
+    patch({ socials: [...form.socials, { key: rowKey(), url: "", icon: "auto" }] });
   }
 
-  function updateSocial(key: string, next: Partial<Pick<SocialRow, "label" | "url">>) {
+  function updateSocial(key: string, next: Partial<Pick<SocialRow, "url" | "icon">>) {
     patch({
       socials: form.socials.map((row) => (row.key === key ? { ...row, ...next } : row)),
     });
@@ -131,11 +143,15 @@ export function SiteProfileForm({ initial }: SiteProfileFormProps) {
         siteDescription: form.siteDescription.trim(),
         avatarImageId: form.avatarImageId,
         socialLinks: form.socials
-          .filter((row) => row.label.trim() || row.url.trim())
+          .filter((row) => row.url.trim())
           .map((row) => {
             const checked = checkSocialLinkUrl(row.url.trim());
             // 归一化后入库：裸域名补 https://，裸邮箱补 mailto:
-            return { label: row.label.trim(), url: checked.ok ? checked.url : row.url.trim() };
+            return {
+              url: checked.ok ? checked.url : row.url.trim(),
+              // 选了「自动识别」就不落库，手动指定才写死图标
+              ...(row.icon === "auto" ? {} : { icon: row.icon }),
+            };
           }),
       });
       const next = toForm(saved);
@@ -226,7 +242,8 @@ export function SiteProfileForm({ initial }: SiteProfileFormProps) {
           <div>
             <p className="text-sm font-medium">社交链接</p>
             <p className="text-xs text-muted-foreground">
-              可留空；显示在「关于」页。支持 https:// 与 mailto: 链接，直接填域名或邮箱也会自动补全协议。
+              可留空；显示在「关于」页，直接写完整地址。支持 https:// 与 mailto: 链接，
+              只填域名或邮箱也会自动补全协议；图标默认按地址识别，也可手动指定。
             </p>
           </div>
           <Button
@@ -256,23 +273,10 @@ export function SiteProfileForm({ initial }: SiteProfileFormProps) {
                   key={row.key}
                   className="rounded-[var(--radius-md)] border border-border/70 bg-card/40 p-3"
                 >
-                  <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto] sm:items-start">
-                    <div className="space-y-1">
-                      <Label htmlFor={`${fieldId}-label`} className="text-xs">
-                        名称
-                      </Label>
-                      <Input
-                        id={`${fieldId}-label`}
-                        value={row.label}
-                        maxLength={40}
-                        placeholder="GitHub"
-                        onChange={(event) => updateSocial(row.key, { label: event.target.value })}
-                        aria-invalid={Boolean(rowError)}
-                      />
-                    </div>
+                  <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_9.5rem_auto] sm:items-start">
                     <div className="space-y-1">
                       <Label htmlFor={`${fieldId}-url`} className="text-xs">
-                        链接
+                        地址
                       </Label>
                       <Input
                         id={`${fieldId}-url`}
@@ -283,6 +287,34 @@ export function SiteProfileForm({ initial }: SiteProfileFormProps) {
                         onChange={(event) => updateSocial(row.key, { url: event.target.value })}
                         aria-invalid={Boolean(rowError)}
                       />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor={`${fieldId}-icon`} className="text-xs">
+                        图标
+                      </Label>
+                      <Select
+                        value={row.icon}
+                        onValueChange={(value) =>
+                          updateSocial(row.key, { icon: value as SocialLinkIcon })
+                        }
+                      >
+                        <SelectTrigger
+                          id={`${fieldId}-icon`}
+                          size="sm"
+                          className="w-full"
+                          aria-label="选择图标"
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {SOCIAL_ICON_OPTIONS.map((option) => (
+                            <SelectItem key={option.value} value={option.value}>
+                              <SocialLinkGlyph kind={option.value} />
+                              {option.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
                     </div>
                     <Button
                       type="button"
