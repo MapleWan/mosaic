@@ -2,6 +2,7 @@ import type {
   PostDetailDto,
   PostListItemDto,
   PostNeighborDto,
+  Viewer,
 } from '@maple/shared';
 import type { Prisma } from '../../generated/prisma/client.js';
 
@@ -20,7 +21,15 @@ export const POST_LIST_SELECT = {
   publishedAt: true,
   createdAt: true,
   updatedAt: true,
-  space: { select: { slug: true, name: true, visibility: true } },
+  space: {
+    select: {
+      slug: true,
+      name: true,
+      visibility: true,
+      ownerId: true,
+      owner: { select: { username: true, displayName: true } },
+    },
+  },
   series: { select: { slug: true, name: true } },
   coverImage: { select: { id: true, width: true, height: true } },
   postTags: { select: { tag: { select: { name: true } } } },
@@ -52,7 +61,15 @@ function mapTagNames(postTags: { tag: { name: string } }[]): string[] {
   );
 }
 
-export function toPostListItemDto(post: PostListRecord): PostListItemDto {
+/**
+ * 文章列表项 → DTO；canManage 按「viewer 是否空间 owner」计算；
+ * 作者信息默认省略，首页聚合 feed 与详情页传 includeAuthor 才输出。
+ */
+export function toPostListItemDto(
+  post: PostListRecord,
+  viewer: Viewer,
+  opts: { includeAuthor?: boolean } = {},
+): PostListItemDto {
   return {
     id: post.id,
     slug: post.slug,
@@ -77,6 +94,10 @@ export function toPostListItemDto(post: PostListRecord): PostListItemDto {
     publishedAt: post.publishedAt?.toISOString() ?? null,
     createdAt: post.createdAt.toISOString(),
     updatedAt: post.updatedAt.toISOString(),
+    canManage: post.space.ownerId === viewer.user?.id,
+    ...(opts.includeAuthor
+      ? { authorUsername: post.space.owner.username, authorDisplayName: post.space.owner.displayName }
+      : {}),
   };
 }
 
@@ -92,11 +113,13 @@ export function toPostNeighborDto(
 
 export function toPostDetailDto(
   post: PostDetailRecord,
+  viewer: Viewer,
   prev: PostNeighborRecord | null,
   next: PostNeighborRecord | null,
 ): PostDetailDto {
   return {
-    ...toPostListItemDto(post),
+    // 详情页头部要展示作者入口，恒定输出作者字段
+    ...toPostListItemDto(post, viewer, { includeAuthor: true }),
     contentMd: post.contentMd,
     prev: toPostNeighborDto(prev),
     next: toPostNeighborDto(next),

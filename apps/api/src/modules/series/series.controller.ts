@@ -47,7 +47,7 @@ export class SpaceSeriesController {
   }
 }
 
-/** 系列写操作：仅站长；slug 冲突返回 409 */
+/** 系列写操作：仅空间 owner；slug 冲突返回 409 */
 @Controller('series')
 export class SeriesController {
   constructor(private readonly series: SeriesService) {}
@@ -56,8 +56,9 @@ export class SeriesController {
   @UseGuards(SessionGuard)
   create(
     @Body(new ZodValidationPipe(CreateSeriesInputSchema)) input: CreateSeriesInput,
+    @CurrentViewer() viewer: Viewer,
   ): Promise<SeriesDto> {
-    return this.series.create(input);
+    return this.series.create(input, viewer);
   }
 
   @Patch(':id')
@@ -70,11 +71,11 @@ export class SeriesController {
     return this.series.update(id, input, viewer);
   }
 
-  /** 系列内文章的 seriesId 由外键 SetNull 自动置空 */
+  /** 系列内文章的 seriesId 由外键 SetNull 自动置空；非 owner 一律 404 */
   @Delete(':id')
   @UseGuards(SessionGuard)
   @HttpCode(204)
-  remove(@Param('id') id: string): Promise<void> {
-    return this.series.remove(id);
+  remove(@Param('id') id: string, @CurrentViewer() viewer: Viewer): Promise<void> {
+    return this.series.remove(id, viewer);
   }
 }

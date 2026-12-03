@@ -22,7 +22,9 @@ import type { Prisma } from '../../generated/prisma/client.js';
  * 空间读写。
  *
  * 可见性口径：
- * - 列表 / 详情一律经 SpaceAccessService.whereFor / assertReadable，私有空间对匿名 404
+ * - 列表 / 详情一律经 SpaceAccessService.whereFor / assertReadable，
+ *   登录用户额外看到自己的私有空间，无权访问一律 404
+ * - 写操作（update / remove / reorder）要求 viewer 是空间 owner
  * - postCount 统一为「当前 viewer 可见的已发布文章数」，匿名不会把草稿/私密计入
  */
 @Injectable()
@@ -33,9 +35,13 @@ export class SpacesService {
     private readonly postAccess: PostAccessService,
   ) {}
 
-  async list(viewer: Viewer): Promise<SpaceDto[]> {
+  async list(viewer: Viewer, mine?: boolean): Promise<SpaceDto[]> {
+    const where: Prisma.SpaceWhereInput = this.spaceAccess.whereFor(viewer);
+    // 「我的空间」入口：只看自己 owner 的空间（含私有），未登录直接空列表
+    const effectiveWhere: Prisma.SpaceWhereInput =
+      mine && viewer.user ? { ownerId: viewer.user.id } : where;
     const spaces = await this.prisma.space.findMany({
-      where: this.spaceAccess.whereFor(viewer),
+      where: effectiveWhere,
       orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
       select: SPACE_SUMMARY_SELECT,
     });
@@ -55,7 +61,7 @@ export class SpacesService {
     const countBySpaceId = new Map(counts.map((row) => [row.spaceId, row._count._all]));
 
     return spaces.map((space) =>
-      toSpaceDto(space, { postCount: countBySpaceId.get(space.id) ?? 0 }),
+      toSpaceDto(space, viewer, { postCount: countBySpaceId.get(space.id) ?? 0 }),
     );
   }
 
@@ -67,7 +73,7 @@ export class SpacesService {
       this.prisma.series.count({ where: { spaceId: space.id } }),
     ]);
 
-    return toSpaceDto(space, { postCount, tagCount, seriesCount });
+    return toSpaceDto(space, viewer, { postCount, tagCount, seriesCount });
   }
 
   /** 供 posts / tags / series 复用的空间入口校验：私有空间对匿名一律 404 */
@@ -80,7 +86,7 @@ export class SpacesService {
     return space;
   }
 
-  async create(input: CreateSpaceInput): Promise<SpaceDto> {
+  async create(input: CreateSpaceInput, viewer: Viewer): Promise<SpaceDto> {
     const slug =
       (input.slug ? normalizeSlug(input.slug) : slugifyName(input.name)) ?? randomSlug('space');
     await this.assertSlugAvailable(slug);
@@ -92,23 +98,23 @@ export class SpacesService {
         name: input.name,
         description: input.description ?? '',
         visibility: input.visibility,
-        // 新空间默认排到最后，站长可用 PUT /spaces/order 调整
+        ownerId: viewer.user!.id,
+        // 新空间默认排到最后，用户可用 PUT /spaces/order 调整
         sortOrder: (maxOrder._max.sortOrder ?? -1) + 1,
       },
       select: SPACE_SUMMARY_SELECT,
     });
 
-    return toSpaceDto(space, { postCount: 0, tagCount: 0, seriesCount: 0 });
+    return toSpaceDto(space, viewer, { postCount: 0, tagCount: 0, seriesCount: 0 });
   }
 
   async update(id: string, input: UpdateSpaceInput, viewer: Viewer): Promise<SpaceDto> {
     const existing = await this.prisma.space.findUnique({
       where: { id },
-      select: { id: true, slug: true },
+      select: { id: true, slug: true, ownerId: true, visibility: true },
     });
-    if (!existing) {
-      throw this.notFound();
-    }
+    // 非 owner 与不存在的空间同样 404
+    this.spaceAccess.assertWritable(existing, viewer);
 
     const data: Prisma.SpaceUpdateInput = {};
     if (input.name !== undefined) {
@@ -144,7 +150,7 @@ export class SpacesService {
       select: SPACE_SUMMARY_SELECT,
     });
 
-    return toSpaceDto(space, {
+    return toSpaceDto(space, viewer, {
       postCount: await this.prisma.post.count({
         where: this.visiblePublishedWhere(space.id, viewer),
       }),
@@ -153,15 +159,16 @@ export class SpacesService {
     });
   }
 
-  async remove(id: string): Promise<void> {
+  async remove(id: string, viewer: Viewer): Promise<void> {
+    const existing = await this.prisma.space.findUnique({
+      where: { id },
+      select: { id: true, ownerId: true, visibility: true },
+    });
+    this.spaceAccess.assertWritable(existing, viewer);
+
     // count 与 delete 放同一事务：并发新增文章时不会出现「检查为 0 但删除撞外键」的竞态；
     // 即便外键仍被触发，异常过滤器会把 P2003 映射成 409 而不是 500。
     const result = await this.prisma.$transaction(async (tx) => {
-      const existing = await tx.space.findUnique({ where: { id }, select: { id: true } });
-      if (!existing) {
-        return { missing: true as const };
-      }
-
       // posts.space_id 是 onDelete: Restrict，这里提前给出可读提示而不是冒 500
       const postCount = await tx.post.count({ where: { spaceId: id } });
       if (postCount > 0) {
@@ -172,9 +179,6 @@ export class SpacesService {
       return { missing: false as const, postCount: 0 };
     });
 
-    if (result.missing) {
-      throw this.notFound();
-    }
     if (result.postCount > 0) {
       throw new ConflictException({
         statusCode: 409,
@@ -184,8 +188,8 @@ export class SpacesService {
     }
   }
 
-  /** 按 ids 顺序把 sort_order 重写为 0..n-1（事务内一次性提交） */
-  async reorder(ids: string[]): Promise<{ ok: true }> {
+  /** 按 ids 顺序把 sort_order 重写为 0..n-1（事务内一次性提交）；只允许重排自己的空间 */
+  async reorder(ids: string[], viewer: Viewer): Promise<{ ok: true }> {
     const uniqueIds = [...new Set(ids)];
     if (uniqueIds.length !== ids.length) {
       throw new BadRequestException({
@@ -197,13 +201,13 @@ export class SpacesService {
 
     const found = await this.prisma.space.findMany({
       where: { id: { in: uniqueIds } },
-      select: { id: true },
+      select: { id: true, ownerId: true, visibility: true },
     });
-    if (found.length !== uniqueIds.length) {
+    if (found.length !== uniqueIds.length || found.some((space) => this.spaceOwnerMismatch(space, viewer))) {
       throw new BadRequestException({
         statusCode: 400,
         code: ErrorCode.VALIDATION_ERROR,
-        message: '存在不存在的空间 id',
+        message: '存在不存在或不属于当前用户的空间 id',
       });
     }
 
@@ -214,6 +218,14 @@ export class SpacesService {
     );
 
     return { ok: true };
+  }
+
+  /** 归属判定helper：非 owner 返回 true（用于整批校验，避免逐个抛 404 泄露他人空间存在性） */
+  private spaceOwnerMismatch(
+    space: { ownerId: string },
+    viewer: Viewer,
+  ): boolean {
+    return !viewer.user || space.ownerId !== viewer.user.id;
   }
 
   /** 空间内「当前 viewer 可见的已发布文章」的 where 片段 */

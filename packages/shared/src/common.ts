@@ -1,10 +1,10 @@
 import { z } from 'zod';
 
-/** 可见性：public 对所有访客可见，private 仅站长可见（分享链接是独立通道，不改变可见性） */
+/** 可见性：public 对所有访客可见，private 仅空间 owner 可见（分享链接是独立通道，不改变可见性） */
 export const VisibilitySchema = z.enum(['public', 'private']);
 export type Visibility = z.infer<typeof VisibilitySchema>;
 
-/** 文章发布状态：draft 仅站长可见 */
+/** 文章发布状态：draft 仅空间 owner 可见 */
 export const PostStatusSchema = z.enum(['draft', 'published']);
 export type PostStatus = z.infer<typeof PostStatusSchema>;
 
@@ -77,10 +77,15 @@ export function paginatedSchema<T extends z.ZodType>(item: T) {
   });
 }
 
-/** 当前访问者身份：匿名 / 站长（单账号） */
+/**
+ * 当前访问者身份：匿名 / 站点用户（邀请注册，各自拥有空间）。
+ * canEdit = 已登录，可在自己拥有的空间写作；对他人内容的权限由各 API 按归属校验。
+ */
 export const ViewerUserSchema = z.object({
   id: z.string(),
   username: z.string(),
+  /** 展示名：未设置时前端回退 username */
+  displayName: z.string().optional(),
 });
 export type ViewerUserDto = z.infer<typeof ViewerUserSchema>;
 

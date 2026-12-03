@@ -1,13 +1,25 @@
 import type { Metadata } from "next";
+import type { CSSProperties } from "react";
 import Link from "next/link";
-import { redirect } from "next/navigation";
-import { LayoutGridIcon } from "lucide-react";
 
-import { EmptyState } from "@/components/post/empty-state";
 import { PageError } from "@/components/layout/page-error";
-import { Button } from "@/components/ui/button";
-import { attempt, getSiteSettingsSafe, getSpaces, getViewerSafe } from "@/lib/api/public";
+import { PostList } from "@/components/post/post-list";
+import { PostPagination } from "@/components/post/post-pagination";
+import { attempt, getFeed, getSiteSettingsSafe } from "@/lib/api/public";
+import { formatNumber } from "@/lib/format";
 import { FALLBACK_SITE_NAME, pageMetadata } from "@/lib/seo";
+
+const PAGE_SIZE = 12;
+
+type HomePageProps = {
+  searchParams: Promise<{ page?: string | string[] }>;
+};
+
+function readPage(value: string | string[] | undefined): number {
+  const raw = Array.isArray(value) ? value[0] : value;
+  const parsed = Number.parseInt(raw ?? "1", 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
+}
 
 export async function generateMetadata(): Promise<Metadata> {
   const settings = await getSiteSettingsSafe();
@@ -16,27 +28,31 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     ...pageMetadata({
       title: siteName,
-      description: settings.siteDescription,
+      description: settings.siteDescription || "社区里所有人公开的文章，按发布时间倒序。",
       path: "/",
       siteName,
     }),
-    title: { absolute: `${siteName} · 写作空间` },
+    title: { absolute: `${siteName} · 写作社区` },
   };
 }
 
-export default async function HomePage() {
-  const [viewer, spacesResult] = await Promise.all([getViewerSafe(), attempt(getSpaces())]);
+/** 首页：所有人的公开文章聚合 feed（匿名与登录口径一致） */
+export default async function HomePage({ searchParams }: HomePageProps) {
+  const { page: pageParam } = await searchParams;
+  const page = readPage(pageParam);
 
-  if (!spacesResult.ok) {
+  const feedResult = await attempt(getFeed({ page, pageSize: PAGE_SIZE }));
+
+  if (!feedResult.ok) {
     return (
-      <div className="mx-auto w-full max-w-3xl px-4 py-16 sm:px-6">
+      <div className="mx-auto w-full max-w-6xl px-4 py-16 sm:px-6">
         <PageError
-          error={spacesResult.error}
-          title="空间打不开"
+          error={feedResult.error}
+          title="首页暂时打不开"
           retryHref="/"
           description={
-            spacesResult.error.code === "NETWORK_ERROR"
-              ? "首页需要空间数据才能确定入口。请确认 API 已启动，然后刷新重试。"
+            feedResult.error.code === "NETWORK_ERROR"
+              ? "首页需要聚合数据才能渲染。请确认 API 已启动，然后刷新重试。"
               : "后端返回了错误，稍后刷新再试。"
           }
         />
@@ -44,27 +60,53 @@ export default async function HomePage() {
     );
   }
 
-  const defaultSpace = spacesResult.data[0];
-  if (defaultSpace) redirect(`/${defaultSpace.slug}`);
+  const { items: posts, total, totalPages } = feedResult.data;
+
+  const buildHref = (target: number) => {
+    const query = new URLSearchParams();
+    if (target > 1) query.set("page", String(target));
+    const qs = query.toString();
+    return `/${qs ? `?${qs}` : ""}`;
+  };
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-4 py-16 sm:px-6 sm:py-24">
-      <EmptyState
-        icon={<LayoutGridIcon className="size-5" />}
-        title={viewer.canEdit ? "还没有创建空间" : "这里还没有公开内容"}
-        description={
-          viewer.canEdit
-            ? "创建空间后，首页会自动进入排序最靠前的空间。"
-            : "站长还没有公开任何空间。可以先去「关于」看看，或者稍后再来。"
-        }
-        action={
-          <Button asChild variant="outline" className="rounded-full">
-            <Link href={viewer.canEdit ? "/settings/spaces" : "/about"}>
-              {viewer.canEdit ? "创建空间" : "看看关于页"}
+    <div className="mx-auto w-full max-w-6xl px-4 py-10 sm:px-6 sm:py-14">
+      <header className="motion-reveal border-b border-border/60 pb-8">
+        <h1 className="font-serif text-[1.8rem] leading-tight font-semibold tracking-tight text-balance sm:text-[2.15rem]">
+          最新动态
+        </h1>
+        <p className="mt-2.5 max-w-2xl text-sm leading-relaxed text-muted-foreground text-pretty">
+          社区里所有用户公开的文章，按发布时间倒序排列。
+        </p>
+      </header>
+
+      <section aria-labelledby="feed-posts" className="motion-reveal mt-10 min-w-0" style={{ "--motion-delay": "120ms" } as CSSProperties}>
+        <div className="mb-4 flex items-baseline justify-between gap-3">
+          <h2 id="feed-posts" className="font-serif text-lg font-medium tracking-tight">
+            公开文章
+          </h2>
+          <p className="text-xs text-muted-foreground tabular-nums">共 {formatNumber(total)} 篇</p>
+        </div>
+
+        <PostList
+          posts={posts}
+          showSpace
+          hrefSuffix="?from=home"
+          columns={3}
+          emptyTitle="还没有公开内容"
+          emptyDescription="大家还没有发布公开文章。登录后可以从自己的空间开始写第一篇。"
+          emptyAction={
+            <Link
+              href="/settings/spaces"
+              className="rounded-full underline decoration-primary/40 underline-offset-4 text-sm text-foreground hover:text-primary"
+            >
+              创建我的空间
             </Link>
-          </Button>
-        }
-      />
+          }
+        />
+
+        <PostPagination page={page} totalPages={totalPages} buildHref={buildHref} className="mt-8" />
+      </section>
     </div>
   );
 }

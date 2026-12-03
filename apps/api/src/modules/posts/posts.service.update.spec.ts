@@ -4,6 +4,7 @@ import type { ZodType } from 'zod';
 import { markProvidedFields, selectProvidedFields } from '../../common/patch/provided-fields.js';
 import type { PrismaService } from '../../common/prisma/prisma.service.js';
 import type { PostAccessService } from '../../common/visibility/post-access.service.js';
+import type { SpaceAccessService } from '../../common/visibility/space-access.service.js';
 import type { SearchIndexService } from '../search/search-index.service.js';
 import type { SpacesService } from '../spaces/spaces.service.js';
 import { PostsService } from './posts.service.js';
@@ -44,7 +45,13 @@ interface FakePostRow {
   publishedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
-  space: { slug: string; name: string; visibility: 'public' | 'private' };
+  space: {
+    slug: string;
+    name: string;
+    visibility: 'public' | 'private';
+    ownerId: string;
+    owner: { username: string; displayName: string };
+  };
   series: { slug: string; name: string } | null;
   coverImage: { id: string; width: number; height: number } | null;
   postTags: { tag: { name: string } }[];
@@ -68,7 +75,14 @@ function createHarness(
     publishedAt: null,
     createdAt,
     updatedAt: createdAt,
-    space: { slug: 'fix3-space', name: 'fix3 空间', visibility: 'public' },
+    space: {
+      slug: 'fix3-space',
+      name: 'fix3 空间',
+      visibility: 'public',
+      // 归属与 VIEWER.user.id 对齐，让 assertWritable 在假对象上放行
+      ownerId: 'user-1',
+      owner: { username: 'admin', displayName: '管理员' },
+    },
     series: null,
     coverImage: null,
     postTags: [],
@@ -98,9 +112,13 @@ function createHarness(
     {} as unknown as SpacesService,
     {
       assertReadable: () => undefined,
+      assertWritable: () => undefined,
       // 详情回读时的相邻文章查询只需一个 where 片段，假 Prisma 对 findFirst 一律返回 null
       whereFor: () => ({}),
     } as unknown as PostAccessService,
+    {
+      assertWritable: () => undefined,
+    } as unknown as SpaceAccessService,
     { refresh: async () => undefined } as unknown as SearchIndexService,
   );
 

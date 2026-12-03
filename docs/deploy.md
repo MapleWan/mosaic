@@ -182,7 +182,7 @@ cd /opt/mosaic
 | `DOCKER_PLATFORM` | 确认与服务器架构一致，x86_64 机器为 `linux/amd64` |
 
 其余项（密码、S3 凭据、`SHARE_SECRET`）已随机生成并填好，可直接用。
-站长登录密码在 `.env` 的 `ADMIN_PASSWORD`。
+管理员登录密码在 `.env` 的 `ADMIN_PASSWORD`（管理后台默认只绑 `127.0.0.1:5173`，可用 `ADMIN_BIND` 覆盖）。
 
 ### 4.2 备选：手工填写
 
@@ -244,9 +244,9 @@ pnpm deploy
    已存在则**只补缺失项，绝不覆盖已填的值**；自动按本机架构纠正 `DOCKER_PLATFORM`；
 3. **准备数据目录** —— 建 `$DATA_DIR/{postgres,rustfs/data,rustfs/logs}` 并修属主权限；
 4. **构建镜像** —— `docker compose build`；
-5. **按序启动** —— 交给 compose 的 `depends_on`：`postgres → db-init → rustfs → api → web`；
+5. **按序启动** —— 交给 compose 的 `depends_on`：`postgres → db-init → rustfs → api → web / admin`；
    脚本逐个等健康检查通过（看容器 health 状态，不是 `sleep` 猜）；
-6. **写站长账号** —— 幂等 seed；
+6. **写管理员账号** —— 幂等 seed；
 7. **冒烟验证** —— 拉 `/api/health` 与首页，失败会打印日志查看命令。
 
 常用子命令：
@@ -311,7 +311,7 @@ docker compose up -d
 ```
 
 启动顺序由 compose 的 `depends_on` 保证：`postgres`（healthy）→ `db-init`（一次性，装扩展）
-→ `rustfs`（healthy）→ `seed`（写入站长账号与站点设置）→ `api`（自动执行 `prisma migrate deploy`）→ `web`。
+→ `rustfs`（healthy）→ `seed`（写入管理员账号与站点设置）→ `api`（自动执行 `prisma migrate deploy`）→ `web` / `admin`。
 
 构建耗时参考（4 核 8GB + 镜像加速）：postgres 镜像约 5 – 10 分钟（要编译 SCWS + zhparser），
 api / web 各 3 – 8 分钟。**首次构建慢是正常的，之后有缓存会快很多。**
@@ -327,7 +327,7 @@ api / web 各 3 – 8 分钟。**首次构建慢是正常的，之后有缓存�
 2. `pnpm install` 慢或超时 → 检查 `NPM_REGISTRY`。
 3. `apt-get` 慢 → 检查 `DEBIAN_MIRROR`。
 
-### 5.1 单独执行 seed（站长账号）
+### 5.1 单独执行 seed（管理员账号）
 
 `seed` 服务幂等，正常情况下 `docker compose up -d` 已自动执行过一次。若需补跑：
 
@@ -351,8 +351,8 @@ curl -fsS http://127.0.0.1:3001/api/health
 curl -fsS http://127.0.0.1:3000/ | grep -o '<title>[^<]*</title>'
 #   期望：标题里是站点名（默认 Mosaic）
 
-# 4. 浏览器访问 http://blog.example.com，用站长账号登录
-#    登录后应能进入 /settings；若被弹回登录页 → 检查 COOKIE_SECURE=false 是否生效
+# 4. 浏览器访问 http://blog.example.com，可经「登录」入口；管理后台在 127.0.0.1:5173（ADMIN_BIND）
+#    站点用户由管理员在后台生成邀请链接注册；管理员登录后台后应能进入 /users
 ```
 
 ### 6.1 端到端冒烟

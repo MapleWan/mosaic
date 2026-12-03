@@ -1195,6 +1195,8 @@ export function EditorHost({ mode, space, tags, series, post }: EditorHostProps)
 
   React.useEffect(() => {
     const handler = (event: KeyboardEvent) => {
+      // 合成派发的 keydown 可能没有 key，直接读会抛错
+      if (!event.key) return;
       if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "s") return;
       event.preventDefault();
       saveHandlerRef.current.save();

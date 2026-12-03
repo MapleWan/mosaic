@@ -21,9 +21,11 @@ import {
   type ShareDto,
   type SharedPostDto,
   type UnlockShareInput,
+  type Viewer,
 } from '@maple/shared';
 import { z } from 'zod';
 import { SessionGuard } from '../../common/auth/session.guard.js';
+import { CurrentViewer } from '../../common/auth/current-viewer.decorator.js';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe.js';
 import { SHARE_UNLOCK_THROTTLE } from '../../common/throttle/throttle-policy.js';
 import {
@@ -40,7 +42,7 @@ const ReadShareImageQuerySchema = z.object({
 });
 type ReadShareImageQuery = z.infer<typeof ReadShareImageQuerySchema>;
 
-/** 分享管理（仅站长，挂在 /posts/:id/share） */
+/** 分享管理（仅文章 owner，挂在 /posts/:id/share） */
 @Controller('posts')
 export class PostShareController {
   constructor(private readonly share: ShareService) {}
@@ -51,23 +53,27 @@ export class PostShareController {
   create(
     @Param('id') id: string,
     @Body(new ZodValidationPipe(CreateShareInputSchema)) input: CreateShareInput,
+    @CurrentViewer() viewer: Viewer,
   ): Promise<ShareDto> {
-    return this.share.createForPost(id, input);
+    return this.share.createForPost(id, input, viewer);
   }
 
   /** 当前有效链接或 null（不返回 passwordHash） */
   @Get(':id/share')
   @UseGuards(SessionGuard)
-  get(@Param('id') id: string): Promise<ShareDto | null> {
-    return this.share.getForPost(id);
+  get(
+    @Param('id') id: string,
+    @CurrentViewer() viewer: Viewer,
+  ): Promise<ShareDto | null> {
+    return this.share.getForPost(id, viewer);
   }
 
   /** 撤销全部有效链接，幂等 204 */
   @Delete(':id/share')
   @UseGuards(SessionGuard)
   @HttpCode(204)
-  revoke(@Param('id') id: string): Promise<void> {
-    return this.share.revokeForPost(id);
+  revoke(@Param('id') id: string, @CurrentViewer() viewer: Viewer): Promise<void> {
+    return this.share.revokeForPost(id, viewer);
   }
 }
 

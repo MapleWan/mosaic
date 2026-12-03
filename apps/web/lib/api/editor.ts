@@ -2,7 +2,7 @@
  * 编辑器（写作页）浏览器端接口。
  *
  * 与阅读侧 `lib/api/public.ts` 的区别：
- * - 这里全部是「站长操作」，服务端会再校验 SessionGuard；
+ * - 这里全部是「owner 操作」，服务端会再校验 SessionGuard + 空间归属；
  * - 变更请求复用 `lib/api/client` 的封装，但先 `ensureCsrfToken()`：
  *   首屏由 RSC 渲染，Set-Cookie 不会回写浏览器，必须主动 GET /auth/csrf；
  * - 自动保存与冲突处理依赖服务端返回的 `updatedAt`（乐观并发）。

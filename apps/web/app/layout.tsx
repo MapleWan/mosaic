@@ -81,7 +81,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
               {children}
             </main>
             <BackToTop />
-            <SiteFooter siteName={siteName} tagline={tagline} />
+            <SiteFooter siteName={siteName} tagline={tagline} viewer={viewer} />
           </TooltipProvider>
           <Toaster position="top-center" closeButton />
         </ThemeProvider>

@@ -68,7 +68,7 @@ export default async function SharePage({ params }: SharePageProps) {
         <ShareNotice
           icon={<HourglassIcon className="size-5" />}
           title="链接已过期"
-          description="这个分享链接已超过有效期。如果仍需要阅读，请联系站长重新生成。"
+          description="这个分享链接已超过有效期。如果仍需要阅读，请联系作者重新生成。"
         />
       );
     }
@@ -77,7 +77,7 @@ export default async function SharePage({ params }: SharePageProps) {
         <ShareNotice
           icon={<UnlinkIcon className="size-5" />}
           title="链接无效或已撤销"
-          description="链接可能已被撤销，或从来没有存在过。请向站长确认分享地址。"
+          description="链接可能已被撤销，或从来没有存在过。请向作者确认分享地址。"
         />
       );
     }
@@ -95,7 +95,7 @@ export default async function SharePage({ params }: SharePageProps) {
       <ShareNotice
         icon={<HourglassIcon className="size-5" />}
         title="链接已过期"
-        description="这个分享链接已超过有效期。如果仍需要阅读，请联系站长重新生成。"
+        description="这个分享链接已超过有效期。如果仍需要阅读，请联系作者重新生成。"
       />
     );
   }
@@ -105,7 +105,7 @@ export default async function SharePage({ params }: SharePageProps) {
       <ShareNotice
         icon={<UnlinkIcon className="size-5" />}
         title="链接无效或已撤销"
-        description="链接可能已被撤销，或从来没有存在过。请向站长确认分享地址。"
+        description="链接可能已被撤销，或从来没有存在过。请向作者确认分享地址。"
       />
     );
   }
@@ -128,7 +128,7 @@ export default async function SharePage({ params }: SharePageProps) {
             这篇内容需要密码
           </h1>
           <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-            输入站长提供的分享密码即可阅读。未解锁前不会展示标题与正文。
+            输入分享密码即可阅读。未解锁前不会展示标题与正文。
           </p>
           <div className="mt-6">
             <UnlockForm token={token} />
@@ -146,7 +146,7 @@ export default async function SharePage({ params }: SharePageProps) {
         <ShareNotice
           icon={<HourglassIcon className="size-5" />}
           title="链接已过期"
-          description="这个分享链接已超过有效期。如果仍需要阅读，请联系站长重新生成。"
+          description="这个分享链接已超过有效期。如果仍需要阅读，请联系作者重新生成。"
         />
       );
     }
@@ -155,7 +155,7 @@ export default async function SharePage({ params }: SharePageProps) {
         <ShareNotice
           icon={<UnlinkIcon className="size-5" />}
           title="链接无效或已撤销"
-          description="链接可能已被撤销，或从来没有存在过。请向站长确认分享地址。"
+          description="链接可能已被撤销，或从来没有存在过。请向作者确认分享地址。"
         />
       );
     }

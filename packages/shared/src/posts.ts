@@ -39,6 +39,11 @@ export const PostListItemDtoSchema = z.object({
   publishedAt: DateTimeStringSchema.nullable().optional(),
   createdAt: DateTimeStringSchema,
   updatedAt: DateTimeStringSchema,
+  /** 当前访问者是否为所在空间 owner（编辑 / 分享 / 可见性入口） */
+  canManage: z.boolean().optional(),
+  /** 作者信息：仅首页聚合 feed 返回，空间内列表省略 */
+  authorUsername: z.string().optional(),
+  authorDisplayName: z.string().optional(),
 });
 export type PostListItemDto = z.infer<typeof PostListItemDtoSchema>;
 
@@ -148,3 +153,17 @@ export const PostListQuerySchema = PaginationQuerySchema.extend({
   noSeries: z.enum(['true', 'false']).optional(),
 });
 export type PostListQuery = z.infer<typeof PostListQuerySchema>;
+
+/**
+ * 首页聚合 feed 查询：分页 + 可选作者用户名过滤（个人主页复用同一入口）。
+ * author 口径与注册用户名一致：小写字母 / 数字 / 中间单连字符。
+ */
+export const FeedQuerySchema = PaginationQuerySchema.extend({
+  author: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, '作者用户名格式不合法')
+    .optional(),
+});
+export type FeedQuery = z.infer<typeof FeedQuerySchema>;

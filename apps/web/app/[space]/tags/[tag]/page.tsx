@@ -13,7 +13,6 @@ import {
   getSiteSettingsSafe,
   getSpace,
   getTags,
-  getViewerSafe,
 } from "@/lib/api/public";
 import { formatNumber } from "@/lib/format";
 import { pageMetadata } from "@/lib/seo";
@@ -60,7 +59,6 @@ export default async function TagPage({ params, searchParams }: TagPageProps) {
   const { page: pageParam } = await searchParams;
   const page = readPage(pageParam);
 
-  const viewer = await getViewerSafe();
   const [spaceResult, tagsResult, postsResult] = await Promise.all([
     attempt(getSpace(spaceSlug)),
     attempt(getTags(spaceSlug)),
@@ -99,7 +97,7 @@ export default async function TagPage({ params, searchParams }: TagPageProps) {
   const space = spaceResult.data;
   const tagName = tagInfo?.name ?? tag;
   const { items: posts, total, totalPages } = postsResult.data;
-  const showMarkers = viewer.canEdit;
+  const showMarkers = space.canManage;
 
   const buildHref = (target: number) => {
     const query = new URLSearchParams();

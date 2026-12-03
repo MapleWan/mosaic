@@ -9,13 +9,14 @@
 #
 # 前置条件：
 #   - API 在运行（容器 mosaic-api-1 / maple-api-1 或宿主机 pnpm dev:api），默认 http://localhost:3001/api
-#   - 仓库根 .env 提供 ADMIN_USERNAME / ADMIN_PASSWORD（脚本只读键值，绝不打印密码）
-#   - 库里只有站长账号 + 初始站点设置（内容表为空），否则「库已清干净」断言会失败
+#   - 仓库根 .env 提供 ADMIN_USERNAME / ADMIN_PASSWORD（管理后台独立账号；脚本只读键值，绝不打印密码）
+#   - 库里只有管理员账号 + 初始站点设置（内容表为空），否则「库已清干净」断言会失败；
+#     测试站点用户由脚本以 admin 身份生成邀请链接后注册（verify-u-<ts>）
 #
 # 四条必须知道的设计约束（改动前请先读）：
 #   1. Secure Cookie：容器里 NODE_ENV=production，Set-Cookie 带 Secure，curl 走 http 时
 #      **既不保存也不回传** 该 Cookie。所以本脚本不用 --cookie-jar，而是从响应头解析
-#      maple_session / maple_csrf / maple_share_<digest>，再自己拼 Cookie 请求头
+#      maple_admin_session / maple_csrf / maple_share_<digest>，再自己拼 Cookie 请求头
 #      （见 build_cookie / extract_cookie / extract_share_cookie）。
 #   2. CSRF：全局守卫要求 X-CSRF-Token 头 == maple_csrf Cookie；带 Origin 时 Origin 必须
 #      等于 SITE_URL 或与请求 Host 同源。故每个非 GET 请求同时带 Cookie + 头 + Origin。
@@ -78,6 +79,9 @@ TS=$(date +%Y%m%d-%H%M%S)
 PREFIX="verify-$TS"
 KEYWORD="验证"
 SHARE_PASSWORD="verify-share-$TS"
+# 测试站点用户：由管理员邀请链接注册（用户名 3-32 位小写字母数字连字符）
+VERIFY_USER="verify-u-$(printf '%s' "$TS" | tr -cd 'a-z0-9' | tail -c 12)"
+VERIFY_USER_PASSWORD="verify-pw-$TS-8chars"
 
 TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/maple-verify.XXXXXX")
 BODY_FILE="$TMP_DIR/body.json"
@@ -149,10 +153,16 @@ check_excludes() { # 名称 文本 子串
 HTTP_STATUS=000
 CSRF_TOKEN=""
 SESSION_TOKEN=""
+ADMIN_TOKEN=""
 SHARE_COOKIE_NAME=""
 SHARE_COOKIE_VALUE=""
-COOKIE_MODE=auth # auth | csrf | share | none
+COOKIE_MODE=auth # auth | admin | csrf | share | none
 EXPECT_429=0     # 1 = 这次断言就是冲 429 去的，不自动重试
+# 内容表基线（spaces,posts,tags,series,images,share_links 拼接串）与 users 基线：
+# 共享开发库里往往有存量站长内容，脚本只应断言「本次 verify-* 净增为 0」，
+# 即收尾内容表回到基线，而非硬性要求全库为 0。空串表示未采集到（docker/psql 不可用）。
+BASELINE_CONTENT=""
+BASELINE_USERS=""
 
 build_cookie() {
   local parts=""
@@ -163,6 +173,12 @@ build_cookie() {
       ;;
     csrf)
       [ -n "$CSRF_TOKEN" ] && parts="maple_csrf=$CSRF_TOKEN"
+      ;;
+    admin)
+      [ -n "$CSRF_TOKEN" ] && parts="maple_csrf=$CSRF_TOKEN"
+      if [ -n "$ADMIN_TOKEN" ]; then
+        parts="${parts:+${parts};}maple_admin_session=$ADMIN_TOKEN"
+      fi
       ;;
     share)
       [ -n "$CSRF_TOKEN" ] && parts="maple_csrf=$CSRF_TOKEN"
@@ -402,6 +418,8 @@ CREATED_POST_IDS=""
 CREATED_IMAGE_IDS=""
 CREATED_SPACE_IDS=""
 CREATED_SERIES_IDS=""
+# 注册时自动创建的个人空间（slug 含 verify-），需一并清理
+PERSONAL_SPACE_ID=""
 
 remember() { # 类型 id
   case "$1" in
@@ -537,7 +555,7 @@ phase_csrf() {
 phase_login_throttle() {
   log "阶段 2 · 登录限流（假用户名 verify-nope-${TS}，不污染真实账号桶）"
   local fake_user="verify-nope-$TS" i
-  COOKIE_MODE=csrf
+  COOKIE_MODE=auth
   for i in 1 2 3 4 5; do
     http POST "/auth/login" -H 'Content-Type: application/json' \
       --data-binary "$(printf '{"username":%s,"password":%s}' "$(jstr "$fake_user")" "$(jstr "wrong-password-$i")")"
@@ -553,35 +571,111 @@ phase_login_throttle() {
 }
 
 # ---------------------------------------------------------------------------
-# 阶段 3 · 站长登录与 me
+# 阶段 3 · 管理员登录 + 邀请注册测试站点用户
 # ---------------------------------------------------------------------------
 phase_login() {
-  log "阶段 3 · 站长登录"
-  COOKIE_MODE=csrf
-  http POST "/auth/login" -H 'Content-Type: application/json' \
-    --data-binary "$(printf '{"username":%s,"password":%s}' "$(jstr "$ADMIN_USERNAME")" "$(jstr "$ADMIN_PASSWORD")")"
-  if [ "$HTTP_STATUS" = "429" ]; then
-    fail "[G13] 真实账号登录桶已满（5 次/分钟）：等 60s 后重跑"
+  log "阶段 3 · 管理员登录（/admin/auth）"
+  # /admin/auth/csrf 在豁免名单里，不带 Cookie 也能下发 maple_csrf
+  COOKIE_MODE=none
+  http GET "/admin/auth/csrf"
+  check_eq "[G13] GET /admin/auth/csrf -> 200" "200" "$HTTP_STATUS"
+  CSRF_TOKEN=$(json_get token)
+  [ -z "$CSRF_TOKEN" ] && CSRF_TOKEN=$(extract_cookie maple_csrf)
+  if [ -z "$CSRF_TOKEN" ]; then
+    fail "[G13] admin csrf token 为空"
     FINISHED=1
     exit 1
   fi
-  check_eq "[13] POST /auth/login -> 200" "200" "$HTTP_STATUS"
+
+  COOKIE_MODE=csrf
+  http POST "/admin/auth/login" -H 'Content-Type: application/json' \
+    --data-binary "$(printf '{"username":%s,"password":%s}' "$(jstr "$ADMIN_USERNAME")" "$(jstr "$ADMIN_PASSWORD")")"
+  if [ "$HTTP_STATUS" = "429" ]; then
+    fail "[G13] 管理员登录桶已满（5 次/分钟）：等 60s 后重跑"
+    FINISHED=1
+    exit 1
+  fi
+  check_eq "[13] POST /admin/auth/login -> 200" "200" "$HTTP_STATUS"
   check_eq "[14] 响应 authenticated = true" "true" "$(json_get authenticated)"
+
+  ADMIN_TOKEN=$(extract_cookie maple_admin_session)
+  if [ -n "$ADMIN_TOKEN" ]; then
+    pass "[15] 从响应头解析 maple_admin_session（Secure Cookie 手工回传）"
+  else
+    fail "[15] 响应头里没有 maple_admin_session"
+    FINISHED=1
+    exit 1
+  fi
+
+  COOKIE_MODE=admin
+  http GET "/admin/auth/me"
+  check_eq "[16] GET /admin/auth/me -> 200" "200" "$HTTP_STATUS"
+  check_eq "[17] me.authenticated = true" "true" "$(json_get authenticated)"
+  check_eq "[18] me.admin.username = ${ADMIN_USERNAME}" "$ADMIN_USERNAME" "$(json_get admin.username)"
+}
+
+# ---------------------------------------------------------------------------
+# 阶段 3b · 管理员生成邀请 → 测试站点用户注册并自动登录
+# ---------------------------------------------------------------------------
+phase_invite_and_register() {
+  log "阶段 3b · 邀请注册站点用户（${VERIFY_USER}）"
+  COOKIE_MODE=admin
+  http POST "/admin/invitations" -H 'Content-Type: application/json' \
+    --data-binary '{"expiresInDays":1}'
+  check_eq "[G30] POST /admin/invitations -> 201" "201" "$HTTP_STATUS"
+  local invite_token
+  invite_token=$(json_get token)
+  if [ -n "$invite_token" ]; then
+    pass "[G31] 邀请响应包含明文 token（仅此一次）"
+  else
+    fail "[G31] 邀请响应里没有 token"
+    FINISHED=1
+    exit 1
+  fi
+
+  # 接受邀请是公开写接口：只要 CSRF Cookie，不要站点 / 管理员会话
+  COOKIE_MODE=csrf
+  http POST "/invite/$invite_token/accept" -H 'Content-Type: application/json' \
+    --data-binary "$(printf '{"username":%s,"password":%s}' "$(jstr "$VERIFY_USER")" "$(jstr "$VERIFY_USER_PASSWORD")")"
+  check_eq "[G32] POST /invite/:token/accept -> 200" "200" "$HTTP_STATUS"
+  check_eq "[G33] 注册即登录（viewer.authenticated = true）" "true" "$(json_get viewer.authenticated)"
 
   SESSION_TOKEN=$(extract_cookie maple_session)
   if [ -n "$SESSION_TOKEN" ]; then
-    pass "[15] 从响应头解析 maple_session（Secure Cookie 手工回传）"
+    pass "[G34] 解析站点会话 maple_session"
   else
-    fail "[15] 响应头里没有 maple_session"
+    fail "[G34] 接受邀请响应头里没有 maple_session"
     FINISHED=1
     exit 1
   fi
 
+  # 邀请已用过：再接受应 400（一次性）
+  http POST "/invite/$invite_token/accept" -H 'Content-Type: application/json' \
+    --data-binary "$(printf '{"username":%s,"password":%s}' "$(jstr "verify-2nd-$TS")" "$(jstr "$VERIFY_USER_PASSWORD")")"
+  check_eq "[G35] 邀请重复使用 -> 409" "409" "$HTTP_STATUS"
+
+  # 管理员与站点用户是两套完全独立的会话 / Cookie。
+  # 真正的安全边界是「会话隔离」：只带 maple_admin_session 去访问站点 /auth/me，
+  # 站点必须视为匿名（authenticated=false），证明管理员会话无法在主站通行。
+  # （不用「admin 凭据登站点必须 401」做断言：存量站长迁移后可能与管理员同名同密码，
+  #   那是两个独立账号恰好凭据相同，属数据巧合，不代表会话能跨界。）
+  COOKIE_MODE=admin
+  http GET "/auth/me"
+  check_eq "[G36] 管理员会话在主站不通（站点 me.authenticated=false）" "false" "$(json_get authenticated)"
+
   COOKIE_MODE=auth
   http GET "/auth/me"
-  check_eq "[16] GET /auth/me -> 200" "200" "$HTTP_STATUS"
-  check_eq "[17] me.authenticated = true" "true" "$(json_get authenticated)"
-  check_eq "[18] me.canEdit = true" "true" "$(json_get canEdit)"
+  check_eq "[G37] 站点 me.authenticated = true" "true" "$(json_get authenticated)"
+  check_eq "[G38] 站点 me.canEdit = true" "true" "$(json_get canEdit)"
+
+  # 记下自动创建的个人空间 id（稍后清理，否则 verify-* 空间会残留）
+  http GET "/spaces?mine=true"
+  PERSONAL_SPACE_ID=$(json_get items.0.id)
+  if [ -n "$PERSONAL_SPACE_ID" ]; then
+    pass "[G41] 个人空间已创建（id=${PERSONAL_SPACE_ID}）"
+  else
+    note "未取到个人空间 id（若后续 [94] 残留断言失败即此因）"
+  fi
 }
 
 # ---------------------------------------------------------------------------
@@ -591,7 +685,7 @@ phase_preflight_stale() {
   log "阶段 4 · 清理历史 verify-* 残留"
   COOKIE_MODE=auth
   http GET "/spaces"
-  check_eq "[19] GET /spaces（站长）-> 200" "200" "$HTTP_STATUS"
+  check_eq "[19] GET /spaces（测试用户）-> 200" "200" "$HTTP_STATUS"
 
   if [ "$HAVE_PY" != 1 ]; then
     note "无 python3，跳过残留扫描"
@@ -870,11 +964,13 @@ phase_share() {
   http GET "/share/$token/images/$PUB_IMAGE_ID"
   check_eq "[77] 未被本文引用的图 -> 404" "404" "$HTTP_STATUS"
 
-  # 公开文章不能建分享
+  # 公开文章也能建分享（支持私密空间内的公开文章）；无 body 即无密码
   COOKIE_MODE=auth
   http POST "/posts/$PUB_POST_ID/share" -H 'Content-Type: application/json' --data-binary '{}'
-  check_eq "[78] 公开文章建分享 -> 409" "409" "$HTTP_STATUS"
-  check_eq "[79] code = CONFLICT" "CONFLICT" "$(json_get code)"
+  check_eq "[78] 公开文章建分享 -> 201" "201" "$HTTP_STATUS"
+  check_eq "[79] hasPassword = false" "false" "$(json_get hasPassword)"
+  http DELETE "/posts/$PUB_POST_ID/share"
+  check_eq "[79a] 清理公开文章分享 -> 204" "204" "$HTTP_STATUS"
 
   # 撤销
   http DELETE "/posts/$PRIV_POST_ID/share"
@@ -903,7 +999,7 @@ phase_images() {
 
   COOKIE_MODE=auth
   http GET "/images/$PRIV_IMAGE_ID"
-  check_eq "[85] 站长读私密图片 -> 200" "200" "$HTTP_STATUS"
+  check_eq "[85] 作者读私密图片 -> 200" "200" "$HTTP_STATUS"
 
   http DELETE "/images/$PUB_IMAGE_ID"
   check_eq "[86] 删除公开图片 -> 204" "204" "$HTTP_STATUS"
@@ -1064,12 +1160,17 @@ phase_cleanup_and_verify() {
   check_eq "[92] 删除公开空间 -> 204" "204" "$HTTP_STATUS"
   http DELETE "/spaces/$PRIV_SPACE_ID"
   check_eq "[93] 删除私密空间 -> 204" "204" "$HTTP_STATUS"
+  # 删除注册时自动创建的个人空间（空），避免 verify-* slug 残留在空间表
+  if [ -n "$PERSONAL_SPACE_ID" ]; then
+    http DELETE "/spaces/$PERSONAL_SPACE_ID"
+    check_eq "[93b] 删除个人空间 -> 204" "204" "$HTTP_STATUS"
+  fi
   CREATED_POST_IDS=""
   CREATED_IMAGE_IDS=""
   CREATED_SPACE_IDS=""
   DATA_CLEANED=1
 
-  # 站长视角必须看不到任何 verify-* 痕迹
+  # 测试用户视角必须看不到任何 verify-* 痕迹
   http GET "/spaces"
   check_excludes "[94] 空间表已无 verify-* 残留" "$(json_list "" slug | tr '\n' ' ')" "verify-"
 
@@ -1081,7 +1182,7 @@ phase_cleanup_and_verify() {
   http GET "/search?q=$encoded"
   check_eq "[96] 搜索已无本次命中" "0" "$(json_get total)"
 
-  # 登出（放在数据清理之后，否则 trap 里没会话可删）
+  # 登出（放在数据清理之后，否则 trap 里没会话可删）；邀请链接已耗尽，测试用户保留
   COOKIE_MODE=auth
   http POST "/auth/logout" -H 'Content-Type: application/json' --data-binary '{}'
   check_eq "[97] POST /auth/logout -> 200" "200" "$HTTP_STATUS"
@@ -1089,11 +1190,51 @@ phase_cleanup_and_verify() {
   COOKIE_MODE=none
   http GET "/auth/me"
   check_eq "[98] 登出后 me.authenticated = false" "false" "$(json_get authenticated)"
+
+  # 管理员登出 + 登出后 admin 接口回到未登录
+  COOKIE_MODE=csrf
+  http POST "/admin/auth/logout" -H 'Content-Type: application/json' --data-binary '{}'
+  check_eq "[G39] POST /admin/auth/logout -> 200" "200" "$HTTP_STATUS"
+  ADMIN_TOKEN=""
+  COOKIE_MODE=none
+  http GET "/admin/auth/me"
+  check_eq "[G40] 登出后 admin me.authenticated = false" "false" "$(json_get authenticated)"
 }
 
 # ---------------------------------------------------------------------------
 # 阶段 11 · 库内最终计数（docker 可用时）
 # ---------------------------------------------------------------------------
+# 解析 postgres 容器（compose 优先，退回名字含 postgres 的运行中容器）
+db_container_id() {
+  local cid
+  cid=$(docker compose -f "$ROOT_DIR/docker-compose.yml" ps -q postgres 2>/dev/null | head -n 1)
+  if [ -z "$cid" ]; then
+    cid=$(docker ps --format '{{.Names}}' 2>/dev/null | grep -m 1 'postgres' || true)
+  fi
+  printf '%s' "$cid"
+}
+
+# 返回：users,site_settings,spaces,posts,tags,series,images,share_links 的逗号串
+db_counts_raw() {
+  local cid
+  cid=$(db_container_id)
+  [ -z "$cid" ] && return 1
+  docker exec "$cid" psql -U "$PG_USER" -d "$PG_DB" -t -A -F ',' -c \
+    "SELECT (SELECT count(*) FROM users), (SELECT count(*) FROM site_settings), (SELECT count(*) FROM spaces), (SELECT count(*) FROM posts), (SELECT count(*) FROM tags), (SELECT count(*) FROM series), (SELECT count(*) FROM images), (SELECT count(*) FROM share_links);" 2>/dev/null
+}
+
+# 在任何 verify-* 数据创建前，先拍内容表基线
+capture_baseline() {
+  [ "$VERIFY_DB_CHECK" = "1" ] || return 0
+  command -v docker >/dev/null 2>&1 || return 0
+  local counts
+  counts=$(db_counts_raw) || return 0
+  [ -n "${counts:-}" ] || return 0
+  BASELINE_USERS=$(printf '%s' "$counts" | cut -d',' -f1)
+  BASELINE_CONTENT=$(printf '%s' "$counts" | cut -d',' -f3- | tr -d ',')
+  note "基线已采集：users=${BASELINE_USERS} 内容表(spaces/posts/tags/series/images/share_links)=${BASELINE_CONTENT}"
+}
+
 phase_db_check() {
   log "阶段 11 · 数据库最终计数"
   if [ "$VERIFY_DB_CHECK" != "1" ]; then
@@ -1105,18 +1246,8 @@ phase_db_check() {
     return 0
   fi
 
-  local cid counts users settings content
-  cid=$(docker compose -f "$ROOT_DIR/docker-compose.yml" ps -q postgres 2>/dev/null | head -n 1)
-  if [ -z "$cid" ]; then
-    cid=$(docker ps --format '{{.Names}}' 2>/dev/null | grep -m 1 'postgres' || true)
-  fi
-  if [ -z "$cid" ]; then
-    note "找不到 postgres 容器，跳过库内核对"
-    return 0
-  fi
-
-  counts=$(docker exec "$cid" psql -U "$PG_USER" -d "$PG_DB" -t -A -F ',' -c \
-    "SELECT (SELECT count(*) FROM users), (SELECT count(*) FROM site_settings), (SELECT count(*) FROM spaces), (SELECT count(*) FROM posts), (SELECT count(*) FROM tags), (SELECT count(*) FROM series), (SELECT count(*) FROM images), (SELECT count(*) FROM share_links);" 2>/dev/null)
+  local counts users settings content
+  counts=$(db_counts_raw)
   if [ -z "${counts:-}" ]; then
     note "psql 查询失败（库名 / 账号不匹配？），跳过库内核对"
     return 0
@@ -1126,9 +1257,16 @@ phase_db_check() {
   users=$(printf '%s' "$counts" | cut -d',' -f1)
   settings=$(printf '%s' "$counts" | cut -d',' -f2)
   content=$(printf '%s' "$counts" | cut -d',' -f3- | tr -d ',')
-  check_eq "[99] users = 1" "1" "$users"
+  # 脚本每跑一次会留下一个邀请注册的真实站点用户（内容表回到基线）
+  check_ge "[99] users >= 1（含本次注册的测试用户）" "1" "$users"
   check_eq "[100] site_settings = 1" "1" "$settings"
-  check_eq "[101] 内容表全 0（spaces/posts/tags/series/images/share_links）" "000000" "$content"
+  # [101]：本次 verify-* 数据净增应为 0。基线为全 0（干净库）时等价于旧断言；
+  #        共享开发库有存量内容时，则只要求收尾回到基线，不误伤存量数据。
+  if [ -n "$BASELINE_CONTENT" ]; then
+    check_eq "[101] 内容表回到基线（本次 verify-* 净增 0）" "$BASELINE_CONTENT" "$content"
+  else
+    check_eq "[101] 内容表全 0（spaces/posts/tags/series/images/share_links）" "000000" "$content"
+  fi
 }
 
 # ---------------------------------------------------------------------------
@@ -1136,9 +1274,11 @@ phase_db_check() {
 # ---------------------------------------------------------------------------
 main() {
   phase_preflight_config
+  capture_baseline
   phase_csrf
   phase_login_throttle
   phase_login
+  phase_invite_and_register
   phase_preflight_stale
   phase_create_content
   phase_anonymous

@@ -73,7 +73,7 @@ export function UnlockForm({ token }: { token: string }) {
           disabled={pending}
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? "share-password-error" : undefined}
-          placeholder="输入站长提供的密码"
+          placeholder="输入分享密码"
           className="h-11 rounded-full border-border/70 bg-card/60 px-4"
         />
       </div>

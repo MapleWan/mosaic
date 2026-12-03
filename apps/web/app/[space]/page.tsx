@@ -17,7 +17,6 @@ import {
   getSiteSettingsSafe,
   getSpace,
   getTags,
-  getViewerSafe,
 } from "@/lib/api/public";
 import { formatNumber } from "@/lib/format";
 import { pageMetadata } from "@/lib/seo";
@@ -56,7 +55,6 @@ export default async function SpacePage({ params, searchParams }: SpacePageProps
   const { page: pageParam } = await searchParams;
   const page = readPage(pageParam);
 
-  const viewer = await getViewerSafe();
   const [spaceResult, postsResult, tagsResult, seriesResult] = await Promise.all([
     attempt(getSpace(spaceSlug)),
     attempt(getPosts(spaceSlug, { page, pageSize: PAGE_SIZE })),
@@ -86,7 +84,8 @@ export default async function SpacePage({ params, searchParams }: SpacePageProps
   const { items: posts, total, totalPages } = postsResult.data;
   const tags = tagsResult.ok ? tagsResult.data.items : [];
   const series = seriesResult.ok ? seriesResult.data : [];
-  const showMarkers = viewer.canEdit;
+  // 私密 / 草稿标记只对空间 owner 展示
+  const showMarkers = space.canManage;
 
   // 只统计/展示当前访问者可见文章关联的标签与系列（postCount 已按可见性过滤），
   // 避免匿名访客从计数与导航里推断出私密/草稿内容。
@@ -164,7 +163,7 @@ export default async function SpacePage({ params, searchParams }: SpacePageProps
             emptyDescription={
               showMarkers
                 ? "从「写文章」开始，第一篇可以先存成草稿。"
-                : "等站长发布第一篇公开文章后，这里就会出现。"
+                : "这位作者还没有发布公开文章，晚些时候再来看看。"
             }
           />
 

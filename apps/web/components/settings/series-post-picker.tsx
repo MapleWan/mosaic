@@ -55,7 +55,7 @@ type SeriesPostPickerProps = {
 /**
  * 批量把文章加入系列。
  *
- * - 列表来自 GET /spaces/:slug/posts（站长视角含草稿与私密），默认只看未归系列的文章；
+ * - 列表来自 GET /spaces/:slug/posts（owner 视角含草稿与私密），默认只看未归系列的文章；
  * - 已属于本系列的文章显示为「已加入」且不可重复勾选；
  * - 提交走 PATCH /posts/series/assign，一个请求原子写完，不做逐篇循环；
  * - 移出系列仍按原路径在编辑器里改，本弹层只负责「加入」。

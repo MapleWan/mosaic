@@ -394,7 +394,7 @@ start_stack() {
 
   # seed：compose 的 seed 服务随 up 自动跑过一次；这里再显式跑一次确保幂等补齐
   # （重建数据卷或首次部署时可能因依赖竞态没跑成）。
-  log "初始化站长账号"
+  log "初始化管理员账号"
   if compose run --rm seed >/tmp/mosaic-seed.log 2>&1; then
     ok "seed 完成"
   else

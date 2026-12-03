@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { FileTextIcon, LibraryIcon, LockIcon } from "lucide-react";
+import { BoxesIcon, FileTextIcon, LibraryIcon, LockIcon, UserRoundIcon } from "lucide-react";
 
 import { formatPostDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -9,7 +9,9 @@ type PostCardProps = {
   post: PostListItemDto;
   /** 跨空间列表（首页 / 搜索）显示空间名 */
   showSpace?: boolean;
-  /** 是否展示私密 / 草稿标记；只应在 viewer.canEdit 时传 true */
+  /** 拼在详情链接后的来源上下文（如 "?from=home"），供文章页「返回」决策用 */
+  hrefSuffix?: string;
+  /** 是否展示私密 / 草稿标记；只应在空间 owner（canManage）时传 true */
   showMarkers?: boolean;
   /** 标题层级：列表页 h3，详情页侧栏可用 h2 */
   headingLevel?: "h2" | "h3";
@@ -31,11 +33,12 @@ function coverTone(id: string): number {
 export function PostCard({
   post,
   showSpace = false,
+  hrefSuffix = "",
   showMarkers = false,
   headingLevel: Heading = "h3",
   className,
 }: PostCardProps) {
-  const href = `/${post.spaceSlug}/posts/${post.slug}`;
+  const href = `/${post.spaceSlug}/posts/${post.slug}${hrefSuffix}`;
   const date = formatPostDate(post);
   const tags = post.tags ?? [];
   const visibleTags = tags.slice(0, 3);
@@ -84,9 +87,28 @@ export function PostCard({
 
       <div className="flex min-w-0 flex-1 flex-col gap-2 p-5">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+          {/* 首页聚合 feed 才返回作者；z-20 让链接浮在整卡热区之上可点；胶囊底色强化可点暗示 */}
+          {showSpace && post.authorUsername && (
+            <>
+              <Link
+                href={`/u/${post.authorUsername}`}
+                className="relative z-20 inline-flex items-center gap-1 rounded-full bg-muted/80 px-2 py-0.5 font-medium text-foreground/90 transition-colors duration-[var(--motion-quick)] hover:bg-primary/10 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              >
+                <UserRoundIcon className="size-3 shrink-0 opacity-70" aria-hidden />
+                <span className="max-w-28 truncate">{post.authorDisplayName?.trim() || post.authorUsername}</span>
+              </Link>
+              <span aria-hidden>·</span>
+            </>
+          )}
           {showSpace && (
             <>
-              <span className="font-medium text-foreground/80">{post.spaceName}</span>
+              <Link
+                href={`/${post.spaceSlug}`}
+                className="relative z-20 inline-flex items-center gap-1 rounded-full bg-muted/80 px-2 py-0.5 font-medium text-foreground/90 transition-colors duration-[var(--motion-quick)] hover:bg-primary/10 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              >
+                <BoxesIcon className="size-3 shrink-0 opacity-70" aria-hidden />
+                <span className="max-w-28 truncate">{post.spaceName}</span>
+              </Link>
               <span aria-hidden>·</span>
             </>
           )}

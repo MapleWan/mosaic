@@ -37,11 +37,13 @@ const FORMAT_RULES: Record<string, { mime: string; ext: string }> = {
   avif: { mime: 'image/avif', ext: 'avif' },
 };
 
-/** 读取路径额外需要的关联：空间可见性 + 是否被站点设置为头像 */
+/** 读取路径额外需要的关联：空间可见性 + owner + 是否被站点或用户设为头像 */
 const IMAGE_READ_SELECT = {
   ...IMAGE_SELECT,
+  ownerId: true,
   space: { select: { visibility: true } },
   siteAvatars: { select: { id: true }, take: 1 },
+  userAvatars: { select: { id: true }, take: 1 },
 } as const;
 
 type ImageReadRecord = Prisma.ImageGetPayload<{ select: typeof IMAGE_READ_SELECT }>;
@@ -59,7 +61,8 @@ export interface ImageStream {
  *
  * - 上传：sharp 读取真实元数据（不信任客户端 Content-Type），统一生成 800px 宽 webp 缩略图，
  *   objectKey 全部由服务端生成，杜绝路径穿越；原图与缩略图都放私有 bucket。
- * - 读取：经 API 代理，按多路规则判定（站长 / 公开图 / 头像 / 公开空间）；不可读一律 404；
+ *   图片归属上传用户（ownerId），归类空间必须是自己的。
+ * - 读取：经 API 代理，按多路规则判定（owner 本人 / 公开图 / 头像 / 公开空间）；不可读一律 404；
  *   公开图长缓存，其余 no-store；私密文章的图片只能经分享通道读取。
  */
 @Injectable()
@@ -74,7 +77,8 @@ export class ImagesService {
   async upload(
     files: UploadedFileLike[],
     spaceId: string | undefined,
-    visibility: Visibility = 'private',
+    visibility: Visibility,
+    viewer: Viewer,
   ): Promise<ImageDto[]> {
     if (files.length === 0) {
       throw new BadRequestException({
@@ -91,7 +95,7 @@ export class ImagesService {
       });
     }
 
-    const targetSpaceId = await this.resolveSpaceId(spaceId);
+    const targetSpaceId = await this.resolveSpaceId(spaceId, viewer);
     const uploadedKeys: string[] = [];
     const createdIds: string[] = [];
 
@@ -108,6 +112,7 @@ export class ImagesService {
         const record = await this.prisma.image.create({
           data: {
             spaceId: targetSpaceId,
+            ownerId: viewer.user!.id,
             objectKey: prepared.objectKey,
             thumbKey: prepared.thumbKey,
             mime: prepared.mime,
@@ -148,8 +153,12 @@ export class ImagesService {
       .map(toImageDto);
   }
 
-  async list(query: ImageListQuery): Promise<Paginated<ImageDto>> {
-    const where = query.spaceId ? { spaceId: query.spaceId } : {};
+  /** 图片库是写作素材：只返回当前用户自己上传的图片 */
+  async list(query: ImageListQuery, viewer: Viewer): Promise<Paginated<ImageDto>> {
+    const where: Prisma.ImageWhereInput = {
+      ownerId: viewer.user!.id,
+      ...(query.spaceId ? { spaceId: query.spaceId } : {}),
+    };
 
     const [total, rows] = await this.prisma.$transaction([
       this.prisma.image.count({ where }),
@@ -171,12 +180,13 @@ export class ImagesService {
     };
   }
 
-  async remove(id: string): Promise<void> {
+  async remove(id: string, viewer: Viewer): Promise<void> {
     const image = await this.prisma.image.findUnique({
       where: { id },
-      select: { id: true, objectKey: true, thumbKey: true },
+      select: { id: true, ownerId: true, objectKey: true, thumbKey: true },
     });
-    if (!image) {
+    // 非 owner 与不存在的图片同样 404
+    if (!image || image.ownerId !== viewer.user!.id) {
       throw this.notFound();
     }
 
@@ -203,7 +213,8 @@ export class ImagesService {
       spaceId: image.spaceId,
       spaceVisibility: image.space?.visibility ?? null,
       visibility: image.visibility,
-      isSiteAvatar: image.siteAvatars.length > 0,
+      ownerId: image.ownerId,
+      isSiteAvatar: image.siteAvatars.length > 0 || image.userAvatars.length > 0,
     };
     if (!canReadImage(shape, viewer)) {
       throw this.notFound();
@@ -227,6 +238,18 @@ export class ImagesService {
       throw this.notFound();
     }
 
+    return this.stream(image, variant, 'private, no-store');
+  }
+
+  /**
+   * 后台代理读图：管理员可预览任意图片（含他人私密），不做归属/可见性判定；
+   * 调用方必须已过 AdminAuthGuard。缓存固定 private, no-store。
+   */
+  async readAsAdmin(id: string, variant: 'raw' | 'thumb'): Promise<ImageStream> {
+    const image = await this.findForRead(id);
+    if (!image) {
+      throw this.notFound();
+    }
     return this.stream(image, variant, 'private, no-store');
   }
 
@@ -274,8 +297,11 @@ export class ImagesService {
     };
   }
 
-  /** 校验目标空间存在；spaceId 省略表示未归类 */
-  private async resolveSpaceId(spaceId: string | undefined): Promise<string | null> {
+  /** 校验目标空间存在且属于当前用户；spaceId 省略表示未归类 */
+  private async resolveSpaceId(
+    spaceId: string | undefined,
+    viewer: Viewer,
+  ): Promise<string | null> {
     const trimmed = spaceId?.trim();
     if (!trimmed) {
       return null;
@@ -283,9 +309,10 @@ export class ImagesService {
 
     const space = await this.prisma.space.findUnique({
       where: { id: trimmed },
-      select: { id: true },
+      select: { id: true, visibility: true, ownerId: true },
     });
-    if (!space) {
+    // 他人空间与不存在的空间同样报 400（上传参数错误，不单独泄露存在性）
+    if (!space || space.ownerId !== viewer.user!.id) {
       throw new BadRequestException({
         statusCode: 400,
         code: ErrorCode.VALIDATION_ERROR,

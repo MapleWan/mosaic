@@ -8,6 +8,7 @@ import {
   Patch,
   Post,
   Put,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -29,10 +30,13 @@ import { SpacesService } from './spaces.service.js';
 export class SpacesController {
   constructor(private readonly spaces: SpacesService) {}
 
-  /** 匿名只返回 public 空间；站长返回全部（含私有） */
+  /** 匿名只返回 public 空间；登录用户额外返回自己的空间；mine=true 只看自己的 */
   @Get()
-  list(@CurrentViewer() viewer: Viewer): Promise<SpaceDto[]> {
-    return this.spaces.list(viewer);
+  list(
+    @CurrentViewer() viewer: Viewer,
+    @Query('mine') mine?: string,
+  ): Promise<SpaceDto[]> {
+    return this.spaces.list(viewer, mine === 'true');
   }
 
   /** 空间详情：私有空间对匿名一律 404，附带文章 / 标签 / 系列计数 */
@@ -48,8 +52,9 @@ export class SpacesController {
   @UseGuards(SessionGuard)
   create(
     @Body(new ZodValidationPipe(CreateSpaceInputSchema)) input: CreateSpaceInput,
+    @CurrentViewer() viewer: Viewer,
   ): Promise<SpaceDto> {
-    return this.spaces.create(input);
+    return this.spaces.create(input, viewer);
   }
 
   /** 排序接口必须先于 :id 路由声明，避免被参数路由吞掉 */
@@ -57,8 +62,9 @@ export class SpacesController {
   @UseGuards(SessionGuard)
   reorder(
     @Body(new ZodValidationPipe(SpaceOrderInputSchema)) input: SpaceOrderInput,
+    @CurrentViewer() viewer: Viewer,
   ): Promise<{ ok: true }> {
-    return this.spaces.reorder(input.ids);
+    return this.spaces.reorder(input.ids, viewer);
   }
 
   @Patch(':id')
@@ -71,11 +77,14 @@ export class SpacesController {
     return this.spaces.update(id, input, viewer);
   }
 
-  /** 空间内仍有文章时返回 409，提示先迁移或删除文章 */
+  /** 空间内仍有文章时返回 409，提示先迁移或删除文章；非 owner 一律 404 */
   @Delete(':id')
   @UseGuards(SessionGuard)
   @HttpCode(204)
-  remove(@Param('id') id: string): Promise<void> {
-    return this.spaces.remove(id);
+  remove(
+    @Param('id') id: string,
+    @CurrentViewer() viewer: Viewer,
+  ): Promise<void> {
+    return this.spaces.remove(id, viewer);
   }
 }

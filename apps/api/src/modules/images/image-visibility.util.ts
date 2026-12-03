@@ -7,6 +7,8 @@ export interface ImageReadShape {
   spaceVisibility: Visibility | null;
   /** 图片自身显式可见性：public 的图片匿名可读 */
   visibility: Visibility;
+  /** 图片 owner（上传用户） */
+  ownerId: string;
   /** 是否为站点头像（头像图可能未归类到任何空间，必须单独放行） */
   isSiteAvatar: boolean;
 }
@@ -23,9 +25,9 @@ const PRIVATE_NO_STORE = 'private, no-store';
 /**
  * 图片可见性唯一判定（纯函数，便于穷举单测）。
  *
- * 多路放行（任一命中即可匿名读取）：
- * 1. 站长（canEdit）可读全部图片；
- * 2. image.visibility === 'public'（上传时站长显式指定）；
+ * 多路放行（任一命中即可读取）：
+ * 1. 图片 owner 本人（自己的图片全部可读）；
+ * 2. image.visibility === 'public'（上传时显式指定）；
  * 3. 图片是站点头像（avatarImageId 引用，即使 spaceId 为空）；
  * 4. 图片属于公开空间（编辑器往公开空间上传的图片、公开文章封面）。
  *
@@ -33,7 +35,7 @@ const PRIVATE_NO_STORE = 'private, no-store';
  * 私密空间图片由分享通道单独放行（见 isImageReferencedByPost）。
  */
 export function canReadImage(image: ImageReadShape, viewer: Viewer): boolean {
-  if (viewer.canEdit) {
+  if (viewer.user && image.ownerId === viewer.user.id) {
     return true;
   }
   if (image.visibility === 'public') {

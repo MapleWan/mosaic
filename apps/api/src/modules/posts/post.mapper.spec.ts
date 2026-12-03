@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { Viewer } from '@maple/shared';
 import {
   toPostDetailDto,
   toPostListItemDto,
@@ -10,6 +11,13 @@ import {
 
 const CREATED_AT = new Date('2026-01-02T03:04:05.000Z');
 const UPDATED_AT = new Date('2026-02-03T04:05:06.000Z');
+
+const OWNER: Viewer = {
+  authenticated: true,
+  user: { id: 'user_1', username: 'maple' },
+  canEdit: true,
+};
+const ANONYMOUS: Viewer = { authenticated: false, canEdit: false };
 
 function makePostListRecord(overrides: Partial<PostListRecord> = {}): PostListRecord {
   return {
@@ -23,7 +31,13 @@ function makePostListRecord(overrides: Partial<PostListRecord> = {}): PostListRe
     publishedAt: CREATED_AT,
     createdAt: CREATED_AT,
     updatedAt: UPDATED_AT,
-    space: { slug: 'tech', name: '技术', visibility: 'public' },
+    space: {
+      slug: 'tech',
+      name: '技术',
+      visibility: 'public',
+      ownerId: 'user_1',
+      owner: { username: 'maple', displayName: '阿枫' },
+    },
     series: null,
     coverImage: null,
     postTags: [],
@@ -33,7 +47,7 @@ function makePostListRecord(overrides: Partial<PostListRecord> = {}): PostListRe
 
 describe('toPostListItemDto', () => {
   it('public + published 原样映射，时间转 ISO', () => {
-    const dto = toPostListItemDto(makePostListRecord());
+    const dto = toPostListItemDto(makePostListRecord(), OWNER);
 
     expect(dto.visibility).toBe('public');
     expect(dto.status).toBe('published');
@@ -44,9 +58,21 @@ describe('toPostListItemDto', () => {
     expect(dto.spaceName).toBe('技术');
   });
 
+  it('canManage 按 owner 归属计算；includeAuthor 才输出作者', () => {
+    expect(toPostListItemDto(makePostListRecord(), OWNER).canManage).toBe(true);
+    expect(toPostListItemDto(makePostListRecord(), ANONYMOUS).canManage).toBe(false);
+
+    const feed = toPostListItemDto(makePostListRecord(), ANONYMOUS, { includeAuthor: true });
+    expect(feed.authorUsername).toBe('maple');
+    expect(feed.authorDisplayName).toBe('阿枫');
+    // 空间内列表不带作者
+    expect(toPostListItemDto(makePostListRecord(), ANONYMOUS).authorUsername).toBeUndefined();
+  });
+
   it('private + draft 保留真实值，草稿的 publishedAt 为 null', () => {
     const dto = toPostListItemDto(
       makePostListRecord({ visibility: 'private', status: 'draft', publishedAt: null }),
+      OWNER,
     );
 
     expect(dto.visibility).toBe('private');
@@ -59,6 +85,7 @@ describe('toPostListItemDto', () => {
       makePostListRecord({
         postTags: [{ tag: { name: 'beta' } }, { tag: { name: 'alpha' } }, { tag: { name: 'beta' } }],
       }),
+      OWNER,
     );
 
     expect(dto.tags).toEqual(['alpha', 'beta']);
@@ -71,11 +98,12 @@ describe('toPostListItemDto', () => {
         seriesOrder: 3,
         coverImage: { id: 'img_1', width: 1200, height: 630 },
       }),
+      OWNER,
     );
     expect(withRelations.series).toEqual({ slug: 'series-a', name: '系列 A', order: 3 });
     expect(withRelations.coverImage).toEqual({ id: 'img_1', width: 1200, height: 630 });
 
-    const empty = toPostListItemDto(makePostListRecord());
+    const empty = toPostListItemDto(makePostListRecord(), OWNER);
     expect(empty.series).toBeNull();
     expect(empty.coverImage).toBeNull();
   });
@@ -107,6 +135,7 @@ describe('toPostDetailDto', () => {
     };
     const dto = toPostDetailDto(
       record,
+      OWNER,
       { id: 'post_0', slug: 'prev-post', title: '上一篇' },
       null,
     );

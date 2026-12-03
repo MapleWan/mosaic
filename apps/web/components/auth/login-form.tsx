@@ -31,7 +31,7 @@ type LoginFormProps = {
   next: string;
 };
 
-/** 单账号登录表单：CSRF 双提交 + 统一错误提示 */
+/** 站点用户登录表单：CSRF 双提交 + 统一错误提示 */
 export function LoginForm({ next }: LoginFormProps) {
   const router = useRouter();
   const [pending, setPending] = React.useState(false);
@@ -122,7 +122,7 @@ export function LoginForm({ next }: LoginFormProps) {
       </Button>
 
       <p className="text-center text-xs leading-relaxed text-muted-foreground">
-        单账号站点，没有注册入口。忘记密码请直接修改数据库或重置环境。
+        忘记密码？请联系管理员重置。没有账号的话，需要管理员发出邀请链接才能注册。
       </p>
     </form>
   );

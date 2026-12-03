@@ -38,7 +38,8 @@ async function main(): Promise<void> {
       parallelism: 1,
     });
 
-    const user = await prisma.user.upsert({
+    // 管理员账号与站点用户完全分离；首个站点用户由管理员创建邀请链接注册
+    const admin = await prisma.adminUser.upsert({
       where: { username },
       update: { passwordHash },
       create: { username, passwordHash },
@@ -47,7 +48,7 @@ async function main(): Promise<void> {
 
     const siteSetting = await prisma.siteSetting.upsert({
       where: { id: SITE_SETTING_ID },
-      // 已存在时保持站长在后台改过的内容，不覆盖
+      // 已存在时保持管理员在后台改过的内容，不覆盖
       update: {},
       create: {
         id: SITE_SETTING_ID,
@@ -59,7 +60,7 @@ async function main(): Promise<void> {
       select: { id: true, siteTitle: true },
     });
 
-    console.log(`✔ 站长账号就绪：${user.username}（id=${user.id}）`);
+    console.log(`✔ 管理员账号就绪：${admin.username}（id=${admin.id}，仅用于 /admin 后台）`);
     console.log(`✔ 站点设置就绪：${siteSetting.id} / ${siteSetting.siteTitle}`);
     console.log('（密码仅以 argon2id 哈希入库，未打印）');
   } finally {

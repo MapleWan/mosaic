@@ -23,7 +23,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
   return pageMetadata({
     title: "登录",
-    description: `${settings.siteTitle?.trim() || "Mosaic"} 的站长登录入口。`,
+    description: `登录 ${settings.siteTitle?.trim() || "Mosaic"}，管理自己的空间与文章。`,
     path: "/login",
     siteName: settings.siteTitle?.trim() || "Mosaic",
     noindex: true,
@@ -38,8 +38,6 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
   if (viewer.authenticated) redirect("/");
 
   const target = readNext(next);
-  const settings = await getSiteSettingsSafe();
-  const siteName = settings.siteTitle?.trim() || "Mosaic";
 
   return (
     <div className="mx-auto flex w-full max-w-md flex-col px-4 py-14 sm:px-6 sm:py-20">
@@ -59,9 +57,9 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
           <ShieldCheckIcon className="size-5" />
         </span>
 
-        <h1 className="mt-4 font-serif text-2xl font-semibold tracking-tight">站长登录</h1>
+        <h1 className="mt-4 font-serif text-2xl font-semibold tracking-tight">登录</h1>
         <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
-          {siteName} 是单账号站点。登录后可以查看私密文章、管理可见性与生成分享链接。
+          登录后可以管理自己的空间与文章，查看私密内容和生成分享链接。
         </p>
 
         <div className="mt-6">
@@ -69,7 +67,8 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
         </div>
       </div>
 
-      <p className="mt-6 text-center text-xs text-muted-foreground">
+      <p className="mt-6 text-center text-xs leading-relaxed text-muted-foreground">
+        账号由管理员邀请开通；收到邀请链接后直接打开即可注册。
         访客不需要登录，所有公开文章都可以直接阅读。
       </p>
     </div>

@@ -249,3 +249,28 @@ services:
       api:
         condition: service_healthy
     restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # Vue3 管理后台（apps/admin）：nginx 静态托管 + /api 反代到 api:3001。
+  # 管理员账号与站点用户完全独立（maple_admin_session 会话）。
+  # 默认只绑回环：后台不应直接暴露公网，由宿主反代（Caddy/Nginx）按需转发。
+  # ---------------------------------------------------------------------------
+  admin:
+    image: ${IMAGE_NAMESPACE:-mosaic}/admin
+    profiles: ["app"]
+    build:
+      context: .
+      dockerfile: apps/admin/Dockerfile
+      args:
+        # 主站地址烘焙进客户端产物（About 预览 / 邀请链接文案等跳转主站用）
+        VITE_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-http://localhost:3000}
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org}
+    platform: ${DOCKER_PLATFORM:-linux/arm64}
+    ports:
+      # ADMIN_BIND 为宿主侧 "HOST:PORT"（容器侧固定 :80）；默认只绑回环 127.0.0.1:5173，
+      # 与 apps/admin 的 vite dev 端口一致。对外时改成 PORT-only 形式（如 "5173"）。
+      - "${ADMIN_BIND:-127.0.0.1:5173}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped

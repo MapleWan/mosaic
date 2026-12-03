@@ -7,6 +7,13 @@ export interface RequestSessionContext {
   userId: string;
 }
 
+/** 已登录管理员在请求上的上下文（仅 /admin 通道，由 AdminAuthGuard 注入） */
+export interface AdminRequestContext {
+  id: string;
+  username: string;
+  sessionId: string;
+}
+
 /**
  * 全局 Viewer 中间件挂载后的请求对象。
  * 结构上是 express Request 的子集，便于在不引入 @types/express 的前提下复用。
@@ -14,6 +21,7 @@ export interface RequestSessionContext {
 export interface ViewerRequest extends IncomingMessage {
   viewer?: Viewer;
   authSession?: RequestSessionContext;
+  admin?: AdminRequestContext;
   /** express 依据 trust proxy 解析出的客户端 IP */
   ip?: string;
   /** express 解析出的协议（只有信任代理时才会采用 X-Forwarded-Proto） */

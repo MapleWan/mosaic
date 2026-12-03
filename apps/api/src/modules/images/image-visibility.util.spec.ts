@@ -8,9 +8,14 @@ import {
 } from './image-visibility.util.js';
 
 const ANONYMOUS: Viewer = { authenticated: false, canEdit: false };
-const ADMIN: Viewer = {
+const OWNER: Viewer = {
   authenticated: true,
   user: { id: 'user_1', username: 'maple' },
+  canEdit: true,
+};
+const OTHER: Viewer = {
+  authenticated: true,
+  user: { id: 'user_2', username: 'guest' },
   canEdit: true,
 };
 
@@ -19,15 +24,21 @@ function image(overrides: Partial<ImageReadShape> = {}): ImageReadShape {
     spaceId: 'space_private',
     spaceVisibility: 'private',
     visibility: 'private',
+    ownerId: 'user_1',
     isSiteAvatar: false,
     ...overrides,
   };
 }
 
-describe('canReadImage：站长 / 公开图 / 头像 / 公开空间 / 其余 404', () => {
-  it('站长可读全部图片（含私密空间、未归类）', () => {
-    expect(canReadImage(image(), ADMIN)).toBe(true);
-    expect(canReadImage(image({ spaceId: null, spaceVisibility: null }), ADMIN)).toBe(true);
+describe('canReadImage：owner / 公开图 / 头像 / 公开空间 / 其余 404', () => {
+  it('owner 可读自己全部图片（含私密空间、未归类）', () => {
+    expect(canReadImage(image(), OWNER)).toBe(true);
+    expect(canReadImage(image({ spaceId: null, spaceVisibility: null }), OWNER)).toBe(true);
+  });
+
+  it('他人（即使已登录）不可读 owner 的私密未归类图片', () => {
+    expect(canReadImage(image(), OTHER)).toBe(false);
+    expect(canReadImage(image({ spaceId: null, spaceVisibility: null }), OTHER)).toBe(false);
   });
 
   it('匿名可读显式 visibility=public 的图片（即使未归类 / 私密空间）', () => {

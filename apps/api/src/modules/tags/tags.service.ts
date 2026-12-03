@@ -50,9 +50,9 @@ export class TagsService {
         slug: tag.slug,
         postCount: countByTagId.get(tag.id) ?? 0,
       }))
-      // 匿名视图过滤掉 postCount=0 的标签：它们只被草稿 / 私密文章使用，
-      // 暴露标签名等于泄露未公开内容的存在。站长保留全量（与图片库一致）。
-      .filter((tag) => viewer.canEdit || tag.postCount > 0);
+      // postCount=0 的标签只被草稿 / 私密文章使用，暴露标签名等于泄露未公开内容的存在；
+      // 只有空间 owner 本人保留全量（与图片库一致）
+      .filter((tag) => tag.postCount > 0 || space.ownerId === viewer.user?.id);
 
     return { items };
   }

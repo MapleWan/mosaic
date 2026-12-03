@@ -28,18 +28,29 @@ enum PostStatus {
   published
 }
 
-/// 站长账号（单账号，无注册）
+/// 站点用户：通过管理员邀请链接注册，拥有自己的空间；无注册入口
 model User {
-  id           String    @id @default(cuid())
-  username     String    @unique
-  passwordHash String    @map("password_hash")
-  createdAt    DateTime  @default(now()) @map("created_at")
-  sessions     Session[]
+  id            String    @id @default(cuid())
+  username      String    @unique
+  passwordHash  String    @map("password_hash")
+  displayName   String    @default("") @map("display_name")
+  bio           String    @default("")
+  aboutMd       String    @default("") @map("about_md")
+  socialLinks   Json      @default("[]") @map("social_links")
+  disabledAt    DateTime? @map("disabled_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  sessions      Session[]
+  spaces        Space[]
+  images        Image[]
+  usedInvitations Invitation[]
+
+  avatarImageId String? @map("avatar_image_id")
+  avatarImage   Image?  @relation("UserAvatar", fields: [avatarImageId], references: [id], onDelete: SetNull)
 
   @@map("users")
 }
 
-/// 登录会话：Cookie 存明文 token，库内只存 SHA-256
+/// 站点用户登录会话：Cookie 存明文 token，库内只存 SHA-256
 model Session {
   id         String   @id @default(cuid())
   userId     String   @map("user_id")
@@ -56,7 +67,54 @@ model Session {
   @@map("sessions")
 }
 
-/// 空间：文章的顶层容器，含独立文章 / 标签 / 系列
+/// 管理员账号（独立于站点用户，仅用于 /admin 后台）
+model AdminUser {
+  id           String         @id @default(cuid())
+  username     String         @unique
+  passwordHash String         @map("password_hash")
+  createdAt    DateTime       @default(now()) @map("created_at")
+  sessions     AdminSession[]
+  invitations  Invitation[]
+
+  @@map("admin_users")
+}
+
+/// 管理员登录会话：与站点会话同样的 token SHA-256 方案，Cookie 名不同
+model AdminSession {
+  id         String   @id @default(cuid())
+  adminId    String   @map("admin_id")
+  tokenHash  String   @unique @map("token_hash")
+  expiresAt  DateTime @map("expires_at")
+  createdAt  DateTime @default(now()) @map("created_at")
+  lastSeenAt DateTime @default(now()) @map("last_seen_at")
+  userAgent  String?  @map("user_agent")
+  ip         String?  @map("ip")
+
+  admin AdminUser @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@index([adminId])
+  @@map("admin_sessions")
+}
+
+/// 一次性邀请链接：库内只存 token 的 SHA-256，明文仅在创建响应返回一次
+model Invitation {
+  id          String    @id @default(cuid())
+  tokenHash   String    @unique @map("token_hash")
+  createdById String    @map("created_by_id")
+  expiresAt   DateTime  @map("expires_at")
+  usedAt      DateTime? @map("used_at")
+  usedById    String?   @unique @map("used_by_id")
+  revokedAt   DateTime? @map("revoked_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  createdBy AdminUser @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  usedBy    User?     @relation(fields: [usedById], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@map("invitations")
+}
+
+/// 空间：文章的顶层容器，含独立文章 / 标签 / 系列；归属某个站点用户
 model Space {
   id          String     @id @default(cuid())
   slug        String     @unique
@@ -64,13 +122,16 @@ model Space {
   description String     @default("")
   visibility  Visibility @default(public)
   sortOrder   Int        @default(0) @map("sort_order")
+  ownerId     String     @map("owner_id")
   createdAt   DateTime   @default(now()) @map("created_at")
 
+  owner  User   @relation(fields: [ownerId], references: [id], onDelete: Restrict)
   posts  Post[]
   tags   Tag[]
   series Series[]
   images Image[]
 
+  @@index([ownerId])
   @@map("spaces")
 }
 
@@ -153,6 +214,8 @@ model Series {
 /// 图片元信息：对象存储 key 全部由服务端生成
 model Image {
   id           String     @id @default(cuid())
+  /// 上传者：图片库列表按 owner 隔离，admin 另走 /admin 通道
+  ownerId      String     @map("owner_id")
   spaceId      String?    @map("space_id")
   objectKey    String     @map("object_key")
   thumbKey     String?    @map("thumb_key")
@@ -166,9 +229,12 @@ model Image {
   createdAt    DateTime   @default(now()) @map("created_at")
 
   space         Space?        @relation(fields: [spaceId], references: [id], onDelete: SetNull)
+  owner         User          @relation(fields: [ownerId], references: [id], onDelete: Restrict)
   coverForPosts Post[]        @relation("PostCoverImage")
   siteAvatars   SiteSetting[] @relation("SiteAvatar")
+  userAvatars   User[]        @relation("UserAvatar")
 
+  @@index([ownerId])
   @@index([spaceId])
   @@map("images")
 }

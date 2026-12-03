@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { PageError } from "@/components/layout/page-error";
 import { SeriesManager, type SeriesGroup } from "@/components/settings/series-manager";
 import { SettingsNav } from "@/components/settings/settings-nav";
-import { requireAdmin } from "@/lib/api/admin";
+import { requireUser } from "@/lib/api/admin";
 import { attempt, getSeries } from "@/lib/api/public";
 import { apiGet } from "@/lib/api/server";
 import type { SpaceDto } from "@maple/shared";
@@ -15,7 +15,7 @@ export const metadata: Metadata = {
 };
 
 export default async function SeriesSettingsPage() {
-  const access = await requireAdmin("/settings/series");
+  const access = await requireUser("/settings/series");
   if (!access.ok) {
     return (
       <div className="mx-auto w-full max-w-4xl px-4 py-12 sm:px-6">
@@ -29,7 +29,7 @@ export default async function SeriesSettingsPage() {
     );
   }
 
-  const spacesResult = await attempt(apiGet<SpaceDto[]>("/spaces"));
+  const spacesResult = await attempt(apiGet<SpaceDto[]>("/spaces?mine=true"));
   if (!spacesResult.ok) {
     return (
       <div className="mx-auto w-full max-w-4xl px-4 py-12 sm:px-6">

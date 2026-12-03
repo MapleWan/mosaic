@@ -7,10 +7,11 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "dev": "pnpm --parallel --filter @maple/web --filter @maple/api dev",
+    "dev": "pnpm --parallel --filter @maple/web --filter @maple/api --filter @maple/admin dev",
     "dev:web": "pnpm --filter @maple/web dev",
     "dev:api": "pnpm --filter @maple/api dev",
-    "build": "pnpm --filter @maple/shared build && pnpm --filter @maple/api build && pnpm --filter @maple/web build",
+    "dev:admin": "pnpm --filter @maple/admin dev",
+    "build": "pnpm --filter @maple/shared build && pnpm --filter @maple/api build && pnpm --filter @maple/web build && pnpm --filter @maple/admin build",
     "typecheck": "pnpm --filter @maple/shared build && pnpm -r typecheck",
     "db:migrate": "pnpm --filter @maple/api db:migrate",
     "db:deploy": "pnpm --filter @maple/api db:deploy",

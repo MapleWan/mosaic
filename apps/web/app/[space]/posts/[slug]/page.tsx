@@ -4,12 +4,14 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
   ArrowLeftIcon,
+  BoxesIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   ClockIcon,
   FileTextIcon,
   LibraryIcon,
   LockIcon,
+  UserRoundIcon,
 } from "lucide-react";
 
 import { PageError } from "@/components/layout/page-error";
@@ -19,7 +21,7 @@ import { imageUrl } from "@/components/post/post-card";
 import { Toc, TocMobile } from "@/components/post/toc";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { attempt, getPost, getSiteSettingsSafe, getSpace, getTags, getViewerSafe } from "@/lib/api/public";
+import { attempt, getPost, getSiteSettingsSafe, getSpace, getTags } from "@/lib/api/public";
 import { formatDate, formatReadingTime } from "@/lib/format";
 import { absoluteUrl, pageMetadata } from "@/lib/seo";
 import { extractToc, readingTime } from "@/lib/toc";
@@ -27,6 +29,7 @@ import { cn } from "@/lib/utils";
 
 type PostPageProps = {
   params: Promise<{ space: string; slug: string }>;
+  searchParams: Promise<{ from?: string | string[] }>;
 };
 
 export async function generateMetadata({ params }: PostPageProps): Promise<Metadata> {
@@ -79,10 +82,15 @@ export async function generateMetadata({ params }: PostPageProps): Promise<Metad
   };
 }
 
-export default async function PostPage({ params }: PostPageProps) {
+export default async function PostPage({ params, searchParams }: PostPageProps) {
   const { space: spaceSlug, slug } = await params;
+  // 来源上下文：从站点主页 feed 点进来时带 ?from=home，返回默认回站点主页；
+  // 直接进入 / 搜索 / 空间页进来时无参数，保持「返回空间」原语义。
+  const { from: fromParam } = await searchParams;
+  const fromHome = (Array.isArray(fromParam) ? fromParam[0] : fromParam) === "home";
+  const backHref = fromHome ? "/" : `/${spaceSlug}`;
+  const backSuffix = fromHome ? "?from=home" : "";
 
-  const viewer = await getViewerSafe();
   const [postResult, spaceResult, tagsResult] = await Promise.all([
     attempt(getPost(spaceSlug, slug)),
     attempt(getSpace(spaceSlug)),
@@ -105,7 +113,8 @@ export default async function PostPage({ params }: PostPageProps) {
 
   const post = postResult.data;
   const spaceName = spaceResult.ok ? spaceResult.data.name : post.spaceName;
-  const showMarkers = viewer.canEdit;
+  // 文章级操作与私密 / 草稿标记只对空间 owner 展示
+  const showMarkers = post.canManage === true;
   const isDraft = post.status === "draft";
 
   const toc = extractToc(post.contentMd);
@@ -123,14 +132,14 @@ export default async function PostPage({ params }: PostPageProps) {
         <header className="motion-reveal" style={{ "--motion-delay": "60ms" } as CSSProperties}>
           <div className="flex items-center justify-between gap-3">
             <Link
-              href={`/${spaceSlug}`}
+              href={backHref}
               className="group/back inline-flex min-w-0 items-center gap-1.5 rounded-full py-1 pr-2 text-sm text-muted-foreground transition-colors duration-[var(--motion-quick)] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             >
               <ArrowLeftIcon
                 className="size-4 shrink-0 transition-transform duration-[var(--motion-standard)] ease-[var(--ease-maple)] group-hover/back:-translate-x-0.5"
                 aria-hidden
               />
-              <span className="truncate">{spaceName}</span>
+              <span className="truncate">{fromHome ? "站点主页" : spaceName}</span>
             </Link>
 
             {showMarkers && (
@@ -152,6 +161,27 @@ export default async function PostPage({ params }: PostPageProps) {
           </h1>
 
           <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
+            {/* 作者 / 空间点入：胶囊底色强化可点暗示，仅当后端返回作者时展示 */}
+            {post.authorUsername && (
+              <>
+                <Link
+                  href={`/u/${post.authorUsername}`}
+                  className="inline-flex items-center gap-1 rounded-full bg-muted/80 px-2 py-0.5 font-medium text-foreground/90 transition-colors duration-[var(--motion-quick)] hover:bg-primary/10 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                >
+                  <UserRoundIcon className="size-3 shrink-0 opacity-70" aria-hidden />
+                  <span className="max-w-36 truncate">{post.authorDisplayName?.trim() || post.authorUsername}</span>
+                </Link>
+                <span aria-hidden>·</span>
+              </>
+            )}
+            <Link
+              href={`/${post.spaceSlug ?? spaceSlug}`}
+              className="inline-flex items-center gap-1 rounded-full bg-muted/80 px-2 py-0.5 font-medium text-foreground/90 transition-colors duration-[var(--motion-quick)] hover:bg-primary/10 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              <BoxesIcon className="size-3 shrink-0 opacity-70" aria-hidden />
+              <span className="max-w-36 truncate">{post.spaceName}</span>
+            </Link>
+            <span aria-hidden>·</span>
             <time dateTime={post.publishedAt ?? post.createdAt}>
               {post.publishedAt ? formatDate(post.publishedAt) : "未发布"}
             </time>
@@ -242,7 +272,7 @@ export default async function PostPage({ params }: PostPageProps) {
               >
                 {post.prev ? (
                   <Link
-                    href={`/${spaceSlug}/posts/${post.prev.slug}`}
+                    href={`/${spaceSlug}/posts/${post.prev.slug}${backSuffix}`}
                     className="group flex min-w-0 flex-col gap-1 rounded-[var(--radius-lg)] border border-border/60 bg-card/40 px-4 py-3 transition-all duration-[var(--motion-standard)] ease-[var(--ease-maple)] hover:-translate-y-0.5 hover:border-primary/35 hover:bg-accent/50 hover:shadow-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                   >
                     <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
@@ -259,7 +289,7 @@ export default async function PostPage({ params }: PostPageProps) {
 
                 {post.next && (
                   <Link
-                    href={`/${spaceSlug}/posts/${post.next.slug}`}
+                    href={`/${spaceSlug}/posts/${post.next.slug}${backSuffix}`}
                     className="group flex min-w-0 flex-col gap-1 rounded-[var(--radius-lg)] border border-border/60 bg-card/40 px-4 py-3 text-end transition-all duration-[var(--motion-standard)] ease-[var(--ease-maple)] hover:-translate-y-0.5 hover:border-primary/35 hover:bg-accent/50 hover:shadow-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                   >
                     <span className="inline-flex items-center justify-end gap-1 text-xs text-muted-foreground">
@@ -276,9 +306,9 @@ export default async function PostPage({ params }: PostPageProps) {
 
             <div className="mt-10 border-t border-border/60 pt-5">
               <Button asChild variant="ghost" size="sm" className="-ml-2.5 rounded-full text-muted-foreground">
-                <Link href={`/${spaceSlug}`}>
+                <Link href={backHref}>
                   <ArrowLeftIcon className="size-3.5" aria-hidden />
-                  返回{spaceName}
+                  {fromHome ? "返回站点主页" : `返回${spaceName}`}
                 </Link>
               </Button>
             </div>

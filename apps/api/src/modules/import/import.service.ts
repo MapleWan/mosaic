@@ -5,6 +5,7 @@ import {
   type ImportPreviewItem,
   type ImportPreviewResult,
   type ImportResult,
+  type Viewer,
 } from '@maple/shared';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import {
@@ -38,6 +39,7 @@ export { IMPORT_MAX_FILES, IMPORT_MAX_FILE_BYTES, IMPORT_MAX_TOTAL_BYTES };
  * - preview：解析 frontmatter + 判重，返回可编辑草稿（不写库）
  * - commit：逐项独立事务写入（单篇失败不拖垮整批），默认 draft + private，
  *   标签 / 系列按名称复用或创建，全部完成后统一 refreshMany 刷新检索向量
+ * - 目标空间必须是当前用户自己 owner 的空间
  */
 @Injectable()
 export class ImportService {
@@ -48,8 +50,12 @@ export class ImportService {
     private readonly searchIndex: SearchIndexService,
   ) {}
 
-  async preview(files: UploadedFileLike[], spaceId: string): Promise<ImportPreviewResult> {
-    await this.requireSpace(spaceId);
+  async preview(
+    files: UploadedFileLike[],
+    spaceId: string,
+    viewer: Viewer,
+  ): Promise<ImportPreviewResult> {
+    await this.requireSpace(spaceId, viewer);
     assertImportFileBatch(files);
 
     // 一次性拉取空间内已有文章判重：导入量小，内存比较比逐文件 SQL 更省
@@ -82,8 +88,8 @@ export class ImportService {
     return { spaceId, items };
   }
 
-  async commit(input: ImportCommitInput): Promise<ImportResult> {
-    await this.requireSpace(input.spaceId);
+  async commit(input: ImportCommitInput, viewer: Viewer): Promise<ImportResult> {
+    await this.requireSpace(input.spaceId, viewer);
 
     // 本地保留一份身份列表：同一批次内两个文件互相重复时也能识别
     const existing: PostIdentity[] = await this.prisma.post.findMany({
@@ -160,7 +166,7 @@ export class ImportService {
         title: item.title,
         summary: item.summary ?? '',
         contentMd: item.contentMd,
-        // 导入默认草稿 + 私密，站长确认后再发布
+        // 导入默认草稿 + 私密，用户确认后再发布
         status: 'draft',
         visibility: 'private',
         seriesId,
@@ -225,12 +231,13 @@ export class ImportService {
     return series.id;
   }
 
-  private async requireSpace(spaceId: string): Promise<void> {
+  /** 目标空间必须存在且属于当前用户；他人空间与不存在的空间同样报 400 */
+  private async requireSpace(spaceId: string, viewer: Viewer): Promise<void> {
     const space = await this.prisma.space.findUnique({
       where: { id: spaceId },
-      select: { id: true },
+      select: { id: true, ownerId: true },
     });
-    if (!space) {
+    if (!space || !viewer.user || space.ownerId !== viewer.user.id) {
       throw new BadRequestException({
         statusCode: 400,
         code: ErrorCode.VALIDATION_ERROR,

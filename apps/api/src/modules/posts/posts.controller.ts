@@ -14,6 +14,7 @@ import {
   AssignSeriesInputSchema,
   AutosaveInputSchema,
   CreatePostInputSchema,
+  FeedQuerySchema,
   PostListQuerySchema,
   UpdatePostInputSchema,
   VisibilityInputSchema,
@@ -21,6 +22,7 @@ import {
   type AssignSeriesResultDto,
   type AutosaveInput,
   type CreatePostInput,
+  type FeedQuery,
   type Paginated,
   type PostDetailDto,
   type PostListItemDto,
@@ -34,12 +36,26 @@ import { CurrentViewer } from '../../common/auth/current-viewer.decorator.js';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe.js';
 import { PostsService } from './posts.service.js';
 
+/** 首页聚合 feed：全体用户的公开已发布文章，作者列随响应输出 */
+@Controller('feed')
+export class FeedController {
+  constructor(private readonly posts: PostsService) {}
+
+  @Get()
+  list(
+    @Query(new ZodValidationPipe(FeedQuerySchema)) query: FeedQuery,
+    @CurrentViewer() viewer: Viewer,
+  ): Promise<Paginated<PostListItemDto>> {
+    return this.posts.listFeed(query, viewer);
+  }
+}
+
 /** 空间下的文章入口：列表 / 详情 / 新建 */
 @Controller('spaces')
 export class SpacePostsController {
   constructor(private readonly posts: PostsService) {}
 
-  /** 匿名只出公开已发布；站长可带 status 过滤草稿 */
+  /** 匿名只出公开已发布；登录用户可带 status 过滤自己空间内的草稿 */
   @Get(':spaceSlug/posts')
   list(
     @Param('spaceSlug') spaceSlug: string,
@@ -70,7 +86,7 @@ export class SpacePostsController {
   }
 }
 
-/** 文章自身的写操作：全部仅站长 */
+/** 文章自身的写操作：全部仅空间 owner */
 @Controller('posts')
 export class PostsController {
   constructor(private readonly posts: PostsService) {}
@@ -85,16 +101,16 @@ export class PostsController {
     return this.posts.update(id, input, viewer);
   }
 
-  /** 分享链接与标签关联随文章级联删除 */
+  /** 分享链接与标签关联随文章级联删除；非 owner 一律 404 */
   @Delete(':id')
   @UseGuards(SessionGuard)
   @HttpCode(204)
-  remove(@Param('id') id: string): Promise<void> {
-    return this.posts.remove(id);
+  remove(@Param('id') id: string, @CurrentViewer() viewer: Viewer): Promise<void> {
+    return this.posts.remove(id, viewer);
   }
 
   /**
-   * 批量加入 / 移出系列（仅站长）。
+   * 批量加入 / 移出系列（仅文章所属空间的 owner）。
    *
    * 路径固定为两段且第二段不是 `visibility`，与 `:id` / `:id/visibility` 不会相互误匹配。
    */
@@ -102,8 +118,9 @@ export class PostsController {
   @UseGuards(SessionGuard)
   assignSeries(
     @Body(new ZodValidationPipe(AssignSeriesInputSchema)) input: AssignSeriesInput,
+    @CurrentViewer() viewer: Viewer,
   ): Promise<AssignSeriesResultDto> {
-    return this.posts.assignSeries(input);
+    return this.posts.assignSeries(input, viewer);
   }
 
   /** 一键切换公开 / 私密；草稿返回 409 */
@@ -124,7 +141,8 @@ export class PostsController {
   autosave(
     @Param('id') id: string,
     @Body(new ZodValidationPipe(AutosaveInputSchema)) input: AutosaveInput,
+    @CurrentViewer() viewer: Viewer,
   ): Promise<{ updatedAt: string }> {
-    return this.posts.autosave(id, input);
+    return this.posts.autosave(id, input, viewer);
   }
 }

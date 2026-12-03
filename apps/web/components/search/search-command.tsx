@@ -10,6 +10,7 @@ import {
   SearchIcon,
   SettingsIcon,
   SparklesIcon,
+  UserRoundIcon,
 } from "lucide-react";
 
 import {
@@ -24,12 +25,13 @@ import {
   CommandShortcut,
 } from "@/components/ui/command";
 import { cn } from "@/lib/utils";
-import type { SpaceDto } from "@maple/shared";
+import type { SpaceDto, Viewer } from "@maple/shared";
 
 export const OPEN_SEARCH_EVENT = "maple:open-search";
 
 type SearchCommandProps = {
   spaces: SpaceDto[];
+  viewer: Viewer;
   className?: string;
 };
 
@@ -37,7 +39,7 @@ type SearchCommandProps = {
  * 全局搜索入口：⌘K / Ctrl+K 打开命令面板。
  * 输入回车直接跳 `/search?q=`；输入为空时回车走「快速前往」条目。
  */
-export function SearchCommand({ spaces, className }: SearchCommandProps) {
+export function SearchCommand({ spaces, viewer, className }: SearchCommandProps) {
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
   const [query, setQuery] = React.useState("");
@@ -49,6 +51,8 @@ export function SearchCommand({ spaces, className }: SearchCommandProps) {
 
   React.useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      // 某些库合成派发的 keydown 没有 key，直接读会抛错
+      if (!event.key) return;
       if (event.key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey)) {
         event.preventDefault();
         setOpen((value) => !value);
@@ -141,10 +145,19 @@ export function SearchCommand({ spaces, className }: SearchCommandProps) {
                 搜索「{query.trim() || "关键词"}」
                 <CommandShortcut>↵</CommandShortcut>
               </CommandItem>
-              <CommandItem value="关于 个人主页 about" onSelect={() => run(() => router.push("/about"))}>
+              <CommandItem value="关于站点 站点介绍 about" onSelect={() => run(() => router.push("/about"))}>
                 <InfoIcon aria-hidden />
-                关于
+                关于站点
               </CommandItem>
+              {viewer.authenticated && viewer.user && (
+                <CommandItem
+                  value="关于我 个人主页 我的主页 about me"
+                  onSelect={() => run(() => router.push(`/u/${viewer.user?.username}`))}
+                >
+                  <UserRoundIcon aria-hidden />
+                  关于我（个人主页）
+                </CommandItem>
+              )}
               <CommandItem value="设置 站点设置 settings" onSelect={() => run(() => router.push("/settings"))}>
                 <SettingsIcon aria-hidden />
                 设置

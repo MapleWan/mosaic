@@ -22,6 +22,9 @@ import { SearchModule } from './modules/search/search.module.js';
 import { ImagesModule } from './modules/images/images.module.js';
 import { ShareModule } from './modules/share/share.module.js';
 import { ImportModule } from './modules/import/import.module.js';
+import { InvitationsModule } from './modules/invitations/invitations.module.js';
+import { ProfileModule } from './modules/profile/profile.module.js';
+import { AdminModule } from './modules/admin/admin.module.js';
 
 @Module({
   imports: [
@@ -56,6 +59,11 @@ import { ImportModule } from './modules/import/import.module.js';
     ImagesModule,
     ShareModule,
     ImportModule,
+    // P5：多用户——邀请注册 + 个人资料（feed 路由在 PostsModule 内）
+    InvitationsModule,
+    ProfileModule,
+    // P6：独立管理后台 API（/admin/*）
+    AdminModule,
   ],
   controllers: [HealthController],
   providers: [

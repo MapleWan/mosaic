@@ -16,6 +16,8 @@ export const SpaceDtoSchema = z.object({
   tagCount: z.number().int().nonnegative().optional(),
   /** 空间系列数（空间详情附带，列表接口不返回） */
   seriesCount: z.number().int().nonnegative().optional(),
+  /** 当前访问者是否为空间 owner（前端据此显示编辑 / 写作入口） */
+  canManage: z.boolean(),
 });
 export type SpaceDto = z.infer<typeof SpaceDtoSchema>;
 

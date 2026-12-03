@@ -39,7 +39,7 @@ type OwnerActionsProps = {
 };
 
 /**
- * 站长的文章级操作（最小可用版）：
+ * 空间 owner 的文章级操作（最小可用版）：
  * 编辑入口、一键切换公开/私密、分享链接入口、删除（二次确认）。
  * 所有变更后 router.refresh()，让服务端重新按最新可见性渲染。
  */
@@ -86,10 +86,10 @@ export function OwnerActions({ post }: OwnerActionsProps) {
 
   return (
     <section
-      aria-label="站长操作"
+      aria-label="文章操作"
       className="flex shrink-0 items-center gap-0.5 rounded-full border border-border/60 bg-card/70 p-0.5 shadow-xs backdrop-blur-sm"
     >
-      <span className="sr-only">站长操作</span>
+      <span className="sr-only">文章操作</span>
       <Button
         asChild
         variant="ghost"

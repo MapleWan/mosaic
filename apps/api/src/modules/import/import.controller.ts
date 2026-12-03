@@ -14,9 +14,11 @@ import {
   type ImportCommitInput,
   type ImportPreviewResult,
   type ImportResult,
+  type Viewer,
 } from '@maple/shared';
 import { z } from 'zod';
 import { SessionGuard } from '../../common/auth/session.guard.js';
+import { CurrentViewer } from '../../common/auth/current-viewer.decorator.js';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe.js';
 import type { UploadedFileLike } from '../../common/http/uploaded-file.js';
 import {
@@ -58,7 +60,7 @@ function markdownOnly(
 }
 
 /**
- * Markdown 导入（仅站长）：
+ * Markdown 导入（仅登录用户，目标空间必须是自己的）：
  * - POST /import/preview：解析 + 判重，返回可编辑草稿
  * - POST /import/commit：写入草稿文章（默认 draft + private）
  */
@@ -77,15 +79,17 @@ export class ImportController {
   preview(
     @UploadedFiles() files: UploadedFileLike[] | undefined,
     @Body(new ZodValidationPipe(PreviewBodySchema)) body: PreviewBody,
+    @CurrentViewer() viewer: Viewer,
   ): Promise<ImportPreviewResult> {
-    return this.imports.preview(decodeUploadedFileNames(files ?? []), body.spaceId);
+    return this.imports.preview(decodeUploadedFileNames(files ?? []), body.spaceId, viewer);
   }
 
   @Post('commit')
   @UseGuards(SessionGuard)
   commit(
     @Body(new ZodValidationPipe(ImportCommitInputSchema)) input: ImportCommitInput,
+    @CurrentViewer() viewer: Viewer,
   ): Promise<ImportResult> {
-    return this.imports.commit(input);
+    return this.imports.commit(input, viewer);
   }
 }

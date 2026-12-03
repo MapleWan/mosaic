@@ -109,7 +109,7 @@ function VisibilitySelect({ id, value, onChange, disabled }: VisibilitySelectPro
         </SelectItem>
         <SelectItem value="private">
           <LockIcon aria-hidden />
-          私有：仅站长可见
+          私有：仅自己可见
         </SelectItem>
       </SelectContent>
     </Select>

@@ -16,7 +16,6 @@ import {
   getSeriesDetail,
   getSiteSettingsSafe,
   getSpace,
-  getViewerSafe,
 } from "@/lib/api/public";
 import { formatPostDate, formatNumber } from "@/lib/format";
 import { pageMetadata } from "@/lib/seo";
@@ -48,7 +47,6 @@ export async function generateMetadata({ params }: SeriesPageProps): Promise<Met
 export default async function SeriesPage({ params }: SeriesPageProps) {
   const { space: spaceSlug, slug } = await params;
 
-  const viewer = await getViewerSafe();
   const [detailResult, spaceResult] = await Promise.all([
     attempt(getSeriesDetail(spaceSlug, slug)),
     attempt(getSpace(spaceSlug)),
@@ -69,7 +67,7 @@ export default async function SeriesPage({ params }: SeriesPageProps) {
 
   const { series, posts } = detailResult.data;
   const spaceName = spaceResult.ok ? spaceResult.data.name : spaceSlug;
-  const showMarkers = viewer.canEdit;
+  const showMarkers = spaceResult.ok && spaceResult.data.canManage;
   const total = posts.length;
 
   return (
@@ -105,7 +103,7 @@ export default async function SeriesPage({ params }: SeriesPageProps) {
         <div className="mt-8 rounded-[var(--radius-xl)] border border-dashed border-border/80 bg-card/40 px-6 py-14 text-center">
           <p className="font-serif text-base font-medium tracking-tight">这个系列还没有文章</p>
           <p className="mt-2 text-sm text-muted-foreground">
-            {showMarkers ? "在编辑文章时把文章加入本系列即可。" : "等站长更新后再来看看。"}
+            {showMarkers ? "在编辑文章时把文章加入本系列即可。" : "作者更新后再来看看吧。"}
           </p>
         </div>
       ) : (

@@ -14,6 +14,8 @@ import type {
   Paginated,
   PostDetailDto,
   PostListItemDto,
+  ProfileDto,
+  PublicProfileDto,
   PublicShareMetaDto,
   SearchResult,
   SeriesDetailDto,
@@ -23,6 +25,7 @@ import type {
   SitemapEntry,
   SocialLinkDto,
   SpaceDto,
+  InviteInfoDto,
   TagListDto,
   Viewer,
 } from "@maple/shared";
@@ -119,7 +122,7 @@ export type PostListParams = {
   pageSize?: number;
   tagSlug?: string;
   seriesSlug?: string;
-  /** 仅站长有效；匿名请求里的 status 会被 API 忽略 */
+  /** 仅空间 owner 有效；匿名请求里的 status 会被 API 忽略 */
   status?: "draft" | "published";
 };
 
@@ -144,6 +147,38 @@ export function getPost(spaceSlug: string, postSlug: string): Promise<PostDetail
   return apiGet<PostDetailDto>(
     `/spaces/${encodeURIComponent(spaceSlug)}/posts/${encodeURIComponent(postSlug)}`,
   );
+}
+
+/* ------------------------------ 首页聚合 feed ------------------------------ */
+
+export type FeedParams = {
+  page?: number;
+  pageSize?: number;
+  /** 作者用户名过滤（公开个人主页复用同一入口） */
+  author?: string;
+};
+
+/** 所有人的公开已发布文章，按发布时间倒序；匿名与登录口径一致 */
+export function getFeed(params: FeedParams = {}): Promise<Paginated<PostListItemDto>> {
+  const search = new URLSearchParams();
+  if (params.page && params.page > 1) search.set("page", String(params.page));
+  if (params.pageSize) search.set("pageSize", String(params.pageSize));
+  if (params.author) search.set("author", params.author);
+
+  const query = search.toString();
+  return apiGet<Paginated<PostListItemDto>>(`/feed${query ? `?${query}` : ""}`);
+}
+
+/* ------------------------------- 用户资料 ------------------------------- */
+
+/** 当前登录用户自己的资料（需登录） */
+export function getProfile(): Promise<ProfileDto> {
+  return apiGet<ProfileDto>("/profile");
+}
+
+/** 公开个人主页（匿名可访问；不存在 / 已禁用一律 404） */
+export function getPublicProfile(username: string): Promise<PublicProfileDto> {
+  return apiGet<PublicProfileDto>(`/users/${encodeURIComponent(username)}`);
 }
 
 /* ------------------------------- 标签 / 系列 ------------------------------ */
@@ -178,4 +213,11 @@ export function getShareMeta(token: string): Promise<PublicShareMetaDto> {
 
 export function getSharedPost(token: string): Promise<SharedPostDto> {
   return apiGet<SharedPostDto>(`/share/${encodeURIComponent(token)}/post`);
+}
+
+/* --------------------------------- 邀请 --------------------------------- */
+
+/** 注册页展示前预校验邀请链接是否有效（无效也返回 200 + valid:false） */
+export function getInviteInfo(token: string): Promise<InviteInfoDto> {
+  return apiGet<InviteInfoDto>(`/invite/info?token=${encodeURIComponent(token)}`);
 }

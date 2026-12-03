@@ -83,7 +83,7 @@ type ShareManagerProps = {
 
 /**
  * 分享链接管理：
- * - 每篇私密文章最多一个有效链接，生成新链接会撤销旧链接；
+ * - 每篇文章最多一个有效链接，生成新链接会撤销旧链接；
  * - 密码可选（留空即无密码），有效期 7/30/90 天或永久；
  * - 撤销幂等，撤销后展示空状态，可随时重新生成。
  */
@@ -190,7 +190,7 @@ export function ShareManager({ postId, postTitle, spaceSlug, postSlug }: ShareMa
               当前分享
             </h2>
             <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-              仅私密文章需要分享；公开文章直接访问文章地址即可。
+              拿到链接的人可经分享页阅读正文；私密文章或私密空间里的文章建议设置密码。
             </p>
           </div>
           {loading ? (

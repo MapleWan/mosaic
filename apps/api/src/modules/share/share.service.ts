@@ -14,8 +14,10 @@ import {
   type PublicShareMetaDto,
   type ShareDto,
   type SharedPostDto,
+  type Viewer,
 } from '@maple/shared';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
+import { PostAccessService } from '../../common/visibility/post-access.service.js';
 import { ImagesService, type ImageStream } from '../images/images.service.js';
 import {
   SHARE_COOKIE_TTL_MS,
@@ -53,6 +55,7 @@ export class ShareService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly images: ImagesService,
+    private readonly postAccess: PostAccessService,
     config: ConfigService,
   ) {
     const secret = config.get<string>('SHARE_SECRET')?.trim() ?? '';
@@ -72,7 +75,7 @@ export class ShareService {
   }
 
   /**
-   * 生成分享链接（仅私密已发布文章）：
+   * 生成分享链接（仅文章 owner，限已发布文章）：
    * 先撤销该文章现存未撤销链接，再创建新链接 —— 每篇最多一个有效链接。
    * 密码用 argon2id 哈希入库，响应里绝不回传哈希。
    *
@@ -80,19 +83,23 @@ export class ShareService {
    * `share_links_one_active_per_post`（P2002）；这里做有限重试，目标是两边
    * 都成功返回而不是一方 409。
    */
-  async createForPost(postId: string, input: CreateShareInput): Promise<ShareDto> {
+  async createForPost(postId: string, input: CreateShareInput, viewer: Viewer): Promise<ShareDto> {
     const post = await this.prisma.post.findUnique({
       where: { id: postId },
-      select: { id: true, status: true, visibility: true },
+      select: {
+        id: true,
+        status: true,
+        visibility: true,
+        space: { select: { visibility: true, ownerId: true } },
+      },
     });
-    if (!post) {
-      throw this.postNotFound();
-    }
+    // 非 owner 与不存在的文章同样 404
+    this.postAccess.assertWritable(post, viewer);
     if (!isShareablePostState(post)) {
       throw new ConflictException({
         statusCode: 409,
         code: ErrorCode.CONFLICT,
-        message: '只有「已发布 + 私密」的文章才能生成分享链接',
+        message: '只有已发布的文章才能生成分享链接',
       });
     }
 
@@ -142,15 +149,18 @@ export class ShareService {
     throw new Error('生成分享链接失败：重试次数耗尽');
   }
 
-  /** 当前有效（未撤销）链接；没有则返回 null */
-  async getForPost(postId: string): Promise<ShareDto | null> {
+  /** 当前有效（未撤销）链接；没有则返回 null（仅文章 owner） */
+  async getForPost(postId: string, viewer: Viewer): Promise<ShareDto | null> {
     const post = await this.prisma.post.findUnique({
       where: { id: postId },
-      select: { id: true },
+      select: {
+        id: true,
+        status: true,
+        visibility: true,
+        space: { select: { visibility: true, ownerId: true } },
+      },
     });
-    if (!post) {
-      throw this.postNotFound();
-    }
+    this.postAccess.assertWritable(post, viewer);
 
     const link = await this.prisma.shareLink.findFirst({
       where: { postId, revokedAt: null },
@@ -161,15 +171,18 @@ export class ShareService {
     return link ? this.toShareDto(link) : null;
   }
 
-  /** 撤销全部有效链接（幂等，204） */
-  async revokeForPost(postId: string): Promise<void> {
+  /** 撤销全部有效链接（仅文章 owner，幂等，204） */
+  async revokeForPost(postId: string, viewer: Viewer): Promise<void> {
     const post = await this.prisma.post.findUnique({
       where: { id: postId },
-      select: { id: true },
+      select: {
+        id: true,
+        status: true,
+        visibility: true,
+        space: { select: { visibility: true, ownerId: true } },
+      },
     });
-    if (!post) {
-      throw this.postNotFound();
-    }
+    this.postAccess.assertWritable(post, viewer);
 
     await this.prisma.shareLink.updateMany({
       where: { postId, revokedAt: null },
@@ -329,7 +342,7 @@ export class ShareService {
   }
 
   /**
-   * 校验分享链接可用性：不存在 / 已撤销 → 404；文章已撤稿或转公开 → 404
+   * 校验分享链接可用性：不存在 / 已撤销 → 404；文章已撤稿（转 draft）→ 404
    * （与撤销同一语义，不暴露文章当前状态）；已过期 → 410。
    */
   private async requireActiveLink(token: string): Promise<{
@@ -402,14 +415,6 @@ export class ShareService {
       expiresAt: link.expiresAt?.toISOString() ?? null,
       createdAt: link.createdAt.toISOString(),
     };
-  }
-
-  private postNotFound(): NotFoundException {
-    return new NotFoundException({
-      statusCode: 404,
-      code: ErrorCode.NOT_FOUND,
-      message: '文章不存在',
-    });
   }
 
   private shareNotFound(): NotFoundException {

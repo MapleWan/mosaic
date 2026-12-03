@@ -19,7 +19,7 @@ export const metadata: Metadata = {
  * 新建文章页（RSC）。
  *
  * - 登录校验在服务端完成（cookies → /api/auth/me），未登录回登录页并带回跳地址；
- * - 空间不可读 → 404 / 错误块；
+ * - 空间不可读 / 不属于自己 → 404；可见但不可管理不等于可以在这里写作；
  * - 标签只影响输入建议，取不到就降级为空；系列是元信息面板的必需数据，
  *   取不到宁可报错，也不静默当成「没有系列」（否则会把系列选择覆盖成空）。
  */
@@ -73,6 +73,8 @@ export default async function NewPostPage({ params }: NewPostPageProps) {
   }
 
   const space = spaceResult.data;
+  // 只能在自己的空间里开新文章：他人空间即便公开也按不存在处理
+  if (!space.canManage) notFound();
 
   return (
     <EditorHost

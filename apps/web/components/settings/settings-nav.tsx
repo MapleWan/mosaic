@@ -2,12 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { FolderKanbanIcon, LibraryIcon, SettingsIcon, UploadIcon } from "lucide-react";
+import { FolderKanbanIcon, LibraryIcon, UploadIcon, UserRoundIcon } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
 const ITEMS = [
-  { href: "/settings", label: "站点设置", icon: SettingsIcon, exact: true },
+  { href: "/settings", label: "个人资料", icon: UserRoundIcon, exact: true },
   { href: "/settings/spaces", label: "空间管理", icon: FolderKanbanIcon, exact: false },
   { href: "/settings/series", label: "系列管理", icon: LibraryIcon, exact: false },
   { href: "/settings/import", label: "导入文章", icon: UploadIcon, exact: false },

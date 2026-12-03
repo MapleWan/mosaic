@@ -10,7 +10,7 @@
  * 弹层里的文章列表与变更后的 postCount 刷新，也需要浏览器侧的 GET：
  * RSC 首屏只取过一遍，客户端增量变更后拿不到（不依赖 router.refresh 整页重取）。
  *
- * 接口都由 SessionGuard 保护（仅站长），slug 冲突返回 409 可读文案；
+ * 接口都由 SessionGuard 保护（仅空间 owner），slug 冲突返回 409 可读文案；
  * 变更请求统一先 ensureCsrfToken()，与 settings.ts / editor.ts 一致。
  */
 import type {

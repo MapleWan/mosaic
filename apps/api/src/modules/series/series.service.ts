@@ -14,6 +14,7 @@ import {
 } from '@maple/shared';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { PostAccessService } from '../../common/visibility/post-access.service.js';
+import { SpaceAccessService } from '../../common/visibility/space-access.service.js';
 import { normalizeSlug, randomSlug, slugifyName } from '../../common/slug/slug.util.js';
 import { POST_LIST_SELECT, toPostListItemDto } from '../posts/post.mapper.js';
 import { SpacesService } from '../spaces/spaces.service.js';
@@ -23,7 +24,8 @@ import { SERIES_SUMMARY_SELECT, toSeriesDto } from './series.mapper.js';
  * 系列（专栏）读写。
  *
  * 详情里的文章列表经 whereFor(viewer) 过滤，按 seriesOrder 升序、
- * publishedAt 升序排列；匿名不会在系列页里看到草稿或私密文章。
+ * publishedAt 升序排列；无权访问者不会在系列页里看到草稿或私密文章。
+ * 写操作（create / update / remove）要求 viewer 是所属空间的 owner。
  */
 @Injectable()
 export class SeriesService {
@@ -31,6 +33,7 @@ export class SeriesService {
     private readonly prisma: PrismaService,
     private readonly spaces: SpacesService,
     private readonly postAccess: PostAccessService,
+    private readonly spaceAccess: SpaceAccessService,
   ) {}
 
   async listBySpace(spaceSlug: string, viewer: Viewer): Promise<SeriesDto[]> {
@@ -94,22 +97,17 @@ export class SeriesService {
 
     return {
       series: toSeriesDto(series, posts.length),
-      posts: posts.map(toPostListItemDto),
+      posts: posts.map((post) => toPostListItemDto(post, viewer)),
     };
   }
 
-  async create(input: CreateSeriesInput): Promise<SeriesDto> {
+  async create(input: CreateSeriesInput, viewer: Viewer): Promise<SeriesDto> {
     const space = await this.prisma.space.findUnique({
       where: { id: input.spaceId },
-      select: { id: true },
+      select: { id: true, visibility: true, ownerId: true },
     });
-    if (!space) {
-      throw new NotFoundException({
-        statusCode: 404,
-        code: ErrorCode.NOT_FOUND,
-        message: '空间不存在',
-      });
-    }
+    // 非 owner 与不存在的空间同样 404
+    this.spaceAccess.assertWritable(space, viewer);
 
     const slug =
       (input.slug ? normalizeSlug(input.slug) : slugifyName(input.name)) ?? randomSlug('series');
@@ -131,11 +129,17 @@ export class SeriesService {
   async update(id: string, input: UpdateSeriesInput, viewer: Viewer): Promise<SeriesDto> {
     const existing = await this.prisma.series.findUnique({
       where: { id },
-      select: { id: true, spaceId: true, slug: true },
+      select: {
+        id: true,
+        spaceId: true,
+        slug: true,
+        space: { select: { visibility: true, ownerId: true } },
+      },
     });
     if (!existing) {
       throw this.notFound();
     }
+    this.spaceAccess.assertWritable(existing.space, viewer);
 
     const data: { name?: string; description?: string; slug?: string } = {};
     if (input.name !== undefined) {
@@ -172,12 +176,16 @@ export class SeriesService {
     return toSeriesDto(series, postCount);
   }
 
-  /** 系列内文章的 seriesId 由外键 onDelete: SetNull 自动置空 */
-  async remove(id: string): Promise<void> {
-    const existing = await this.prisma.series.findUnique({ where: { id }, select: { id: true } });
+  /** 系列内文章的 seriesId 由外键 onDelete: SetNull 自动置空；非 owner 一律 404 */
+  async remove(id: string, viewer: Viewer): Promise<void> {
+    const existing = await this.prisma.series.findUnique({
+      where: { id },
+      select: { id: true, space: { select: { visibility: true, ownerId: true } } },
+    });
     if (!existing) {
       throw this.notFound();
     }
+    this.spaceAccess.assertWritable(existing.space, viewer);
 
     await this.prisma.series.delete({ where: { id } });
   }

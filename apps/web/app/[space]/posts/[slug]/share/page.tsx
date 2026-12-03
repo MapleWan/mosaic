@@ -7,7 +7,7 @@ import { PageError } from "@/components/layout/page-error";
 import { ShareManager } from "@/components/share/share-manager";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { requireAdmin } from "@/lib/api/admin";
+import { requireUser } from "@/lib/api/admin";
 import { attempt, getPost } from "@/lib/api/public";
 
 type SharePageProps = {
@@ -26,7 +26,7 @@ export default async function PostSharePage({ params }: SharePageProps) {
   const { space: spaceSlug, slug } = await params;
   const postHref = `/${spaceSlug}/posts/${slug}`;
 
-  const access = await requireAdmin(`${postHref}/share`);
+  const access = await requireUser(`${postHref}/share`);
   if (!access.ok) {
     return (
       <div className="mx-auto w-full max-w-3xl px-4 py-12 sm:px-6">
@@ -56,9 +56,12 @@ export default async function PostSharePage({ params }: SharePageProps) {
   }
 
   const post = postResult.data;
+  // 分享管理只对空间 owner 开放：他人文章一律 404
+  if (post.canManage !== true) notFound();
   const isPrivate = post.visibility === "private";
   const isPublished = post.status === "published";
-  const canShare = isPrivate && isPublished;
+  // 分享通道服务所有已发布文章：私密空间里的公开文章对外不可达，同样需要分享能力
+  const canShare = isPublished;
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-10 sm:px-6 sm:py-12">
@@ -109,13 +112,9 @@ export default async function PostSharePage({ params }: SharePageProps) {
             <InfoIcon className="size-5" />
           </span>
           <div>
-            <h2 className="font-serif text-lg font-medium tracking-tight">
-              {!isPrivate ? "公开文章不需要分享链接" : "草稿需要先发布"}
-            </h2>
+            <h2 className="font-serif text-lg font-medium tracking-tight">草稿需要先发布</h2>
             <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground text-pretty">
-              {!isPrivate
-                ? "这篇文章是公开可见的，任何人直接访问文章地址即可阅读，分享链接只在「已发布 + 私密」的文章上生效。"
-                : "分享链接只对已发布的私密文章开放。先在编辑页把文章发布，再回来生成带密码的分享链接。"}
+              分享链接只对已发布的文章开放。先在编辑页把文章发布，再回来生成带密码的分享链接。
             </p>
           </div>
           <div className="flex flex-wrap gap-2">

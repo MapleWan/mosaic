@@ -49,19 +49,20 @@ export class ImagesController {
   constructor(private readonly images: ImagesService) {}
 
   /**
-   * 图片库（仅站长）：?spaceId&page&pageSize，按 createdAt desc。
+   * 图片库（仅登录用户，只看自己的图片）：?spaceId&page&pageSize，按 createdAt desc。
    * 图片是写作素材，未归类图片也可能被草稿引用，因此列表不对外开放。
    */
   @Get()
   @UseGuards(SessionGuard)
   list(
     @Query(new ZodValidationPipe(ImageListQuerySchema)) query: ImageListQuery,
+    @CurrentViewer() viewer: Viewer,
   ): Promise<Paginated<ImageDto>> {
-    return this.images.list(query);
+    return this.images.list(query, viewer);
   }
 
   /**
-   * 批量上传（仅站长）：multipart，字段名 files，最多 20 个、单文件 10MB。
+   * 批量上传（仅登录用户）：multipart，字段名 files，最多 20 个、单文件 10MB。
    * 空间通过表单字段 spaceId 传入（可省略 = 未归类）；
    * 可见性通过 visibility=public|private 指定（可省略，默认 private）。
    */
@@ -75,11 +76,13 @@ export class ImagesController {
   upload(
     @UploadedFiles() files: UploadedFileLike[] | undefined,
     @Body() body: Record<string, unknown>,
+    @CurrentViewer() viewer: Viewer,
   ): Promise<ImageDto[]> {
     return this.images.upload(
       decodeUploadedFileNames(files ?? []),
       readSpaceId(body),
       readVisibility(body),
+      viewer,
     );
   }
 
@@ -110,12 +113,12 @@ export class ImagesController {
     });
   }
 
-  /** 删除图片（仅站长）：先删对象再删记录，对象不存在不报错 */
+  /** 删除图片（仅 owner）：先删对象再删记录，对象不存在不报错 */
   @Delete(':id')
   @UseGuards(SessionGuard)
   @HttpCode(204)
-  remove(@Param('id') id: string): Promise<void> {
-    return this.images.remove(id);
+  remove(@Param('id') id: string, @CurrentViewer() viewer: Viewer): Promise<void> {
+    return this.images.remove(id, viewer);
   }
 }
 

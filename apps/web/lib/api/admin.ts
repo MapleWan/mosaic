@@ -1,5 +1,5 @@
 /**
- * 站长 / 写作页面的服务端鉴权入口。
+ * 登录用户 / 写作页面的服务端鉴权入口。
  *
  * 本文件存在的核心是区分两类失败：
  * - 「明确未登录」：/auth/me 返回 200 + authenticated:false，或显式 401
@@ -48,23 +48,24 @@ async function readViewer(): Promise<Viewer | ApiError> {
 }
 
 /**
- * 保证当前访问者是站长。
+ * 保证当前访问者是已登录用户。
  * 匿名 → /login?next=...；API 不可达 → { ok: false, error } 由页面渲染错误块。
+ * 注意：只回答「有没有登录」；具体到某个空间 / 文章的操作权限，
+ * 由 API 返回的 canManage 类字段和页面归属判断负责。
  */
-export async function requireAdmin(next: string): Promise<AdminAccess> {
+export async function requireUser(next: string): Promise<AdminAccess> {
   const result = await readViewer();
   if (result instanceof ApiError) return { ok: false, error: result };
 
-  if (!result.authenticated || !result.canEdit) {
-    // 单账号站点不存在「已登录但无权限」，出现也按未授权处理，避免半开状态
+  if (!result.authenticated) {
     redirect(`/login?next=${encodeURIComponent(safeNext(next))}`);
   }
 
   return { ok: true, viewer: result };
 }
 
-/** 写作页（新建 / 编辑）只需要「能编辑」这一件事，不需要 Viewer 本身 */
+/** 写作页（新建 / 编辑）只需要「已登录」这一件事，不需要 Viewer 本身 */
 export async function requireEditAccess(next: string): Promise<EditAccess> {
-  const access = await requireAdmin(next);
+  const access = await requireUser(next);
   return access.ok ? { ok: true } : access;
 }

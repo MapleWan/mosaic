@@ -18,7 +18,7 @@ export interface ResolvedSession {
   sessionId: string;
   userId: string;
   expiresAt: Date;
-  user: { id: string; username: string };
+  user: { id: string; username: string; displayName: string };
   /** 本次解析是否触发了滑动续期（调用方需要重发 Cookie，否则浏览器仍按旧期限过期） */
   renewed: boolean;
 }
@@ -55,7 +55,7 @@ export class SessionService {
     return { sessionId: session.id, token, expiresAt };
   }
 
-  /** 解析会话；无效或过期返回 null，并删除过期行 */
+  /** 解析会话；无效、过期或用户已被禁用返回 null，并删除失效会话 */
   async resolve(token: string): Promise<ResolvedSession | null> {
     const session = await this.prisma.session.findUnique({
       where: { tokenHash: hashSessionToken(token) },
@@ -63,11 +63,17 @@ export class SessionService {
         id: true,
         userId: true,
         expiresAt: true,
-        user: { select: { id: true, username: true } },
+        user: { select: { id: true, username: true, displayName: true, disabledAt: true } },
       },
     });
 
     if (!session) {
+      return null;
+    }
+
+    // 后台禁用用户后，其所有在期会话立即失效
+    if (session.user.disabledAt) {
+      await this.prisma.session.deleteMany({ where: { userId: session.userId } });
       return null;
     }
 

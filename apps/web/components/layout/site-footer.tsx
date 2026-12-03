@@ -1,11 +1,13 @@
 import Link from "next/link";
+import type { Viewer } from "@maple/shared";
 
 type SiteFooterProps = {
   siteName?: string;
   tagline?: string;
+  viewer: Viewer;
 };
 
-export function SiteFooter({ siteName = "Mosaic", tagline }: SiteFooterProps) {
+export function SiteFooter({ siteName = "Mosaic", tagline, viewer }: SiteFooterProps) {
   const year = new Date().getFullYear();
 
   return (
@@ -31,8 +33,16 @@ export function SiteFooter({ siteName = "Mosaic", tagline }: SiteFooterProps) {
             href="/about"
             className="text-muted-foreground transition-colors hover:text-foreground"
           >
-            关于
+            关于站点
           </Link>
+          {viewer.authenticated && viewer.user && (
+            <Link
+              href={`/u/${viewer.user.username}`}
+              className="text-muted-foreground transition-colors hover:text-foreground"
+            >
+              关于我
+            </Link>
+          )}
           <Link
             href="/search"
             className="text-muted-foreground transition-colors hover:text-foreground"

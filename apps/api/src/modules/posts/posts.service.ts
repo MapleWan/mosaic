@@ -10,6 +10,7 @@ import {
   type AssignSeriesResultDto,
   type AutosaveInput,
   type CreatePostInput,
+  type FeedQuery,
   type Paginated,
   type PostDetailDto,
   type PostListItemDto,
@@ -21,6 +22,7 @@ import {
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { selectProvidedFields } from '../../common/patch/provided-fields.js';
 import { PostAccessService } from '../../common/visibility/post-access.service.js';
+import { SpaceAccessService } from '../../common/visibility/space-access.service.js';
 import { findAvailableSlug, normalizeSlug, slugifyName, slugifyTitle } from '../../common/slug/slug.util.js';
 import { SearchIndexService } from '../search/search-index.service.js';
 import { SpacesService } from '../spaces/spaces.service.js';
@@ -47,19 +49,23 @@ interface SeriesResolution {
   seriesOrder: number | null;
 }
 
-/** 修改类接口需要的最小文章信息 */
+/** 修改类接口需要的最小文章信息（含所在空间归属，供 assertWritable） */
 interface PostRef {
   id: string;
   spaceId: string;
   status: 'draft' | 'published';
   publishedAt: Date | null;
+  visibility: 'public' | 'private';
+  space: { visibility: 'public' | 'private'; ownerId: string };
 }
 
 /**
  * 文章读写。
  *
  * 可见性唯一入口：所有查询都拼 PostAccessService.whereFor(viewer) 的结果，
- * 详情再走 assertReadable，保证私密 / 草稿对匿名一律 404（绝不 403）。
+ * 详情再走 assertReadable，保证私密 / 草稿对无权访问者一律 404（绝不 403）。
+ * 写操作（create / update / remove / 可见性 / 系列归集 / autosave）要求
+ * viewer 是所在空间的 owner；管理员不从主站通道访问内容（另走 /admin）。
  */
 @Injectable()
 export class PostsService {
@@ -67,6 +73,7 @@ export class PostsService {
     private readonly prisma: PrismaService,
     private readonly spaces: SpacesService,
     private readonly postAccess: PostAccessService,
+    private readonly spaceAccess: SpaceAccessService,
     private readonly searchIndex: SearchIndexService,
   ) {}
 
@@ -92,7 +99,8 @@ export class PostsService {
       where.series = null;
     }
     // 匿名请求里的 status 一律忽略：whereFor 已锁定 published，
-    // 若直接覆盖会把草稿泄露给匿名访客
+    // 若直接覆盖会把草稿泄露给匿名访客。登录用户带 status 也安全：
+    // whereFor 的 OR 里公开分支要求 published，草稿分支只命中自己的空间
     if (query.status && viewer.canEdit) {
       where.status = query.status;
     }
@@ -112,7 +120,44 @@ export class PostsService {
     ]);
 
     return {
-      items: rows.map(toPostListItemDto),
+      items: rows.map((row) => toPostListItemDto(row, viewer)),
+      page: query.page,
+      pageSize: query.pageSize,
+      total,
+      totalPages: total === 0 ? 0 : Math.ceil(total / query.pageSize),
+    };
+  }
+
+  /**
+   * 首页聚合 feed：全体用户的公开已发布文章，按发布时间倒序。
+   * 固定走 publicWhere（即使登录也不混入他人草稿）；author 可选过滤复用个人主页。
+   */
+  async listFeed(query: FeedQuery, viewer: Viewer): Promise<Paginated<PostListItemDto>> {
+    // 必须用 AND 数组组合：对象展开会让 author 分支的 space 键整体覆盖
+    // publicWhere 的 space: { visibility: 'public' }，私密空间里的公开文章就漏出来
+    const where: Prisma.PostWhereInput = {
+      AND: [
+        this.postAccess.publicWhere(),
+        ...(query.author ? [{ space: { owner: { username: query.author } } }] : []),
+      ],
+    };
+
+    const [total, rows] = await this.prisma.$transaction([
+      this.prisma.post.count({ where }),
+      this.prisma.post.findMany({
+        where,
+        select: POST_LIST_SELECT,
+        orderBy: [
+          { publishedAt: { sort: 'desc', nulls: 'last' } },
+          { createdAt: 'desc' },
+        ],
+        skip: (query.page - 1) * query.pageSize,
+        take: query.pageSize,
+      }),
+    ]);
+
+    return {
+      items: rows.map((row) => toPostListItemDto(row, viewer, { includeAuthor: true })),
       page: query.page,
       pageSize: query.pageSize,
       total,
@@ -134,11 +179,13 @@ export class PostsService {
       this.findNeighbor(post, 'next', viewer),
     ]);
 
-    return toPostDetailDto(post, prev, next);
+    return toPostDetailDto(post, viewer, prev, next);
   }
 
   async create(spaceSlug: string, input: CreatePostInput, viewer: Viewer): Promise<PostDetailDto> {
+    // 写入入口：必须是自己的空间，他人空间与不存在同样 404
     const space = await this.spaces.requireReadable(spaceSlug, viewer);
+    this.spaceAccess.assertWritable(space, viewer);
     const { seriesId, seriesOrder } = await this.resolveSeries(
       space.id,
       input.seriesId,
@@ -183,7 +230,7 @@ export class PostsService {
   }
 
   async update(id: string, input: UpdatePostInput, viewer: Viewer): Promise<PostDetailDto> {
-    const existing = await this.requirePost(id);
+    const existing = await this.requirePost(id, viewer);
     // PATCH 语义：只写「显式提供」的字段（selectProvidedFields 按 !== undefined 判定，
     // 空串 / 0 / false 都是合法值）。绝不把整个 input 展开进 data，
     // 也绝不依赖入参 schema 不注入默认值——正文被清空是不可逆的数据丢失。
@@ -256,8 +303,8 @@ export class PostsService {
     return this.loadDetail(id, viewer);
   }
 
-  async remove(id: string): Promise<void> {
-    await this.requirePost(id);
+  async remove(id: string, viewer: Viewer): Promise<void> {
+    await this.requirePost(id, viewer);
     // PostTag 与 ShareLink 都是 onDelete: Cascade，删除文章即级联清理
     await this.prisma.post.delete({ where: { id } });
   }
@@ -267,7 +314,7 @@ export class PostsService {
     visibility: Visibility,
     viewer: Viewer,
   ): Promise<PostDetailDto> {
-    const post = await this.requirePost(id);
+    const post = await this.requirePost(id, viewer);
     if (post.status !== 'published') {
       throw new ConflictException({
         statusCode: 409,
@@ -287,17 +334,23 @@ export class PostsService {
    * 全部校验先于写入，并在同一事务里逐篇落库：文章与系列不同空间时整批失败，
    * 不会出现「一半进了系列、一半没进」的中间态。正文未变，因此不刷搜索索引。
    */
-  async assignSeries(input: AssignSeriesInput): Promise<AssignSeriesResultDto> {
+  async assignSeries(input: AssignSeriesInput, viewer: Viewer): Promise<AssignSeriesResultDto> {
     // 去重后以请求里的 ids 顺序为编号顺序（findMany 的返回顺序不作依赖）
     const ids = [...new Set(input.ids)];
     const rows = await this.prisma.post.findMany({
       where: { id: { in: ids } },
-      select: { id: true, spaceId: true },
+      select: {
+        id: true,
+        spaceId: true,
+        visibility: true,
+        space: { select: { visibility: true, ownerId: true } },
+      },
     });
     const byId = new Map(rows.map((row) => [row.id, row] as const));
     const posts = ids.map((id) => {
       const post = byId.get(id);
-      if (!post) {
+      // 他人文章与不存在文章回同一句批量 404，不泄露存在性
+      if (!post || !viewer.user || post.space.ownerId !== viewer.user.id) {
         throw new NotFoundException({
           statusCode: 404,
           code: ErrorCode.NOT_FOUND,
@@ -334,8 +387,24 @@ export class PostsService {
     return { updated: posts.length };
   }
 
-  /** 自动保存：updatedAt 乐观并发（单条条件 UPDATE），冲突 409 并回传库内最新 updatedAt */
-  async autosave(id: string, input: AutosaveInput): Promise<{ updatedAt: string }> {
+  /** 自动保存：先做归属校验，再用 updatedAt 乐观并发（单条条件 UPDATE），冲突 409 并回传库内最新 updatedAt */
+  async autosave(
+    id: string,
+    input: AutosaveInput,
+    viewer: Viewer,
+  ): Promise<{ updatedAt: string }> {
+    // 归属校验前置：否则空提交分支会把他人文章的 updatedAt 回显出去
+    const current = await this.prisma.post.findUnique({
+      where: { id },
+      select: {
+        updatedAt: true,
+        status: true,
+        visibility: true,
+        space: { select: { visibility: true, ownerId: true } },
+      },
+    });
+    this.postAccess.assertWritable(current, viewer);
+
     // 同 update：只写显式提供的字段，未提交的字段保持库内原值
     const patch = selectProvidedFields(input);
     const data: Prisma.PostUncheckedUpdateInput = {};
@@ -352,14 +421,7 @@ export class PostsService {
     }
 
     if (Object.keys(data).length === 0) {
-      const post = await this.prisma.post.findUnique({
-        where: { id },
-        select: { updatedAt: true },
-      });
-      if (!post) {
-        throw this.postNotFound();
-      }
-      return { updatedAt: post.updatedAt.toISOString() };
+      return { updatedAt: current.updatedAt.toISOString() };
     }
 
     const expected = parseAutosaveUpdatedAt(input.updatedAt);
@@ -416,7 +478,7 @@ export class PostsService {
       this.findNeighbor(post, 'next', viewer),
     ]);
 
-    return toPostDetailDto(post, prev, next);
+    return toPostDetailDto(post, viewer, prev, next);
   }
 
   /**
@@ -584,14 +646,20 @@ export class PostsService {
     }
   }
 
-  private async requirePost(id: string): Promise<PostRef> {
+  private async requirePost(id: string, viewer: Viewer): Promise<PostRef> {
     const post = await this.prisma.post.findUnique({
       where: { id },
-      select: { id: true, spaceId: true, status: true, publishedAt: true },
+      select: {
+        id: true,
+        spaceId: true,
+        status: true,
+        publishedAt: true,
+        visibility: true,
+        space: { select: { visibility: true, ownerId: true } },
+      },
     });
-    if (!post) {
-      throw this.postNotFound();
-    }
+    // 非 owner 与不存在的文章同样 404
+    this.postAccess.assertWritable(post, viewer);
     return post;
   }
 

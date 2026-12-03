@@ -31,8 +31,9 @@ interface SearchCountRow {
  *
  * 实现要点：
  * - 一条 $queryRaw 完成 join spaces + 匹配 + 排序 + 截断，别名与 DTO 对齐；
- * - 匿名可见性条件**内联**在 SQL 里（published + public + 空间 public），
- *   站长不加条件；这是 PostAccessService.publicWhere 的 SQL 等价物；
+ * - 可见性条件**内联**在 SQL 里：匿名只看 published + public + 空间 public；
+ *   登录用户额外命中自己 owner 的空间（含草稿/私密）；
+ *   这是 PostAccessService.whereFor 的 SQL 等价物；
  * - 匹配 = search_vector @@ websearch_to_tsquery('public.chinese', q)
  *   OR 标题 ILIKE 兜底（zhparser 切错词时仍能命中）；
  * - 排序 = 标题命中优先 → ts_rank_cd 降序 → published_at 降序；
@@ -57,7 +58,12 @@ export class SearchService {
     const conditions: Prisma.Sql[] = [
       Prisma.sql`(p.search_vector @@ q.tsquery OR p.title ILIKE q.pattern)`,
     ];
-    if (!viewer.canEdit) {
+    if (viewer.user) {
+      // 与 PostAccessService.whereFor 同口径：公开三条件 OR 自己的空间
+      conditions.push(
+        Prisma.sql`(p.status = 'published' AND p.visibility = 'public' AND s.visibility = 'public') OR s.owner_id = ${viewer.user.id}`,
+      );
+    } else {
       conditions.push(
         Prisma.sql`p.status = 'published' AND p.visibility = 'public' AND s.visibility = 'public'`,
       );

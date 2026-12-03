@@ -1,12 +1,13 @@
 # Mosaic
 
-一套自用的写作与发布系统：同一套代码同时承载「公开博客」与「私人写作空间」。匿名访客只能看到公开空间里的公开文章；站长登录后在同一套页面上解锁私密文章、草稿与编辑能力；私密文章可生成带密码与有效期的独立分享链接。
+一套平台化的多用户写作与发布系统：同一套主站代码承载公开博客与个人写作空间，用户通过管理员生成的一次性邀请链接注册，每人拥有自己的空间；匿名访客只能看到公开文章，登录用户在自己空间内解锁私密文章、草稿与编辑能力；私密文章可生成带密码与有效期的独立分享链接。管理员是独立的账号体系，在单独的 Vue3 管理后台（apps/admin）运营平台。
 
 ## 技术栈
 
 | 层 | 选型 |
 |---|---|
 | 前端 | Next.js 16（App Router）+ React 19 + Tailwind CSS 4 |
+| 管理后台 | Vue 3 + Vite（apps/admin，nginx 托管，独立管理员账号） |
 | 后端 | NestJS 12（ESM）+ zod 校验 |
 | 数据 | PostgreSQL 16（pgvector + zhparser + pg_trgm）+ Prisma 7（driver adapter） |
 | 对象存储 | RustFS（S3 兼容，经 API 代理读图，不暴露浏览器） |
@@ -42,8 +43,8 @@ pnpm install          # 安装依赖并构建 workspace 链接
 pnpm data:init:dev    # 建好开发数据目录（~/mosaic/data-develop）并修属主，只跑一次
 pnpm infra:up:dev     # 只起 postgres / db-init / rustfs（maple 组镜像，不构建 web/api）
 pnpm db:migrate       # = prisma migrate dev：开发期生成并应用迁移
-pnpm db:seed          # 写入站长账号与初始站点设置（幂等，可重复执行）
-pnpm dev              # 并行启动 web(3000) 与 api(3001)
+pnpm db:seed          # 写入管理员账号与初始站点设置（幂等，可重复执行）
+pnpm dev              # 并行启动 web(3000)、api(3001) 与 admin(5173)
 ```
 
 `pnpm dev:web` / `pnpm dev:api` 可单独启动；`pnpm infra:down:dev` 停止并移除开发中间件容器，**数据目录 `~/mosaic/data-develop` 里的东西全部保留**（用的是 bind mount，不是 docker 命名卷），重新 `infra:up:dev` 后数据还在。另外两个常用命令：生产构建 `pnpm build`，全量类型检查 `pnpm typecheck`。
@@ -71,7 +72,7 @@ pnpm stack:up:prod    # = docker compose --env-file .env.production up -d --buil
 pnpm deploy
 ```
 
-一条命令完成全部工作：**生成 .env（密钥随机）→ 建数据目录 → 构建镜像 → 按序启动 → 等健康检查 → 写站长账号 → 冒烟验证**。首次运行后直接访问 `http://localhost:3000` 登录即可。
+一条命令完成全部工作：**生成 .env（密钥随机）→ 建数据目录 → 构建镜像 → 按序启动 → 等健康检查 → 写管理员账号 → 冒烟验证**。首次运行后访问 `http://localhost:3000` 是主站，`http://127.0.0.1:5173` 是管理后台（管理员账号见 `.env` 的 `ADMIN_USERNAME` / `ADMIN_PASSWORD`）。
 
 ```bash
 pnpm deploy            # 完整部署
@@ -135,7 +136,7 @@ RustFS 的控制台端口 **始终映射**，但控制台进程由 `RUSTFS_CONSO
 |---|---|
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | PostgreSQL 初始化参数；缺失时 compose 拒绝启动 |
 | `DATABASE_URL` | API 连接串；密码含特殊字符时需 URL 编码 |
-| `ADMIN_USERNAME` / `ADMIN_PASSWORD` | 站长唯一账号，seed 时以 argon2id 哈希写入 |
+| `ADMIN_USERNAME` / `ADMIN_PASSWORD` | 管理后台独立账号（与站点用户隔离），seed 时以 argon2id 哈希写入；站点用户只能经邀请链接注册 |
 | `SHARE_SECRET` | 分享链接签名密钥，**至少 32 个字符**（`openssl rand -hex 32`），不足时 API 启动即失败 |
 | `TRUST_PROXY` | 反向代理信任范围，**默认留空 = 不信任任何代理头**；`1` 信任最近 1 跳，也支持 `loopback` / CIDR。仅当前置代理会**覆盖** `X-Forwarded-For` 时才开启 |
 | `THROTTLE_GLOBAL_LIMIT` | 全局限流上限（次 / 60s），默认 `100`；图片与 `/api/health` 已豁免，其余接口共享这一额度 |
@@ -147,7 +148,9 @@ RustFS 的控制台端口 **始终映射**，但控制台进程由 `RUSTFS_CONSO
 | `COOKIE_SECURE` | Cookie 的 `Secure` 标记；留空 = 跟随 `NODE_ENV=production`。**走 http 域名部署时必须设为 `false`**，否则浏览器丢弃 Secure Cookie、登录态无法建立 |
 | `COMPOSE_PROJECT_NAME` | compose 项目名（容器 / 网络名前缀）；生产 `mosaic`、开发 `maple` |
 | `IMAGE_NAMESPACE` | 自建镜像命名空间；生产 `mosaic/*`、开发 `maple/*`（RustFS 官方镜像除外） |
-| `COMPOSE_PROFILES` | `app` = 启用 api / web / seed；留空 = 只启动 postgres / db-init / rustfs |
+| `COMPOSE_PROFILES` | `app` = 启用 api / web / admin / seed；留空 = 只启动 postgres / db-init / rustfs |
+| `ADMIN_DEV_PORT` | 管理后台 vite dev 端口（宿主机 `pnpm dev`），默认 `5173` |
+| `ADMIN_BIND` | 管理后台容器对宿主的绑定，默认 `127.0.0.1:5173`（与 dev 端口统一；只绑回环，公网部署建议由宿主反代转发） |
 | `DATA_DIR` | bind mount 数据根目录；生产 `~/mosaic/data`、开发 `~/mosaic/data-develop`，两套数据隔离 |
 | `DOCKER_PLATFORM` | 容器目标架构，默认 `linux/arm64`；x86_64 云服务器必须设 `linux/amd64` |
 

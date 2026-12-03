@@ -13,3 +13,6 @@ export * from './share.js';
 export * from './import.js';
 export * from './search.js';
 export * from './site.js';
+export * from './invitations.js';
+export * from './profile.js';
+export * from './admin.js';

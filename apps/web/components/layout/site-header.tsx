@@ -7,6 +7,7 @@ import {
   BoxesIcon,
   CheckIcon,
   ChevronDownIcon,
+  HomeIcon,
   ImageIcon,
   LayoutGridIcon,
   LogOutIcon,
@@ -54,7 +55,7 @@ function Brand({ siteName = "Mosaic" }: { siteName?: string }) {
   return (
     <Link
       href="/"
-      aria-label={`${siteName} 首页`}
+      aria-label={`${siteName} 站点主页`}
       className="group flex shrink-0 items-center gap-2.5 rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
     >
       <span className="relative grid size-9 place-items-center overflow-hidden rounded-[0.7rem] bg-primary text-primary-foreground ring-1 ring-primary/25 transition-transform duration-200 group-hover:-rotate-3">
@@ -88,7 +89,7 @@ function SpaceList({
   if (spaces.length === 0) {
     return (
       <p className="px-2 py-3 text-sm text-muted-foreground">
-        还没有空间。登录后可以在「设置 / 空间管理」里创建。
+        还没有空间。可以在「设置 / 空间管理」里创建。
       </p>
     );
   }
@@ -114,11 +115,17 @@ function SpaceList({
             </span>
             <span className="min-w-0 flex-1 truncate">{space.name}</span>
             {space.id === currentSpaceId && <CheckIcon className="size-3.5 shrink-0" aria-hidden />}
-            {space.visibility === "private" && (
-              <span className="shrink-0 rounded-full border border-border/70 px-1.5 py-0.5 text-[0.6rem] text-muted-foreground">
-                私密
-              </span>
-            )}
+            {/* 与桌面端 SpacesMenu 同口径：公开中性色、私密琥珀色醒目标注 */}
+            <span
+              className={cn(
+                "shrink-0 rounded-full border px-1.5 py-0.5 text-[0.6rem]",
+                space.visibility === "private"
+                  ? "border-amber-500/30 text-amber-700 dark:text-amber-300"
+                  : "border-border/70 text-muted-foreground",
+              )}
+            >
+              {space.visibility === "private" ? "私密" : "公开"}
+            </span>
           </Link>
         </li>
       ))}
@@ -127,17 +134,19 @@ function SpaceList({
 }
 
 function SpacesMenu({ spaces, currentSpace }: { spaces: SpaceDto[]; currentSpace?: SpaceDto }) {
+  // 只展示我拥有的空间（canManage）；别人的公共空间不进切换列表，
+  // 匿名访客则在 SiteHeader 层直接不渲染本入口。
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"
           size="sm"
-          aria-label={currentSpace ? `切换空间，当前为 ${currentSpace.name}` : "切换空间"}
+          aria-label={currentSpace ? `我的空间：当前为 ${currentSpace.name}，点击切换` : "我的空间"}
           className="gap-1.5 rounded-full text-muted-foreground hover:text-foreground"
         >
           <BoxesIcon className="size-4 shrink-0" aria-hidden />
-          <span className="max-w-40 truncate">{currentSpace?.name ?? "空间"}</span>
+          <span className="max-w-40 truncate">{currentSpace?.name ?? "我的空间"}</span>
           <ChevronDownIcon className="size-3.5 shrink-0 opacity-60 transition-transform duration-[var(--motion-standard)] ease-[var(--ease-maple)] data-[state=open]:rotate-180" aria-hidden />
         </Button>
       </DropdownMenuTrigger>
@@ -146,10 +155,12 @@ function SpacesMenu({ spaces, currentSpace }: { spaces: SpaceDto[]; currentSpace
         className="w-72 border-border/70 bg-popover/85 p-2 backdrop-blur-xl"
       >
         <DropdownMenuLabel className="px-2 pb-1 text-[0.65rem] uppercase tracking-[0.18em] text-muted-foreground">
-          切换空间
+          我的空间
         </DropdownMenuLabel>
         {spaces.length === 0 ? (
-          <p className="px-2 pb-2 text-xs text-muted-foreground">暂无空间</p>
+          <p className="px-2 pb-2 text-xs text-muted-foreground">
+            还没有空间，可在「设置 / 空间管理」里创建。
+          </p>
         ) : (
           spaces.map((space) => (
             <DropdownMenuItem
@@ -162,7 +173,20 @@ function SpacesMenu({ spaces, currentSpace }: { spaces: SpaceDto[]; currentSpace
             >
               <Link href={`/${space.slug}`} aria-current={space.id === currentSpace?.id ? "page" : undefined}>
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-sm font-medium">{space.name}</span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="truncate text-sm font-medium">{space.name}</span>
+                    {/* 公开 / 私密标记：私密用琥珀色与文章卡私密徽标同调 */}
+                    <span
+                      className={cn(
+                        "shrink-0 rounded-full border px-1.5 py-0.5 text-[0.6rem]",
+                        space.visibility === "private"
+                          ? "border-amber-500/30 text-amber-700 dark:text-amber-300"
+                          : "border-border/70 text-muted-foreground",
+                      )}
+                    >
+                      {space.visibility === "private" ? "私密" : "公开"}
+                    </span>
+                  </span>
                   {space.description && (
                     <span className="mt-0.5 truncate text-xs text-muted-foreground">
                       {space.description}
@@ -190,7 +214,10 @@ function WritePostButton({
   spaces: SpaceDto[];
   currentSpace?: SpaceDto;
 }) {
-  const targetSpace = currentSpace ?? spaces[0];
+  // 只能写自己 owner 的空间：优先当前所在的自己的空间，否则取自己第一个
+  const manageable = spaces.filter((space) => space.canManage);
+  const targetSpace =
+    currentSpace?.canManage ? currentSpace : (manageable[0] ?? null);
   const target = targetSpace ? `/${targetSpace.slug}/posts/new` : "/settings/spaces";
   const href = viewer.authenticated
     ? target
@@ -250,7 +277,7 @@ function AccountArea({ viewer }: { viewer: Viewer }) {
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          aria-label={`账户菜单：${viewer.user?.username ?? "站长"}`}
+          aria-label={`账户菜单：${viewer.user?.username ?? "我的账户"}`}
           className="grid size-9 place-items-center rounded-full border border-border/70 bg-card/70 text-sm font-medium text-foreground transition-colors hover:border-primary/40 hover:bg-card focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
         >
           {initial}
@@ -261,9 +288,17 @@ function AccountArea({ viewer }: { viewer: Viewer }) {
         className="w-56 border-border/70 bg-popover/85 backdrop-blur-xl"
       >
         <DropdownMenuLabel className="text-xs text-muted-foreground">
-          {viewer.user?.username ?? "站长"}
+          {viewer.user?.username ?? "我的账户"}
         </DropdownMenuLabel>
         <DropdownMenuGroup>
+          {viewer.user && (
+            <DropdownMenuItem asChild>
+              <Link href={`/u/${viewer.user.username}`} className="gap-2">
+                <UserRoundIcon className="size-4" aria-hidden />
+                个人主页
+              </Link>
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem asChild>
             <Link href="/images" className="gap-2">
               <ImageIcon className="size-4" aria-hidden />
@@ -308,7 +343,9 @@ function MobileNav({
   const router = useRouter();
   const [signingOut, setSigningOut] = React.useState(false);
   const close = () => setOpen(false);
-  const writeSpace = currentSpace ?? spaces[0];
+  // 与桌面端 SpacesMenu 同口径：只有登录后的自己的空间；写文章也只在其中选
+  const mySpaces = viewer.authenticated ? spaces.filter((space) => space.canManage) : [];
+  const writeSpace = mySpaces.find((space) => space.id === currentSpace?.id) ?? (mySpaces[0] ?? null);
   const writeHref = writeSpace ? `/${writeSpace.slug}/posts/new` : null;
 
   async function signOut() {
@@ -364,12 +401,31 @@ function MobileNav({
             搜索文章…
           </Button>
 
-          <div className="flex flex-col gap-1.5">
-            <p className="px-1 text-[0.65rem] uppercase tracking-[0.18em] text-muted-foreground">
-              空间
-            </p>
-            <SpaceList spaces={spaces} currentSpaceId={currentSpace?.id} onNavigate={close} />
-          </div>
+          {/* 与桌面端同口径：站点主页（社区 feed）与我的空间是两个并列入口 */}
+          <Button asChild variant="ghost" className="justify-start gap-2 rounded-full">
+            <Link href="/" onClick={close}>
+              <HomeIcon className="size-4" aria-hidden />
+              站点主页
+            </Link>
+          </Button>
+
+          {viewer.authenticated && viewer.user && (
+            <Button asChild variant="ghost" className="justify-start gap-2 rounded-full">
+              <Link href={`/u/${viewer.user.username}`} onClick={close}>
+                <UserRoundIcon className="size-4" aria-hidden />
+                我的主页
+              </Link>
+            </Button>
+          )}
+
+          {viewer.authenticated && (
+            <div className="flex flex-col gap-1.5">
+              <p className="px-1 text-[0.65rem] uppercase tracking-[0.18em] text-muted-foreground">
+                我的空间
+              </p>
+              <SpaceList spaces={mySpaces} currentSpaceId={currentSpace?.id} onNavigate={close} />
+            </div>
+          )}
 
           <Separator />
 
@@ -384,14 +440,22 @@ function MobileNav({
         <SheetFooter className="gap-2 border-t border-border/60 px-4 py-4">
           {viewer.authenticated ? (
             <>
-              {writeHref && (
+              {writeHref ? (
                 <Button asChild variant="default" className="w-full justify-center gap-2">
                   <Link href={writeHref} onClick={close}>
                     <PenLineIcon className="size-4" aria-hidden />
                     写文章
                   </Link>
                 </Button>
+              ) : (
+                <Button asChild variant="default" className="w-full justify-center gap-2">
+                  <Link href="/settings/spaces" onClick={close}>
+                    <PenLineIcon className="size-4" aria-hidden />
+                    先创建空间
+                  </Link>
+                </Button>
               )}
+              {/* 「我的主页」已升为抽屉顶部一级入口，脚部不再重复 */}
               <Button asChild variant="ghost" className="w-full justify-center gap-2">
                 <Link href="/settings" onClick={close}>
                   <SettingsIcon className="size-4" aria-hidden />
@@ -428,6 +492,10 @@ export function SiteHeader({ viewer, spaces, siteName = "Mosaic" }: SiteHeaderPr
   const currentSpace = spaces.find(
     (space) => pathname === `/${space.slug}` || pathname.startsWith(`/${space.slug}/`),
   );
+  // 切换入口只对登录用户开放，且只列我拥有的空间（canManage）；
+  // 别人的公共空间从首页聚合流进入，不混进「我的空间」导航。
+  const mySpaces = viewer.authenticated ? spaces.filter((space) => space.canManage) : [];
+  const myCurrentSpace = mySpaces.find((space) => space.id === currentSpace?.id);
 
   return (
     <header
@@ -441,12 +509,33 @@ export function SiteHeader({ viewer, spaces, siteName = "Mosaic" }: SiteHeaderPr
       <div className="mx-auto flex h-16 w-full max-w-6xl items-center gap-2 px-4 sm:px-6">
         <Brand siteName={siteName} />
 
-        <div className="ml-2 hidden md:flex">
-          <SpacesMenu spaces={spaces} currentSpace={currentSpace} />
-        </div>
+        {/* 登录后的导航组：我的空间（切换）与我的主页（公开首页）并列一级入口 */}
+        {viewer.authenticated && (
+          <div className="ml-2 hidden items-center gap-1 md:flex">
+            <SpacesMenu spaces={mySpaces} currentSpace={myCurrentSpace} />
+            {viewer.user && (
+              <Button
+                asChild
+                variant="ghost"
+                size="sm"
+                aria-label="我的主页"
+                className={cn(
+                  "gap-1.5 rounded-full text-muted-foreground hover:text-foreground",
+                  (pathname === `/u/${viewer.user.username}` || pathname.startsWith(`/u/${viewer.user.username}/`)) &&
+                    "bg-accent font-medium text-foreground",
+                )}
+              >
+                <Link href={`/u/${viewer.user.username}`}>
+                  <UserRoundIcon className="size-4 shrink-0" aria-hidden />
+                  我的主页
+                </Link>
+              </Button>
+            )}
+          </div>
+        )}
 
         <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
-          <SearchCommand spaces={spaces} />
+          <SearchCommand spaces={spaces} viewer={viewer} />
           <WritePostButton viewer={viewer} spaces={spaces} currentSpace={currentSpace} />
           <ThemeControls className="hidden lg:flex" />
           <div className="hidden md:flex">

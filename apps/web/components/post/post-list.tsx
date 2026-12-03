@@ -9,6 +9,8 @@ import type { PostListItemDto } from "@maple/shared";
 type PostListProps = {
   posts: PostListItemDto[];
   showSpace?: boolean;
+  /** 透传给每张卡片详情链接的来源后缀（如 "?from=home"） */
+  hrefSuffix?: string;
   showMarkers?: boolean;
   emptyTitle?: string;
   emptyDescription?: ReactNode;
@@ -22,6 +24,7 @@ type PostListProps = {
 export function PostList({
   posts,
   showSpace = false,
+  hrefSuffix = "",
   showMarkers = false,
   emptyTitle = "这里还没有文章",
   emptyDescription,
@@ -56,7 +59,7 @@ export function PostList({
           className="motion-stagger min-w-0"
           style={{ "--motion-index": Math.min(index, 6) } as CSSProperties}
         >
-          <PostCard post={post} showSpace={showSpace} showMarkers={showMarkers} />
+          <PostCard post={post} showSpace={showSpace} hrefSuffix={hrefSuffix} showMarkers={showMarkers} />
         </li>
       ))}
     </ul>

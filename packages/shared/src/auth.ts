@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { ViewerSchema } from './common.js';
 
-/** 登录请求体：单账号，无注册入口 */
+/** 登录请求体：站点用户由邀请注册，无自助注册入口 */
 export const LoginInputSchema = z.object({
   username: z.string().min(1).max(64),
   password: z.string().min(1).max(200),

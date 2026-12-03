@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { PageError } from "@/components/layout/page-error";
 import { ImportWizard } from "@/components/settings/import-wizard";
 import { SettingsNav } from "@/components/settings/settings-nav";
-import { requireAdmin } from "@/lib/api/admin";
+import { requireUser } from "@/lib/api/admin";
 import { attempt } from "@/lib/api/public";
 import { apiGet } from "@/lib/api/server";
 import type { SpaceDto } from "@maple/shared";
@@ -15,7 +15,7 @@ export const metadata: Metadata = {
 };
 
 export default async function ImportSettingsPage() {
-  const access = await requireAdmin("/settings/import");
+  const access = await requireUser("/settings/import");
   if (!access.ok) {
     return (
       <div className="mx-auto w-full max-w-4xl px-4 py-12 sm:px-6">
@@ -29,7 +29,7 @@ export default async function ImportSettingsPage() {
     );
   }
 
-  const spacesResult = await attempt(apiGet<SpaceDto[]>("/spaces"));
+  const spacesResult = await attempt(apiGet<SpaceDto[]>("/spaces?mine=true"));
 
   return (
     <div className="mx-auto w-full max-w-5xl px-4 py-10 sm:px-6 sm:py-12">

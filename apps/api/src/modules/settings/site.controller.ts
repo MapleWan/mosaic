@@ -1,25 +1,11 @@
-import { Body, Controller, Get, Patch, UseGuards } from '@nestjs/common';
-import {
-  UpdateSiteSettingsInputSchema,
-  type SiteSettingsDto,
-  type SitemapEntry,
-  type UpdateSiteSettingsInput,
-} from '@maple/shared';
-import { z } from 'zod';
-import { SessionGuard } from '../../common/auth/session.guard.js';
-import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe.js';
+import { Controller, Get } from '@nestjs/common';
+import type { SiteSettingsDto, SitemapEntry } from '@maple/shared';
 import { SettingsService, type AboutDto } from './settings.service.js';
 
 /**
- * PATCH /settings 与共享契约保持一致（含可选 aboutMd），
- * 只为 aboutMd 补上与 /about 相同的长度上限，避免两条路径校验不一致。
+ * 主站只保留站点信息的公开读接口；站点设置 / About 的写入
+ * （UpdateSiteSettingsInputSchema、aboutMd 长度上限等）已迁到 /admin/settings。
  */
-const UpdateSiteProfileInputSchema = UpdateSiteSettingsInputSchema.extend({
-  aboutMd: z.string().max(200_000).optional(),
-});
-type UpdateAboutInput = { aboutMd: string };
-const UpdateAboutInputSchema = z.object({ aboutMd: z.string().max(200_000) });
-
 @Controller()
 export class SiteController {
   constructor(private readonly settings: SettingsService) {}
@@ -30,28 +16,15 @@ export class SiteController {
     return this.settings.getSettings();
   }
 
-  /** 仅站长 */
-  @Patch('settings')
-  @UseGuards(SessionGuard)
-  updateSettings(
-    @Body(new ZodValidationPipe(UpdateSiteProfileInputSchema)) input: UpdateSiteSettingsInput,
-  ): Promise<SiteSettingsDto> {
-    return this.settings.updateSettings(input);
-  }
+  /**
+   * 站点设置写入已从主站下线：站点级设置只能由管理员在 /admin/settings 修改
+   * （见 AdminSettingsController）。以下废弃路由不再注册，保留注释便于回溯。
+   */
 
   /** 公开：个人主页 Markdown / 头像 / 社交链接 */
   @Get('about')
   getAbout(): Promise<AboutDto> {
     return this.settings.getAbout();
-  }
-
-  /** 仅站长 */
-  @Patch('about')
-  @UseGuards(SessionGuard)
-  updateAbout(
-    @Body(new ZodValidationPipe(UpdateAboutInputSchema)) input: UpdateAboutInput,
-  ): Promise<AboutDto> {
-    return this.settings.updateAbout(input.aboutMd);
   }
 
   /** 公开：只含公开空间里的公开已发布文章 */

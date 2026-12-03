@@ -1,14 +1,19 @@
 "use client";
 
 import * as React from "react";
-import { AlertCircleIcon, Loader2Icon, PlusIcon, RotateCcwIcon, SaveIcon, Trash2Icon } from "lucide-react";
+import { useRouter } from "next/navigation";
+import {
+  AlertCircleIcon,
+  Loader2Icon,
+  PlusIcon,
+  RotateCcwIcon,
+  SaveIcon,
+  Trash2Icon,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { AvatarPicker } from "@/components/settings/avatar-picker";
-import {
-  SOCIAL_ICON_OPTIONS,
-  SocialLinkGlyph,
-} from "@/components/social/social-icons";
+import { SOCIAL_ICON_OPTIONS, SocialLinkGlyph } from "@/components/social/social-icons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,19 +27,20 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { toErrorMessage } from "@/lib/api/client";
-import { updateSiteProfile } from "@/lib/api/settings";
+import { updateProfile } from "@/lib/api/profile";
 import {
   checkSocialLinkUrl,
+  type ProfileDto,
   type SocialLinkIcon,
   type SocialLinkUrlIssue,
-  type SiteSettingsDto,
 } from "@maple/shared";
 
 type SocialRow = { key: string; url: string; icon: SocialLinkIcon };
 
 type FormState = {
-  siteTitle: string;
-  siteDescription: string;
+  displayName: string;
+  bio: string;
+  aboutMd: string;
   avatarImageId: string | null;
   socials: SocialRow[];
 };
@@ -45,12 +51,13 @@ function rowKey(): string {
   return `social-${socialSeq}`;
 }
 
-function toForm(settings: SiteSettingsDto): FormState {
+function toForm(profile: ProfileDto): FormState {
   return {
-    siteTitle: settings.siteTitle ?? "",
-    siteDescription: settings.siteDescription ?? "",
-    avatarImageId: settings.avatarImageId ?? null,
-    socials: (settings.socialLinks ?? []).map((link) => ({
+    displayName: profile.displayName ?? "",
+    bio: profile.bio ?? "",
+    aboutMd: profile.aboutMd ?? "",
+    avatarImageId: profile.avatarImageId ?? null,
+    socials: (profile.socialLinks ?? []).map((link) => ({
       key: rowKey(),
       url: link.url,
       icon: link.icon ?? "auto",
@@ -60,8 +67,9 @@ function toForm(settings: SiteSettingsDto): FormState {
 
 function comparable(form: FormState): string {
   return JSON.stringify({
-    siteTitle: form.siteTitle.trim(),
-    siteDescription: form.siteDescription.trim(),
+    displayName: form.displayName.trim(),
+    bio: form.bio.trim(),
+    aboutMd: form.aboutMd,
     avatarImageId: form.avatarImageId ?? null,
     socials: form.socials
       .filter((row) => row.url.trim())
@@ -69,7 +77,6 @@ function comparable(form: FormState): string {
   });
 }
 
-/** 各校验失败原因对应的文案 */
 const SOCIAL_URL_ERRORS: Record<SocialLinkUrlIssue, string> = {
   empty: "请填写链接",
   too_long: "链接最多 500 个字符",
@@ -77,24 +84,26 @@ const SOCIAL_URL_ERRORS: Record<SocialLinkUrlIssue, string> = {
   protocol: "仅支持 http/https/mailto/tel 链接",
 };
 
-type SiteProfileFormProps = {
-  initial: SiteSettingsDto;
+type ProfileFormProps = {
+  profile: ProfileDto;
 };
 
-/** 站点信息表单：站名 / 描述 / 社交链接 / 头像，脏状态与保存失败都显式提示。 */
-export function SiteProfileForm({ initial }: SiteProfileFormProps) {
+/**
+ * 个人资料表单：显示名 / 简介 / 关于页 Markdown / 头像 / 社交链接。
+ * 用户名是登录凭据不可在此修改；站点级设置已移入管理后台。
+ */
+export function ProfileForm({ profile }: ProfileFormProps) {
+  const router = useRouter();
   const id = React.useId();
-  const [form, setForm] = React.useState<FormState>(() => toForm(initial));
-  const [baseline, setBaseline] = React.useState<FormState>(() => toForm(initial));
+  const [form, setForm] = React.useState<FormState>(() => toForm(profile));
+  const [baseline, setBaseline] = React.useState<FormState>(() => toForm(profile));
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
   const dirty = comparable(form) !== comparable(baseline);
 
-  const titleError = form.siteTitle.trim() ? null : "站名不能为空";
-  const titleTooLong = form.siteTitle.length > 100 ? "站名最多 100 个字符" : null;
-  const descriptionTooLong =
-    form.siteDescription.length > 300 ? "描述最多 300 个字符" : null;
+  const displayNameTooLong = form.displayName.length > 80 ? "显示名最多 80 个字符" : null;
+  const bioTooLong = form.bio.length > 300 ? "简介最多 300 个字符" : null;
 
   const socialErrors = form.socials.map((row) => {
     const url = row.url.trim();
@@ -105,7 +114,7 @@ export function SiteProfileForm({ initial }: SiteProfileFormProps) {
   });
 
   const hasSocialError = socialErrors.some(Boolean);
-  const hasError = Boolean(titleError || titleTooLong || descriptionTooLong || hasSocialError);
+  const hasError = Boolean(displayNameTooLong || bioTooLong || hasSocialError);
   const canSave = dirty && !hasError && !saving;
 
   function patch(next: Partial<FormState>) {
@@ -138,18 +147,17 @@ export function SiteProfileForm({ initial }: SiteProfileFormProps) {
     setError(null);
 
     try {
-      const saved = await updateSiteProfile({
-        siteTitle: form.siteTitle.trim(),
-        siteDescription: form.siteDescription.trim(),
+      const saved = await updateProfile({
+        displayName: form.displayName.trim(),
+        bio: form.bio.trim(),
+        aboutMd: form.aboutMd,
         avatarImageId: form.avatarImageId,
         socialLinks: form.socials
           .filter((row) => row.url.trim())
           .map((row) => {
             const checked = checkSocialLinkUrl(row.url.trim());
-            // 归一化后入库：裸域名补 https://，裸邮箱补 mailto:
             return {
               url: checked.ok ? checked.url : row.url.trim(),
-              // 选了「自动识别」就不落库，手动指定才写死图标
               ...(row.icon === "auto" ? {} : { icon: row.icon }),
             };
           }),
@@ -157,7 +165,8 @@ export function SiteProfileForm({ initial }: SiteProfileFormProps) {
       const next = toForm(saved);
       setForm(next);
       setBaseline(next);
-      toast.success("站点信息已保存");
+      toast.success("个人资料已保存");
+      router.refresh();
     } catch (err) {
       const message = toErrorMessage(err, "保存失败，请稍后重试");
       setError(message);
@@ -176,10 +185,12 @@ export function SiteProfileForm({ initial }: SiteProfileFormProps) {
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h2 id={`${id}-heading`} className="font-serif text-lg font-medium tracking-tight">
-            站点信息
+            个人资料
           </h2>
           <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-            站名与描述会出现在导航、首页标题与分享卡片里。
+            显示名与简介会出现在你的公开主页、文章卡片与评论式署名里；用户名
+            <span className="mx-1 font-mono text-foreground/80">@{profile.username}</span>
+            是登录凭据，不可在此修改。
           </p>
         </div>
         {dirty && <Badge variant="secondary">有未保存的更改</Badge>}
@@ -187,53 +198,61 @@ export function SiteProfileForm({ initial }: SiteProfileFormProps) {
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-1.5">
-          <Label htmlFor={`${id}-title`}>站名</Label>
+          <Label htmlFor={`${id}-displayName`}>显示名</Label>
           <Input
-            id={`${id}-title`}
-            value={form.siteTitle}
-            maxLength={100}
-            onChange={(event) => patch({ siteTitle: event.target.value })}
-            aria-invalid={Boolean(titleError || titleTooLong)}
-            aria-describedby={`${id}-title-hint`}
+            id={`${id}-displayName`}
+            value={form.displayName}
+            maxLength={80}
+            onChange={(event) => patch({ displayName: event.target.value })}
+            aria-invalid={Boolean(displayNameTooLong)}
+            aria-describedby={`${id}-displayName-hint`}
+            placeholder="想让别人怎么称呼你"
           />
-          <p
-            id={`${id}-title-hint`}
-            className="text-xs text-muted-foreground"
-            aria-live="polite"
-          >
-            {titleError ?? titleTooLong ?? `${form.siteTitle.length}/100`}
+          <p id={`${id}-displayName-hint`} className="text-xs text-muted-foreground" aria-live="polite">
+            {displayNameTooLong ?? `${form.displayName.length}/80，留空则显示用户名`}
           </p>
         </div>
 
         <div className="space-y-1.5">
-          <Label htmlFor={`${id}-description`}>站点描述</Label>
+          <Label htmlFor={`${id}-bio`}>一句话简介</Label>
           <Textarea
-            id={`${id}-description`}
-            value={form.siteDescription}
+            id={`${id}-bio`}
+            value={form.bio}
             rows={2}
             maxLength={300}
             className="min-h-16"
-            onChange={(event) => patch({ siteDescription: event.target.value })}
-            aria-invalid={Boolean(descriptionTooLong)}
-            placeholder="一句话介绍这个站点"
+            onChange={(event) => patch({ bio: event.target.value })}
+            aria-invalid={Boolean(bioTooLong)}
+            placeholder="介绍一下你自己"
           />
           <p className="text-xs text-muted-foreground">
-            {descriptionTooLong ?? `${form.siteDescription.length}/300`}
+            {bioTooLong ?? `${form.bio.length}/300`}
           </p>
         </div>
       </div>
 
       <div className="space-y-2 border-t border-border/60 pt-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <p className="text-sm font-medium">头像</p>
-            <p className="text-xs text-muted-foreground">从图片库选择，或先清除等有合适的再说。</p>
-          </div>
-        </div>
+        <p className="text-sm font-medium">头像</p>
+        <p className="text-xs text-muted-foreground">从你的图片库选择，或先清除等有合适的再说。</p>
         <AvatarPicker
           value={form.avatarImageId}
           onChange={(imageId) => patch({ avatarImageId: imageId })}
-          siteName={form.siteTitle}
+          siteName={form.displayName || profile.username}
+        />
+      </div>
+
+      <div className="space-y-2 border-t border-border/60 pt-4">
+        <Label htmlFor={`${id}-aboutMd`}>关于我（Markdown）</Label>
+        <p className="text-xs text-muted-foreground">
+          会显示在你的公开个人主页，可以写更详细的自我介绍、经历或联系方式。
+        </p>
+        <Textarea
+          id={`${id}-aboutMd`}
+          value={form.aboutMd}
+          rows={8}
+          className="min-h-40 font-mono text-sm"
+          onChange={(event) => patch({ aboutMd: event.target.value })}
+          placeholder="支持 Markdown 语法……"
         />
       </div>
 
@@ -242,8 +261,8 @@ export function SiteProfileForm({ initial }: SiteProfileFormProps) {
           <div>
             <p className="text-sm font-medium">社交链接</p>
             <p className="text-xs text-muted-foreground">
-              可留空；显示在「关于」页，直接写完整地址。支持 https:// 与 mailto: 链接，
-              只填域名或邮箱也会自动补全协议；图标默认按地址识别，也可手动指定。
+              可留空；显示在你的公开主页。支持 https:// 与 mailto: 链接，只填域名或邮箱也会自动补全协议；
+              图标默认按地址识别，也可手动指定。
             </p>
           </div>
           <Button
@@ -349,9 +368,7 @@ export function SiteProfileForm({ initial }: SiteProfileFormProps) {
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-4">
-        <p className="text-xs text-muted-foreground">
-          {dirty ? "修改尚未保存" : "已是最新"}
-        </p>
+        <p className="text-xs text-muted-foreground">{dirty ? "修改尚未保存" : "已是最新"}</p>
         <div className="flex items-center gap-2">
           <Button
             type="button"
@@ -366,7 +383,7 @@ export function SiteProfileForm({ initial }: SiteProfileFormProps) {
           </Button>
           <Button type="submit" size="sm" className="rounded-full" disabled={!canSave}>
             {saving ? <Loader2Icon className="animate-spin" aria-hidden /> : <SaveIcon aria-hidden />}
-            {saving ? "保存中…" : "保存站点信息"}
+            {saving ? "保存中…" : "保存资料"}
           </Button>
         </div>
       </div>

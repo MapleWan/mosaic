@@ -24,7 +24,7 @@ export interface LoginResult {
  * 用户名不存在时的等成本 dummy hash（argon2id，参数与真实哈希一致）。
  * 目的是让“用户不存在”也走一遍完整校验，避免响应时间存在账号枚举侧信道。
  */
-const DUMMY_PASSWORD_HASH =
+export const DUMMY_PASSWORD_HASH =
   '$argon2id$v=19$m=19456,t=2,p=1$+Qz7GohkvUZyCnZJyObR2g$+EyvbKU46KBNKCxUb8I8q6iSEPLOMp0J/LcZfUwQ1qU';
 
 @Injectable()
@@ -35,13 +35,20 @@ export class AuthService {
   ) {}
 
   /**
-   * 单账号登录：用户名 / 密码错误统一返回同一句 401 文案，
+   * 站点用户登录：用户名 / 密码错误统一返回同一句 401 文案，
    * 不区分「用户不存在」与「密码错误」，避免账号枚举。
+   * 密码正确但账号被禁用时单独提示（此时不存在枚举风险）。
    */
   async login(input: LoginInput, meta: SessionMeta): Promise<LoginResult> {
     const user = await this.prisma.user.findUnique({
       where: { username: input.username },
-      select: { id: true, username: true, passwordHash: true },
+      select: {
+        id: true,
+        username: true,
+        displayName: true,
+        passwordHash: true,
+        disabledAt: true,
+      },
     });
 
     const passwordMatches = await verifyPassword(
@@ -54,6 +61,14 @@ export class AuthService {
         statusCode: 401,
         code: ErrorCode.UNAUTHORIZED,
         message: '用户名或密码错误',
+      });
+    }
+
+    if (user.disabledAt) {
+      throw new UnauthorizedException({
+        statusCode: 401,
+        code: ErrorCode.FORBIDDEN,
+        message: '账号已被禁用，请联系管理员',
       });
     }
 

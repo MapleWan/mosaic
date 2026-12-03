@@ -74,7 +74,7 @@ export function AvatarPicker({ value, onChange, siteName }: AvatarPickerProps) {
           </span>
         )}
         <div className="text-xs text-muted-foreground">
-          <p>头像会显示在「关于」页。</p>
+          <p>头像会显示在你的个人主页（关于我）。</p>
           <p className="mt-0.5">未选择时用站名首字占位。</p>
         </div>
       </div>

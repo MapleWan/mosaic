@@ -1,14 +1,14 @@
 import type { Metadata } from "next";
 import type { CSSProperties } from "react";
 import Link from "next/link";
-import { ExternalLinkIcon, GlobeIcon, Link2Icon, PencilIcon } from "lucide-react";
+import { ExternalLinkIcon, GlobeIcon, Link2Icon } from "lucide-react";
 
 import { EmptyState } from "@/components/post/empty-state";
 import { MarkdownRenderer } from "@/components/markdown/markdown-renderer";
 import { imageUrl } from "@/components/post/post-card";
 import { resolveSocialIcon, SocialLinkGlyph } from "@/components/social/social-icons";
 import { Button } from "@/components/ui/button";
-import { attempt, getAbout, getSiteSettingsSafe, getViewerSafe } from "@/lib/api/public";
+import { attempt, getAbout, getSiteSettingsSafe } from "@/lib/api/public";
 import { pageMetadata } from "@/lib/seo";
 import { cn } from "@/lib/utils";
 import { checkSocialLinkUrl } from "@maple/shared";
@@ -18,7 +18,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const description = settings.siteDescription?.trim() || "关于站点与作者。";
 
   return pageMetadata({
-    title: "关于",
+    title: "关于站点",
     description,
     path: "/about",
     siteName: settings.siteTitle?.trim() || "Mosaic",
@@ -26,9 +26,8 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function AboutPage() {
-  const [settings, viewer, aboutResult] = await Promise.all([
+  const [settings, aboutResult] = await Promise.all([
     getSiteSettingsSafe(),
-    getViewerSafe(),
     attempt(getAbout()),
   ]);
 
@@ -69,7 +68,7 @@ export default async function AboutPage() {
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-2 font-mono text-[0.65rem] tracking-[0.24em] text-muted-foreground uppercase">
             <GlobeIcon className="size-3.5" aria-hidden />
-            About
+            About Site
           </p>
           <h1 className="mt-2 font-serif text-[2rem] leading-tight font-semibold tracking-tight text-balance sm:text-[2.4rem]">
             {siteName}
@@ -77,38 +76,23 @@ export default async function AboutPage() {
           <p className="mt-2 max-w-2xl text-[0.98rem] leading-relaxed text-muted-foreground text-pretty">
             {tagline}
           </p>
-
-          {viewer.canEdit && (
-            <div className="mt-4">
-              <Button asChild variant="outline" size="sm" className="rounded-full">
-                <Link href="/settings">
-                  <PencilIcon className="size-4" aria-hidden />
-                  编辑资料
-                </Link>
-              </Button>
-            </div>
-          )}
         </div>
       </header>
 
       {!aboutResult.ok && (
         <p className="mt-6 rounded-[var(--radius-lg)] border border-amber-500/30 bg-amber-500/5 px-4 py-2.5 text-xs leading-relaxed text-amber-700 dark:text-amber-300">
-          关于接口暂时不可用，以下内容来自站点设置，可能不是最新。
+          关于站点接口暂时不可用，以下内容来自站点设置，可能不是最新。
         </p>
       )}
 
-      <section aria-label="关于正文" className="motion-reveal mt-10" style={{ "--motion-delay": "140ms" } as CSSProperties}>
+      <section aria-label="关于站点正文" className="motion-reveal mt-10" style={{ "--motion-delay": "140ms" } as CSSProperties}>
         {about.aboutMd?.trim() ? (
           <MarkdownRenderer content={about.aboutMd} />
         ) : (
           <EmptyState
             icon={<GlobeIcon className="size-5" />}
-            title="还没有填写关于内容"
-            description={
-              viewer.canEdit
-                ? "在站点设置里写一段自我介绍与建站说明，会显示在这里。"
-                : "站长还没有写自我介绍，先去看看文章吧。"
-            }
+            title="还没有填写站点介绍"
+            description="站点介绍由管理员在后台维护；想介绍自己，请去个人主页编辑「关于我」。"
             action={
               <Button asChild variant="outline" className="rounded-full">
                 <Link href="/">回到首页</Link>

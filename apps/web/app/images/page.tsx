@@ -5,10 +5,10 @@ import { ImagesIcon, SettingsIcon } from "lucide-react";
 import { ImageLibrary } from "@/components/images/image-library";
 import { PageError } from "@/components/layout/page-error";
 import { Button } from "@/components/ui/button";
-import { requireAdmin } from "@/lib/api/admin";
-import { attempt, getSpaces } from "@/lib/api/public";
+import { requireUser } from "@/lib/api/admin";
+import { attempt } from "@/lib/api/public";
 import { apiGet } from "@/lib/api/server";
-import type { ImageDto, Paginated } from "@maple/shared";
+import type { ImageDto, Paginated, SpaceDto } from "@maple/shared";
 
 export const metadata: Metadata = {
   title: "图片库",
@@ -17,7 +17,7 @@ export const metadata: Metadata = {
 };
 
 export default async function ImagesPage() {
-  const access = await requireAdmin("/images");
+  const access = await requireUser("/images");
   if (!access.ok) {
     return (
       <div className="mx-auto w-full max-w-4xl px-4 py-12 sm:px-6">
@@ -33,7 +33,7 @@ export default async function ImagesPage() {
 
   const [listResult, spacesResult] = await Promise.all([
     attempt(apiGet<Paginated<ImageDto>>("/images?page=1&pageSize=12")),
-    attempt(getSpaces()),
+    attempt(apiGet<SpaceDto[]>("/spaces?mine=true")),
   ]);
 
   const spaces = spacesResult.ok ? spacesResult.data : [];
@@ -57,7 +57,7 @@ export default async function ImagesPage() {
         <Button asChild variant="outline" size="sm" className="rounded-full self-start sm:self-auto">
           <Link href="/settings">
             <SettingsIcon aria-hidden />
-            站点设置
+            个人资料
           </Link>
         </Button>
       </header>

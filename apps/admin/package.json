@@ -1,0 +1,24 @@
+{
+  "name": "@maple/admin",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "vue-tsc --noEmit"
+  },
+  "dependencies": {
+    "@maple/shared": "workspace:*",
+    "vue": "^3.5.24",
+    "vue-router": "^4.6.3"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "@vitejs/plugin-vue": "^6.0.2",
+    "typescript": "6.0.3",
+    "vite": "^7.2.4",
+    "vue-tsc": "^3.2.1"
+  }
+}

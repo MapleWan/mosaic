@@ -90,6 +90,9 @@ export default async function EditPostPage({ params }: EditPostPageProps) {
   const post = postResult.data;
   const series = seriesResult.data;
 
+  // 只能编辑自己空间的文章：他人公开文章虽可读，但无权进编辑器，按不存在处理
+  if (post.canManage !== true) notFound();
+
   const seriesId = post.series
     ? (series.find((item) => item.slug === post.series?.slug)?.id ?? null)
     : null;
