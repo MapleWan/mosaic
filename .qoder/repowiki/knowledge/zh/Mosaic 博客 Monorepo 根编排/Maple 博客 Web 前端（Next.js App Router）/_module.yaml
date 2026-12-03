@@ -1,9 +1,0 @@
-schema_version: 1
-module_path: web
-title: Maple 博客 Web 前端（Next.js App Router）
-scope:
-    - apps/web/
-source_files: []
-depends_on: []
-related_to:
-    - path: api

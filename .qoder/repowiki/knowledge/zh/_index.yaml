@@ -3,11 +3,11 @@ schema_version: 1
 locale: zh-CN
 branch: main
 nodes_managed: true
-exported_at: "2026-12-03T03:15:19Z"
+exported_at: "2026-12-03T13:29:45Z"
 modules:
     "":
-        dir_name: Mosaic 博客 Monorepo 根编排
-        title: Mosaic 博客 Monorepo 根编排
+        dir_name: Maple Monorepo 根编排层
+        title: Maple Monorepo 根编排层
         scope:
             - README.md
             - .gitignore
@@ -58,8 +58,9 @@ modules:
         children: []
         depends_on: []
         related_to:
-            - path: api/common_infrastructure
             - path: api/database_schema
+            - path: api/images_module
+            - path: web/lib_utils
     api/common_infrastructure:
         dir_name: NestJS API 启动引导与横切基础设施
         title: NestJS API 启动引导与横切基础设施
@@ -71,8 +72,8 @@ modules:
         children: []
         depends_on: []
         related_to:
-            - path: api/auth_module
             - path: api/database_schema
+            - path: shared
     api/database_schema:
         dir_name: Prisma 数据模型与数据库迁移
         title: Prisma 数据模型与数据库迁移
@@ -84,15 +85,6 @@ modules:
         related_to:
             - path: api/auth_module
             - path: api/common_infrastructure
-            - path: api/images_module
-            - path: api/import_module
-            - path: api/search_module
-            - path: api/series_module
-            - path: api/settings_module
-            - path: api/share_module
-            - path: api/spaces_module
-            - path: api/tags_module
-            - path: infra
     api/images_module:
         dir_name: 图片库与对象存储模块
         title: 图片库与对象存储模块
@@ -102,9 +94,8 @@ modules:
         children: []
         depends_on: []
         related_to:
-            - path: api/database_schema
-            - path: api/posts_module
-            - path: web/next_routes
+            - path: api/auth_module
+            - path: web/lib_utils
     api/import_module:
         dir_name: Markdown 批量导入模块
         title: Markdown 批量导入模块
@@ -114,9 +105,8 @@ modules:
         children: []
         depends_on: []
         related_to:
-            - path: api/database_schema
-            - path: api/posts_module
             - path: api/search_module
+            - path: web/lib_utils
     api/posts_module:
         dir_name: 文章（Posts）领域模块
         title: 文章（Posts）领域模块
@@ -126,13 +116,12 @@ modules:
         children: []
         depends_on: []
         related_to:
-            - path: api/images_module
-            - path: api/import_module
             - path: api/search_module
             - path: api/series_module
             - path: api/share_module
+            - path: api/spaces_module
             - path: api/tags_module
-            - path: web/next_routes
+            - path: web/lib_utils
     api/search_module:
         dir_name: PostgreSQL 全文搜索模块
         title: PostgreSQL 全文搜索模块
@@ -142,10 +131,10 @@ modules:
         children: []
         depends_on: []
         related_to:
-            - path: api/database_schema
             - path: api/import_module
             - path: api/posts_module
-            - path: web/next_routes
+            - path: infra
+            - path: web/lib_utils
     api/series_module:
         dir_name: 系列（专栏）管理模块
         title: 系列（专栏）管理模块
@@ -155,9 +144,8 @@ modules:
         children: []
         depends_on: []
         related_to:
-            - path: api/database_schema
             - path: api/posts_module
-            - path: web/next_routes
+            - path: web/lib_utils
     api/settings_module:
         dir_name: 站点设置与 About_Sitemap 管理模块
         title: 站点设置与 About/Sitemap 管理模块
@@ -167,8 +155,7 @@ modules:
         children: []
         depends_on: []
         related_to:
-            - path: api/database_schema
-            - path: web/next_routes
+            - path: web/lib_utils
     api/share_module:
         dir_name: 文章分享链接与私密内容公开读取
         title: 文章分享链接与私密内容公开读取
@@ -178,9 +165,8 @@ modules:
         children: []
         depends_on: []
         related_to:
-            - path: api/database_schema
             - path: api/posts_module
-            - path: web/next_routes
+            - path: web/lib_utils
     api/spaces_module:
         dir_name: 空间（Space）资源管理模块
         title: 空间（Space）资源管理模块
@@ -190,8 +176,8 @@ modules:
         children: []
         depends_on: []
         related_to:
-            - path: api/database_schema
-            - path: web/next_routes
+            - path: api/posts_module
+            - path: web/lib_utils
     api/tags_module:
         dir_name: 空间标签查询模块
         title: 空间标签查询模块
@@ -201,9 +187,8 @@ modules:
         children: []
         depends_on: []
         related_to:
-            - path: api/database_schema
             - path: api/posts_module
-            - path: web/next_routes
+            - path: web/lib_utils
     infra:
         dir_name: PostgreSQL 自定义镜像与中文检索初始化
         title: PostgreSQL 自定义镜像与中文检索初始化
@@ -214,20 +199,20 @@ modules:
         children: []
         depends_on: []
         related_to:
-            - path: api/database_schema
+            - path: api/search_module
     shared:
-        dir_name: 前后端共享数据契约库（Zod Schema）
-        title: 前后端共享数据契约库（Zod Schema）
+        dir_name: 前后端共享契约包 (@maple_shared)
+        title: 前后端共享契约包 (@maple/shared)
         scope:
             - packages/shared/
         source_files: []
         children: []
         depends_on: []
         related_to:
-            - path: web/lib_utils
+            - path: api/common_infrastructure
     web:
-        dir_name: Maple 博客 Web 前端（Next.js App Router）
-        title: Maple 博客 Web 前端（Next.js App Router）
+        dir_name: Maple Web 前端应用（Next.js App Router）
+        title: Maple Web 前端应用（Next.js App Router）
         scope:
             - apps/web/
         source_files: []
@@ -247,7 +232,16 @@ modules:
         children: []
         depends_on: []
         related_to:
-            - path: shared
+            - path: api/auth_module
+            - path: api/images_module
+            - path: api/import_module
+            - path: api/posts_module
+            - path: api/search_module
+            - path: api/series_module
+            - path: api/settings_module
+            - path: api/share_module
+            - path: api/spaces_module
+            - path: api/tags_module
     web/next_routes:
         dir_name: Next.js App Router 页面路由与布局
         title: Next.js App Router 页面路由与布局
@@ -256,20 +250,22 @@ modules:
         source_files: []
         children: []
         depends_on: []
-        related_to:
-            - path: api/images_module
-            - path: api/posts_module
-            - path: api/search_module
-            - path: api/series_module
-            - path: api/settings_module
-            - path: api/share_module
-            - path: api/spaces_module
-            - path: api/tags_module
+        related_to: []
     web/shared_components:
-        dir_name: Web 端共享 UI 与业务组件库
-        title: Web 端共享 UI 与业务组件库
+        dir_name: Web 前端共享组件库
+        title: Web 前端共享组件库
         scope:
             - apps/web/components/
+        source_files: []
+        children:
+            - web/shared_components/social_icons
+        depends_on: []
+        related_to: []
+    web/shared_components/social_icons:
+        dir_name: 社交链接图标组件
+        title: 社交链接图标组件
+        scope:
+            - apps/web/components/social/
         source_files: []
         children: []
         depends_on: []

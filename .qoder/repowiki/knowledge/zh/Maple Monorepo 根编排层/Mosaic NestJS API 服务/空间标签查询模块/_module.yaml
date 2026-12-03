@@ -1,0 +1,10 @@
+schema_version: 1
+module_path: api/tags_module
+title: 空间标签查询模块
+scope:
+    - apps/api/src/modules/tags/
+source_files: []
+depends_on: []
+related_to:
+    - path: api/posts_module
+    - path: web/lib_utils

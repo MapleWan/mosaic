@@ -7,14 +7,18 @@
 - [apps/web/Dockerfile](file://apps/web/Dockerfile)
 - [docker/postgres/Dockerfile](file://docker/postgres/Dockerfile)
 - [docker/postgres/init/00-extensions.sql](file://docker/postgres/init/00-extensions.sql)
+- [scripts/prepare-data-dir.sh](file://scripts/prepare-data-dir.sh)
+- [scripts/use-env.sh](file://scripts/use-env.sh)
+- [package.json](file://package.json)
 </cite>
 
 ## 更新摘要
 **变更内容**   
-- 新增 IMAGE_NAMESPACE 环境变量支持，允许自定义镜像命名空间（默认 mosaic）
-- 引入 COMPOSE_PROJECT_NAME 环境变量实现环境隔离，避免不同环境间的容器冲突
-- 完善服务依赖关系，所有服务都使用健康检查确保启动顺序正确
-- 增强构建参数配置，支持 NPM_REGISTRY、GITHUB_CODELOAD_BASE、DEBIAN_MIRROR 等构建优化参数
+- 新增开发/生产环境分离机制，使用不同命名空间（maple vs mosaic）和数据目录隔离
+- 数据持久化策略从 Docker named volumes 改为 bind mounts 使用 $DATA_DIR，防止 docker compose down 时误删数据
+- 新增环境变量管理和配置文件切换脚本，支持 .env.develop 和 .env.production
+- 新增数据目录准备脚本，自动创建和配置宿主机数据目录权限
+- 更新所有相关配置表格和说明以反映新的环境分离和数据持久化策略
 
 ## 目录
 
@@ -31,9 +35,9 @@
 
 ## 简介
 
-本项目采用多服务容器化部署，包含 PostgreSQL、对象存储、NestJS API 与 Next.js Web 应用。编排通过 `docker-compose.yml` 完成，API 与 Web 使用独立的多阶段 Dockerfile，PostgreSQL 使用自定义镜像安装 `pgvector` 与中文分词插件。文档重点说明服务定义、网络通信、数据卷挂载、环境变量注入、健康检查、端口映射、日志与资源限制等关键配置。
+本项目采用多服务容器化部署，包含 PostgreSQL、对象存储、NestJS API 与 Next.js Web 应用。编排通过 `docker-compose.yml` 完成，支持开发/生产环境分离，API 与 Web 使用独立的多阶段 Dockerfile，PostgreSQL 使用自定义镜像安装 `pgvector` 与中文分词插件。文档重点说明服务定义、网络通信、数据卷挂载、环境变量注入、健康检查、端口映射、日志与资源限制等关键配置。
 
-**更新** 新增 IMAGE_NAMESPACE 变量支持、COMPOSE_PROJECT_NAME 环境隔离和增强的服务依赖健康检查机制。
+**更新** 新增开发/生产环境分离机制，使用不同命名空间和数据目录隔离，数据持久化策略从 Docker named volumes 改为 bind mounts，提供完整的环境变量管理和数据目录准备工具。
 
 ## 项目结构
 
@@ -44,6 +48,8 @@
 - Web 镜像：`apps/web/Dockerfile`
 - PostgreSQL 镜像：`docker/postgres/Dockerfile`
 - 数据库初始化脚本：`docker/postgres/init/00-extensions.sql`
+- 数据目录准备脚本：`scripts/prepare-data-dir.sh`
+- 环境变量管理脚本：`scripts/use-env.sh`
 
 ```mermaid
 graph TB
@@ -52,12 +58,14 @@ A --> C["数据库初始化服务<br/>db-init"]
 A --> D["对象存储服务<br/>rustfs"]
 A --> E["NestJS API 服务<br/>api"]
 A --> F["Next.js Web 服务<br/>web"]
-B --> G["数据卷<br/>pgdata"]
-D --> H["数据卷<br/>rustfs-data"]
-D --> I["日志卷<br/>rustfs-logs"]
+A --> G["种子数据服务<br/>seed"]
+B --> H["数据目录<br/>$DATA_DIR/postgres"]
+D --> I["数据目录<br/>$DATA_DIR/rustfs/data"]
+D --> J["日志目录<br/>$DATA_DIR/rustfs/logs"]
 E --> B
 E --> D
 F --> E
+G --> E
 ```
 
 **图表来源**  
@@ -68,38 +76,23 @@ F --> E
 
 ## 核心组件
 
-### 项目配置与环境隔离
-
-项目通过三个关键环境变量实现灵活的环境管理：
-
-| 环境变量 | 默认值 | 作用 | 示例用法 |
-|---|---|---|---|
-| `COMPOSE_PROJECT_NAME` | `mosaic` | 容器和网络名前缀，实现环境隔离 | `export COMPOSE_PROJECT_NAME=dev-mosaic` |
-| `IMAGE_NAMESPACE` | `mosaic` | 自定义镜像命名空间 | `export IMAGE_NAMESPACE=mycompany` |
-| `DOCKER_PLATFORM` | `linux/arm64` | 动态平台检测，支持跨平台构建 | `export DOCKER_PLATFORM=linux/amd64` |
-
-**更新** 新增环境变量支持，提供更灵活的环境管理能力。
-
-**章节来源**  
-- [docker-compose.yml:12-31](file://docker-compose.yml#L12-L31)
-
 ### PostgreSQL 服务
 
-PostgreSQL 使用自定义镜像，支持动态平台检测，默认 `linux/arm64`（Apple Silicon），可通过 `DOCKER_PLATFORM` 环境变量覆盖为 `linux/amd64`（x86_64 云服务器）。通过环境变量注入数据库用户、密码与库名。数据持久化到宿主机目录，初始化脚本挂载到 `/docker-entrypoint-initdb.d`。健康检查使用 `pg_isready`，避免在数据库未就绪时启动其他服务。
+PostgreSQL 使用自定义镜像，支持动态平台检测，默认 `linux/arm64`（Apple Silicon），可通过 `DOCKER_PLATFORM` 环境变量覆盖为 `linux/amd64`（x86_64 云服务器）。通过环境变量注入数据库用户、密码与库名。数据持久化到宿主机目录 `$DATA_DIR/postgres`，使用 bind mount 而非 Docker named volumes，确保数据在 `docker compose down` 时不会被删除。初始化脚本挂载到 `/docker-entrypoint-initdb.d`。健康检查使用 `pg_isready`，避免在数据库未就绪时启动其他服务。
 
 | 配置项 | 值或行为 | 说明 |
 |---|---|---|
-| 镜像 | `${IMAGE_NAMESPACE:-mosaic}/postgres:pg16-zhparser-pgvector` | 支持自定义命名空间 |
+| 镜像 | `${IMAGE_NAMESPACE:-mosaic}/postgres:pg16-zhparser-pgvector` | 内置 pgvector 与 zhparser，命名空间可配置 |
 | 平台 | `${DOCKER_PLATFORM:-linux/arm64}` | 动态平台检测，默认 Apple Silicon |
 | 构建参数 | `PGVECTOR_TAG`、`PG_MAJOR`、`GITHUB_CODELOAD_BASE`、`DEBIAN_MIRROR` | 构建期配置 |
 | 环境变量 | `POSTGRES_USER`、`POSTGRES_PASSWORD`、`POSTGRES_DB` | 缺失时由 compose 报错 |
-| 数据卷 | `${DATA_DIR:-${HOME}/mosaic/data}/postgres:/var/lib/postgresql/data` | 宿主机目录持久化 |
+| 数据卷 | `${DATA_DIR:-${HOME}/mosaic/data}/postgres:/var/lib/postgresql/data` | bind mount 到宿主机目录 |
 | 初始化脚本 | `./docker/postgres/init:/docker-entrypoint-initdb.d:ro` | 首次 initdb 执行 |
 | 端口 | `127.0.0.1:5432:5432` | 仅回环暴露 |
 | 健康检查 | `pg_isready` | 间隔 5 秒，重试 20 次 |
 | 重启策略 | `unless-stopped` | 非手动停止自动重启 |
 
-**更新** 新增 IMAGE_NAMESPACE 支持和增强的健康检查配置。
+**更新** 新增 bind mount 数据持久化策略，支持开发/生产环境数据隔离。
 
 **章节来源**  
 - [docker-compose.yml:37-67](file://docker-compose.yml#L37-L67)
@@ -110,14 +103,14 @@ PostgreSQL 使用自定义镜像，支持动态平台检测，默认 `linux/arm6
 
 | 配置项 | 值或行为 | 说明 |
 |---|---|---|
-| 镜像 | `${IMAGE_NAMESPACE:-mosaic}/postgres:pg16-zhparser-pgvector` | 与 postgres 一致，支持自定义命名空间 |
+| 镜像 | `${IMAGE_NAMESPACE:-mosaic}/postgres:pg16-zhparser-pgvector` | 与 postgres 一致 |
 | 平台 | `${DOCKER_PLATFORM:-linux/arm64}` | 与 postgres 保持一致 |
 | 依赖 | `postgres` 健康 | 确保数据库可用 |
 | 环境变量 | `PGPASSWORD` | 免交互登录 |
 | 命令 | `psql -f /init/00-extensions.sql` | 执行初始化脚本 |
 | 重启策略 | `no` | 执行完成后退出 |
 
-**更新** 新增 IMAGE_NAMESPACE 支持和完善的服务依赖配置。
+**更新** 新增命名空间支持，与 postgres 服务保持一致。
 
 **章节来源**  
 - [docker-compose.yml:72-94](file://docker-compose.yml#L72-L94)
@@ -125,31 +118,30 @@ PostgreSQL 使用自定义镜像，支持动态平台检测，默认 `linux/arm6
 
 ### RustFS 对象存储
 
-RustFS 提供 S3 兼容接口，API 通过容器内服务名访问。控制台默认关闭，可通过环境变量开启。数据与日志分别持久化到宿主机目录。健康检查调用本地 `/health` 端点。
+RustFS 提供 S3 兼容接口，API 通过容器内服务名访问。控制台默认关闭，可通过环境变量开启。数据与日志分别持久化到 `$DATA_DIR/rustfs/data` 与 `$DATA_DIR/rustfs/logs`，使用 bind mount 确保数据安全。健康检查调用本地 `/health` 端点。
 
 | 配置项 | 值或行为 | 说明 |
 |---|---|---|
 | 镜像 | `rustfs/rustfs:1.0.7` | S3 兼容对象存储 |
 | 平台 | `${DOCKER_PLATFORM:-linux/arm64}` | 动态平台检测 |
 | 环境变量 | `RUSTFS_ACCESS_KEY`、`RUSTFS_SECRET_KEY`、`RUSTFS_ADDRESS`、`RUSTFS_CONSOLE_ADDRESS` | 凭据与监听地址 |
-| 数据卷 | `${DATA_DIR:-${HOME}/mosaic/data}/rustfs/data:/data` | 对象数据 |
-| 日志卷 | `${DATA_DIR:-${HOME}/mosaic/data}/rustfs/logs:/logs` | 运行日志 |
+| 数据卷 | `${DATA_DIR:-${HOME}/mosaic/data}/rustfs/data:/data` | bind mount 到宿主机目录 |
+| 日志卷 | `${DATA_DIR:-${HOME}/mosaic/data}/rustfs/logs:/logs` | bind mount 到宿主机目录 |
 | 端口 | `127.0.0.1:9000:9000`、`127.0.0.1:9001:9001` | API 与控制台 |
 | 健康检查 | `curl http://127.0.0.1:9000/health` | 间隔 10 秒 |
 | 重启策略 | `unless-stopped` | 非手动停止自动重启 |
 
-**更新** 新增动态平台检测支持和数据卷路径优化。
+**更新** 新增 bind mount 数据持久化策略，支持开发/生产环境数据隔离。
 
 **章节来源**  
 - [docker-compose.yml:99-125](file://docker-compose.yml#L99-L125)
 
 ### NestJS API 服务
 
-API 服务基于 `apps/api/Dockerfile` 构建，支持动态平台检测和 npm 镜像源配置。运行期通过环境变量连接 PostgreSQL 与 RustFS。健康检查只校验 API 自身状态，不将对象存储不可用视为失败，避免无限重启。
+API 服务基于 `apps/api/Dockerfile` 构建，支持动态平台检测和 npm 镜像源配置。运行期通过环境变量连接 PostgreSQL 与 RustFS。健康检查只校验 API 自身状态，不将对象存储不可用视为失败，避免无限重启。使用 `profiles: ["app"]` 控制是否在生产环境中启用。
 
 | 配置项 | 值或行为 | 说明 |
 |---|---|---|
-| 镜像 | `${IMAGE_NAMESPACE:-mosaic}/api` | 支持自定义命名空间 |
 | 构建上下文 | 仓库根目录 | `context: .` |
 | Dockerfile | `apps/api/Dockerfile` | 多阶段构建 |
 | 构建参数 | `NPM_REGISTRY` | npm 镜像源配置 |
@@ -159,36 +151,38 @@ API 服务基于 `apps/api/Dockerfile` 构建，支持动态平台检测和 npm 
 | 健康检查 | 调用 `/api/health` | 间隔 30 秒 |
 | 依赖 | `postgres`、`db-init`、`rustfs` | 按健康或完成状态等待 |
 | 重启策略 | `unless-stopped` | 非手动停止自动重启 |
+| Profile | `app` | 仅在 app profile 中启用 |
 
-**更新** 新增 IMAGE_NAMESPACE 支持、npm 镜像源配置和增强的服务依赖健康检查。
+**更新** 新增 profile 控制和命名空间支持。
 
 **章节来源**  
 - [docker-compose.yml:130-185](file://docker-compose.yml#L130-L185)
 
-### Seed 初始化服务
+### 种子数据服务
 
-Seed 服务负责写入站长账号与初始站点设置，是幂等操作，可重复执行。它复用 api Dockerfile 的 build 阶段，与 api 的 runtime 镜像分开命名，避免互相覆盖。
+`seed` 服务用于写入站长账号与初始站点设置，复用 api Dockerfile 的 build 阶段。它依赖 api 服务的健康状态，确保迁移已完成后再执行种子数据写入。该服务也是幂等的，可重复执行。
 
 | 配置项 | 值或行为 | 说明 |
 |---|---|---|
 | 镜像 | `${IMAGE_NAMESPACE:-mosaic}/api-seed` | 复用 api 构建阶段 |
-| 构建目标 | `build` | 使用 api 的 build 阶段 |
-| 依赖 | `postgres` 健康、`api` 健康 | 确保数据库和迁移就绪 |
+| 平台 | `${DOCKER_PLATFORM:-linux/arm64}` | 动态平台检测 |
+| 环境变量 | `NODE_ENV`、`DATABASE_URL`、`ADMIN_USERNAME`、`ADMIN_PASSWORD`、`SHARE_SECRET` | 种子数据配置 |
 | 命令 | `pnpm --filter @maple/api exec prisma db seed` | 执行种子数据 |
+| 依赖 | `postgres`、`api` | 确保数据库和 API 可用 |
 | 重启策略 | `no` | 执行完成后退出 |
+| Profile | `app` | 仅在 app profile 中启用 |
 
-**更新** 新增 IMAGE_NAMESPACE 支持和完善的服务依赖配置。
+**更新** 新增种子数据服务，支持开发/生产环境分离。
 
 **章节来源**  
 - [docker-compose.yml:195-220](file://docker-compose.yml#L195-L220)
 
 ### Next.js Web 服务
 
-Web 服务基于 `apps/web/Dockerfile` 构建，使用 standalone 产物。构建期必须传入 `NEXT_PUBLIC_SITE_URL` 与 `API_INTERNAL_URL`，否则 rewrites 会退化为容器内不可达地址。运行期同名变量用于服务端直连 API。
+Web 服务基于 `apps/web/Dockerfile` 构建，使用 standalone 产物。构建期必须传入 `NEXT_PUBLIC_SITE_URL` 与 `API_INTERNAL_URL`，否则 rewrites 会退化为容器内不可达地址。运行期同名变量用于服务端直连 API。使用 `profiles: ["app"]` 控制是否在生产环境中启用。
 
 | 配置项 | 值或行为 | 说明 |
 |---|---|---|
-| 镜像 | `${IMAGE_NAMESPACE:-mosaic}/web` | 支持自定义命名空间 |
 | 构建上下文 | 仓库根目录 | `context: .` |
 | Dockerfile | `apps/web/Dockerfile` | 多阶段构建 |
 | 构建参数 | `NEXT_PUBLIC_SITE_URL`、`API_INTERNAL_URL`、`NPM_REGISTRY` | 构建期烘焙 |
@@ -198,8 +192,9 @@ Web 服务基于 `apps/web/Dockerfile` 构建，使用 standalone 产物。构�
 | 健康检查 | 请求首页返回 200 | 间隔 30 秒 |
 | 依赖 | `api` 健康 | 确保后端可用 |
 | 重启策略 | `unless-stopped` | 非手动停止自动重启 |
+| Profile | `app` | 仅在 app profile 中启用 |
 
-**更新** 新增 IMAGE_NAMESPACE 支持、npm 镜像源配置和增强的服务依赖健康检查。
+**更新** 新增 profile 控制和命名空间支持。
 
 **章节来源**  
 - [docker-compose.yml:225-251](file://docker-compose.yml#L225-L251)
@@ -216,11 +211,24 @@ Web["web:3000"]
 Api["api:3001"]
 Postgres["postgres:5432"]
 Rustfs["rustfs:9000"]
+Seed["seed"]
+end
+subgraph "宿主机文件系统"
+DataDir["$DATA_DIR"]
+PgData["postgres/"]
+RustfsData["rustfs/data/"]
+RustfsLogs["rustfs/logs/"]
 end
 Browser --> Web
 Web --> Api
 Api --> Postgres
 Api --> Rustfs
+Seed --> Api
+Postgres --> DataDir
+Rustfs --> DataDir
+DataDir --> PgData
+DataDir --> RustfsData
+DataDir --> RustfsLogs
 ```
 
 **图表来源**  
@@ -312,6 +320,35 @@ Ldconfig --> Ready(["镜像就绪"])
 **章节来源**  
 - [docker/postgres/init/00-extensions.sql:1-83](file://docker/postgres/init/00-extensions.sql#L1-L83)
 
+### 数据目录准备脚本
+
+`scripts/prepare-data-dir.sh` 脚本负责创建和管理数据目录，确保容器内的非 root 进程能够正确写入数据。脚本会自动创建三个目录：`$DATA_DIR/postgres`、`$DATA_DIR/rustfs/data`、`$DATA_DIR/rustfs/logs`，并设置正确的属主和权限。
+
+| 功能 | 描述 |
+|---|---|
+| 目录创建 | 自动创建 postgres、rustfs/data、rustfs/logs 目录 |
+| 权限设置 | postgres 目录属主设为 uid 999，权限 0700；RustFS 目录权限 0777 |
+| 环境支持 | 支持 --env-file 参数读取不同环境的 DATA_DIR 配置 |
+| SELinux 兼容 | 检测并提示 SELinux 相关配置 |
+| 提权处理 | 自动尝试 sudo 提权，无提权能力时降级处理 |
+
+**章节来源**  
+- [scripts/prepare-data-dir.sh:1-195](file://scripts/prepare-data-dir.sh#L1-L195)
+
+### 环境变量管理脚本
+
+`scripts/use-env.sh` 脚本用于切换宿主机侧的环境配置，支持 develop 和 production 两种模式。脚本会将对应环境的配置文件复制到 `.env`，并在覆盖前自动备份原文件。
+
+| 功能 | 描述 |
+|---|---|
+| 环境切换 | 支持 develop 和 production 两种环境配置 |
+| 安全备份 | 覆盖前自动备份原 `.env` 为 `.env.bak` |
+| 权限设置 | 设置 `.env` 文件权限为 600 |
+| 错误处理 | 找不到配置文件时给出明确错误提示 |
+
+**章节来源**  
+- [scripts/use-env.sh:1-52](file://scripts/use-env.sh#L1-L52)
+
 ## 依赖关系分析
 
 ```mermaid
@@ -325,10 +362,10 @@ Seed --> Postgres
 ```
 
 **图表来源**  
-- [docker-compose.yml:75-251](file://docker-compose.yml#L75-L251)
+- [docker-compose.yml:72-251](file://docker-compose.yml#L72-L251)
 
 **章节来源**  
-- [docker-compose.yml:75-251](file://docker-compose.yml#L75-L251)
+- [docker-compose.yml:72-251](file://docker-compose.yml#L72-L251)
 
 ## 性能与构建优化
 
@@ -340,10 +377,10 @@ Seed --> Postgres
 - **非 root 用户**：API 与 Web 均以 uid 1001 运行，降低权限风险。
 - **动态平台检测**：通过 DOCKER_PLATFORM 环境变量支持跨平台构建，默认 linux/arm64。
 - **构建参数优化**：支持 NPM_REGISTRY、GITHUB_CODELOAD_BASE、DEBIAN_MIRROR 等构建参数优化下载速度。
-- **镜像命名空间**：通过 IMAGE_NAMESPACE 支持自定义镜像命名空间，便于企业环境管理。
-- **项目隔离**：通过 COMPOSE_PROJECT_NAME 实现不同环境的容器和网络隔离。
+- **Profile 控制**：通过 profiles 控制 api、web、seed 服务的启用，支持开发/生产环境分离。
+- **数据目录优化**：bind mount 方式避免 Docker named volumes 的数据丢失风险。
 
-**更新** 新增镜像命名空间和项目隔离功能，进一步提升构建效率和环境管理能力。
+**更新** 新增 Profile 控制和数据目录优化功能。
 
 ## 运维与安全配置
 
@@ -383,11 +420,13 @@ Seed --> Postgres
 
 | 卷名 | 挂载路径 | 用途 |
 |---|---|---|
-| `${DATA_DIR:-${HOME}/mosaic/data}/postgres` | `/var/lib/postgresql/data` | PostgreSQL 数据持久化 |
-| `${DATA_DIR:-${HOME}/mosaic/data}/rustfs/data` | `/data` | RustFS 对象数据 |
-| `${DATA_DIR:-${HOME}/mosaic/data}/rustfs/logs` | `/logs` | RustFS 运行日志 |
+| `${DATA_DIR:-${HOME}/mosaic/data}/postgres` | `/var/lib/postgresql/data` | PostgreSQL 数据持久化（bind mount） |
+| `${DATA_DIR:-${HOME}/mosaic/data}/rustfs/data` | `/data` | RustFS 对象数据（bind mount） |
+| `${DATA_DIR:-${HOME}/mosaic/data}/rustfs/logs` | `/logs` | RustFS 运行日志（bind mount） |
 | `./docker/postgres/init` | `/docker-entrypoint-initdb.d` | 首次 initdb 初始化脚本 |
 | `./docker/postgres/init` | `/init` | db-init 服务执行脚本 |
+
+**更新** 数据卷从 Docker named volumes 改为 bind mounts，使用 $DATA_DIR 环境变量。
 
 **章节来源**  
 - [docker-compose.yml:53-57](file://docker-compose.yml#L53-L57)
@@ -402,16 +441,15 @@ Seed --> Postgres
 | RustFS | `RUSTFS_ACCESS_KEY`、`RUSTFS_SECRET_KEY`、`RUSTFS_ADDRESS` | 凭据与监听地址 |
 | API | `DATABASE_URL`、`S3_ENDPOINT`、`SITE_URL`、`ADMIN_USERNAME`、`ADMIN_PASSWORD` | 数据库、对象存储与站点配置 |
 | Web | `NEXT_PUBLIC_SITE_URL`、`API_INTERNAL_URL` | 构建期站点地址与内部 API 地址 |
-| 全局 | `DOCKER_PLATFORM`、`IMAGE_NAMESPACE`、`COMPOSE_PROJECT_NAME` | 平台检测、镜像命名空间、项目隔离 |
+| 全局 | `DOCKER_PLATFORM`、`COMPOSE_PROJECT_NAME`、`IMAGE_NAMESPACE`、`DATA_DIR` | 平台检测、项目命名、镜像命名空间、数据目录 |
 
-**更新** 新增 IMAGE_NAMESPACE 和 COMPOSE_PROJECT_NAME 环境变量支持。
+**更新** 新增 COMPOSE_PROJECT_NAME、IMAGE_NAMESPACE、DATA_DIR 等环境变量支持。
 
 **章节来源**  
 - [docker-compose.yml:49-52](file://docker-compose.yml#L49-L52)
 - [docker-compose.yml:102-111](file://docker-compose.yml#L102-L111)
 - [docker-compose.yml:140-167](file://docker-compose.yml#L140-L167)
 - [docker-compose.yml:240-245](file://docker-compose.yml#L240-L245)
-- [docker-compose.yml:12-31](file://docker-compose.yml#L12-L31)
 
 ### 安全最佳实践
 
@@ -422,10 +460,11 @@ Seed --> Postgres
 - 健康检查不将外部存储不可用作为失败条件，防止无限重启。
 - 支持动态平台检测，避免 QEMU 模拟的性能损耗。
 - 构建参数可配置，支持不同环境的下载源优化。
-- 镜像命名空间支持，便于企业环境下的镜像管理。
-- 项目隔离机制，避免不同环境间的容器冲突。
+- 使用 bind mount 替代 Docker named volumes，防止数据意外删除。
+- 数据目录权限严格控制，postgres 目录权限 0700，RustFS 目录权限 0777。
+- Profile 控制服务启用，支持开发/生产环境分离。
 
-**更新** 新增镜像命名空间和项目隔离的安全考虑。
+**更新** 新增 bind mount 数据安全和 Profile 控制的安全考虑。
 
 ## 故障排查指南
 
@@ -440,23 +479,25 @@ Seed --> Postgres
 | RustFS 健康检查失败 | 控制台或 API 未就绪 | 检查端口绑定与健康检查 URL |
 | 平台不匹配 | 未在 .env 设置 DOCKER_PLATFORM | 云服务器设置 `DOCKER_PLATFORM=linux/amd64` |
 | 构建速度慢 | 下载源问题 | 设置 `NPM_REGISTRY`、`GITHUB_CODELOAD_BASE`、`DEBIAN_MIRROR` |
-| 镜像命名冲突 | 未设置 IMAGE_NAMESPACE | 设置 `IMAGE_NAMESPACE=mycompany` 避免冲突 |
-| 容器网络冲突 | 未设置 COMPOSE_PROJECT_NAME | 设置 `COMPOSE_PROJECT_NAME=dev-mosaic` 实现环境隔离 |
+| 数据目录权限错误 | 未运行 prepare-data-dir.sh | 执行 `bash scripts/prepare-data-dir.sh` |
+| 环境配置冲突 | 使用了错误的 .env 文件 | 使用 `bash scripts/use-env.sh develop|production` 切换 |
+| 服务未启动 | 未启用 app profile | 使用 `COMPOSE_PROFILES=app` 或指定服务名 |
 
-**更新** 新增镜像命名空间和项目隔离相关的故障排查。
+**更新** 新增数据目录权限、环境配置和服务启用的故障排查。
 
 **章节来源**  
 - [docker-compose.yml:49-52](file://docker-compose.yml#L49-L52)
-- [docker-compose.yml:75-94](file://docker-compose.yml#L75-L94)
+- [docker-compose.yml:72-94](file://docker-compose.yml#L72-L94)
 - [docker-compose.yml:140-167](file://docker-compose.yml#L140-L167)
 - [docker-compose.yml:240-245](file://docker-compose.yml#L240-L245)
 - [docker-compose.yml:119-124](file://docker-compose.yml#L119-L124)
-- [docker-compose.yml:12-31](file://docker-compose.yml#L12-L31)
+- [scripts/prepare-data-dir.sh:1-195](file://scripts/prepare-data-dir.sh#L1-L195)
+- [scripts/use-env.sh:1-52](file://scripts/use-env.sh#L1-L52)
 
 ## 结论
 
 本项目通过 `docker-compose.yml` 统一管理 PostgreSQL、对象存储、API 与 Web 服务，结合多阶段 Dockerfile 实现构建优化与安全运行。PostgreSQL 自定义镜像安装 `pgvector` 与 zhparser，配合幂等初始化脚本保障扩展可用。健康检查、端口绑定、数据卷与环境变量共同构成稳定的容器编排基础。
 
-**更新** 新增的 IMAGE_NAMESPACE 变量支持允许企业环境自定义镜像命名空间，COMPOSE_PROJECT_NAME 实现环境隔离避免容器冲突，增强的服务依赖健康检查确保启动顺序正确。这些改进提升了项目的可维护性、安全性和部署灵活性。运维时应关注环境变量完整性、健康检查状态、平台配置、镜像命名空间和项目隔离配置，以便快速定位和解决问题。
+**更新** 新增的开发/生产环境分离机制通过不同命名空间（maple vs mosaic）和数据目录隔离实现，bind mount 数据持久化策略确保数据安全性，环境变量管理和数据目录准备脚本提供了完整的运维工具链。开发时使用 `maple/*` 镜像组和 `~/mosaic/data-develop` 数据目录，生产时使用 `mosaic/*` 镜像组和 `~/mosaic/data` 数据目录，两套环境完全隔离，互不影响。运维时应关注环境变量完整性、健康检查状态、平台配置、数据目录权限和日志输出，以便快速定位问题。
 
 [本节为总结内容，不直接分析具体代码文件]
