@@ -15,10 +15,12 @@ next-env.d.ts
 
 # 环境变量
 .env
+.env.bak          # use-env.sh 切换环境前的备份，可能含生产密钥
 .env.local
 .env.*.local
 # 生产环境变量含真实密钥，随部署单独传输到服务器，不入库
 .env.production
+# .env.develop 仅含本地开发弱凭据，允许入库，供团队统一开发环境
 
 # 日志
 *.log

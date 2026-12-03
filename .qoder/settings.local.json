@@ -1,0 +1,19 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(whoami; id; echo \"---\"; getent group docker; echo \"---\"; which docker; docker --version 2>&1 | head -1)",
+      "Bash(getent group docker; echo \"---\"; id maplewan)",
+      "Bash(id | grep -o docker || echo \"当前会话未包含 docker 组\"; echo \"===\"; sg docker -c \"id -nG && docker ps --format '{{.Names}}' 2>&1 | head -3\")",
+      "Bash(which newgrp gpasswd; echo \"---\"; newgrp docker -c \"id -nG\" 2>&1)",
+      "Bash(ls -l /var/run/docker.sock; echo \"---\"; dpkg -S /usr/bin/sg /usr/bin/newgrp 2>&1 | head -3; echo \"--- apt 候选:\"; apt-cache policy login 2>/dev/null | head -3)",
+      "Bash(dpkg -L login | grep -E \"newgrp|/sg$|sg\\\\b\"; echo \"--- shadow:\"; dpkg -L shadow 2>/dev/null | grep -E \"/sg$|newgrp\"; echo \"--- find:\"; ls -l /usr/bin/newgrp /usr/bin/sg /bin/newgrp /bin/sg 2>&1)",
+      "Bash(cat /etc/docker/daemon.json 2>/dev/null || echo \"NO daemon.json\"; echo \"---\"; docker info 2>/dev/null | grep -A5 \"Registry Mirrors\" || echo \"no docker info\")",
+      "Bash(command -v docker dockerd; echo \"---\"; sudo -n true 2>&1 && echo \"sudo ok\" || echo \"no passwordless sudo\"; echo \"---\"; cat /etc/os-release 2>/dev/null | head -3)",
+      "Bash(docker info 2>&1 | head -20; echo \"=== groups ===\"; id -nG | tr ' ' '\\\\n' | grep -i docker || echo \"not in docker group\"; echo \"=== service ===\"; systemctl is-active docker 2>&1)",
+      "Bash(command -v python3 jq systemctl; echo \"---\"; ls /etc/docker 2>&1; echo \"--- existing daemon config? ---\"; sudo -n cat /etc/docker/daemon.json 2>&1 | head -5)",
+      "Bash(docker buildx imagetools inspect docker.m.daocloud.io/library/alpine:latest 2>&1 | head -20)",
+      "Bash(curl -sS -o /dev/null -w '%{http_code} %{time_total}s\\\\n' --max-time 15 https://docker.m.daocloud.io/v2/ 2>&1)",
+      "Bash(git config --global user.name \"maple-nuc8\" && git config --global user.email \"1041709112@qq.com\" && git config --list --show-origin | grep -E \"user\\\\.\\(name|email\\)\")"
+    ]
+  }
+}

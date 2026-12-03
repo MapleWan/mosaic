@@ -8,7 +8,7 @@
 #   VERIFY_DB_CHECK=0 bash scripts/verify-api.sh    # 跳过 docker/psql 的库内计数核对
 #
 # 前置条件：
-#   - API 在运行（容器 maple-api-1 或宿主机 pnpm dev:api），默认 http://localhost:3001/api
+#   - API 在运行（容器 mosaic-api-1 / maple-api-1 或宿主机 pnpm dev:api），默认 http://localhost:3001/api
 #   - 仓库根 .env 提供 ADMIN_USERNAME / ADMIN_PASSWORD（脚本只读键值，绝不打印密码）
 #   - 库里只有站长账号 + 初始站点设置（内容表为空），否则「库已清干净」断言会失败
 #

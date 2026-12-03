@@ -40,11 +40,11 @@
 |---|---|
 | 四个镜像（node slim + api + web standalone + 自建 postgres） | 约 2 – 3 GB |
 | 构建中间层（未清理） | 额外 2 – 4 GB |
-| `pgdata` 卷（随文章增长） | 起步 50MB |
-| `rustfs-data` 卷（存图片） | 随图片体积增长 |
+| `$DATA_DIR/postgres`（随文章增长） | 起步 50MB |
+| `$DATA_DIR/rustfs/data`（存图片） | 随图片体积增长 |
 
-**建议：系统盘 60GB 起。** 若图片较多（>5GB），额外挂一块数据盘，把 `pgdata` / `rustfs-data`
-两个具名卷挂到数据盘上（compose 的 volumes 声明处改 `driver_opts` 绑定设备路径）。
+**建议：系统盘 60GB 起。** 若图片较多（>5GB），额外挂一块数据盘，把 `.env` 的
+`DATA_DIR` 指向那块盘（如 `/mnt/data/mosaic`），重跑 `bash scripts/prepare-data-dir.sh` 建好目录即可。
 
 ### 1.4 带宽与地域
 
@@ -156,15 +156,23 @@ git clone https://ghproxy.net/https://github.com/MapleWan/mosaic.git
 ### 4.1 推荐：使用预置的 `.env.production`
 
 仓库根目录已备好 `.env.production`（**含随机生成的真实密钥**，已被 `.gitignore` 忽略，
-因此不会随 `git clone` 到达服务器，需单独传输）：
+因此不会随 `git clone` 到达服务器，需单独传输）。它同时用于本地生产形态构建和服务器部署：
+项目名 `mosaic`、镜像组 `mosaic/*`、`COMPOSE_PROFILES=app`（全栈）、数据目录 `~/mosaic/data`。
 
 ```bash
-# 本地执行：传到服务器
+# 本地：直接在仓库根目录构建并启动完整容器栈
+pnpm data:init:prod
+pnpm stack:up:prod   # = docker compose --env-file .env.production up -d --build
+
+# 或：传到服务器（在本地执行）
 scp .env.production user@server:/opt/mosaic/.env
 
 # 服务器上确认一遍
 cd /opt/mosaic
 ```
+
+> 日常宿主机开发用 `.env.develop`：项目名 / 镜像组为 `maple`，只启动 postgres / db-init / rustfs，
+> 数据目录 `~/mosaic/data-develop`，与生产隔离。用法见 `README.md`「启动顺序」。
 
 传完后按实际情况核对两处：
 
@@ -220,6 +228,81 @@ DATABASE_URL=postgresql://maple:<password>@localhost:5432/maple?schema=public
 ---
 
 ## 五、首次部署
+
+### 5.0 一键部署（推荐）
+
+```bash
+cd /opt/mosaic
+pnpm install        # 只需一次：装依赖 + 启用 workspace 脚本
+pnpm deploy
+```
+
+`scripts/deploy.sh` 会把下面所有步骤一次做完：
+
+1. **前置检查** —— docker / docker compose / daemon 可用性，端口占用提醒；
+2. **准备 .env** —— 不存在就从 `.env.example` 生成，所有密钥用 `openssl rand` 随机生成；
+   已存在则**只补缺失项，绝不覆盖已填的值**；自动按本机架构纠正 `DOCKER_PLATFORM`；
+3. **准备数据目录** —— 建 `$DATA_DIR/{postgres,rustfs/data,rustfs/logs}` 并修属主权限；
+4. **构建镜像** —— `docker compose build`；
+5. **按序启动** —— 交给 compose 的 `depends_on`：`postgres → db-init → rustfs → api → web`；
+   脚本逐个等健康检查通过（看容器 health 状态，不是 `sleep` 猜）；
+6. **写站长账号** —— 幂等 seed；
+7. **冒烟验证** —— 拉 `/api/health` 与首页，失败会打印日志查看命令。
+
+常用子命令：
+
+```bash
+pnpm deploy:status              # 服务状态
+pnpm deploy:logs                # 跟踪全部日志
+pnpm deploy:backup              # 备份数据库 + 图片到 $DATA_DIR/backups
+pnpm deploy:down                # 停止（数据保留）
+
+bash scripts/deploy.sh up --no-build   # 跳过构建，复用已有镜像
+bash scripts/deploy.sh up --rebuild    # 强制重建（不用缓存）
+bash scripts/deploy.sh logs api        # 只看某个服务
+bash scripts/deploy.sh restart         # 重启整栈
+bash scripts/deploy.sh verify          # 只跑冒烟验证
+```
+
+> 服务器上部署前建议先在 `.env` 里写好 `DATA_DIR`（如 `/opt/mosaic/data`）与
+> `NEXT_PUBLIC_SITE_URL`（真实域名），脚本会沿用这些值。
+> 脚本对 `COOKIE_SECURE` 的处理：站点是 http 域名且不是 localhost 时自动置 `false`，
+> 否则浏览器会丢弃 Secure Cookie，表现为「密码正确却一直弹回登录页」。
+
+### 5.0.1 手动部署（等价步骤）
+
+若不想用脚本，按下面的顺序手动做：
+
+#### 5.0.1.1 数据目录（先做这一步）
+
+数据库、对象存储、日志都 bind mount 到宿主机目录（不是 docker 命名卷），默认 `~/mosaic/data`。
+服务器上建议显式指定一个固定的绝对路径：
+
+```bash
+# 在 .env 里加一行（示例：数据放系统盘 /opt/mosaic/data）
+DATA_DIR=/opt/mosaic/data
+
+# 建目录 + 修属主（postgres 需要 uid 999 可写）
+bash scripts/prepare-data-dir.sh
+```
+
+脚本会创建三个子目录并设置权限：
+
+| 宿主机路径 | 容器内路径 | 内容 |
+|---|---|---|
+| `$DATA_DIR/postgres` | `/var/lib/postgresql/data` | PostgreSQL 全部数据 |
+| `$DATA_DIR/rustfs/data` | `/data` | 图片对象 |
+| `$DATA_DIR/rustfs/logs` | `/logs` | RustFS 日志 |
+
+> **属主**：postgres 官方镜像里的 postgres 用户是 uid 999。脚本会用 `sudo chown` 把
+> `$DATA_DIR/postgres` 交给它，权限保持 `0700`（initdb 拒绝 group/world 可访问的数据目录，
+> 开 0777 会直接报 `data directory has group or world access`）。没有提权权限时脚本会退化为
+> `chmod 0700` —— 官方 entrypoint 以 root 启动时会自动 chown，通常照样能跑通。
+>
+> **SELinux**（CentOS / RHEL / Fedora）：bind mount 可能被拒绝访问，执行
+> `sudo chcon -Rt svirt_sandbox_file_t "$DATA_DIR"`。
+
+#### 5.0.1.2 构建与启动
 
 ```bash
 cd /opt/mosaic
@@ -309,9 +392,8 @@ cd /opt/mosaic
 # 数据库
 docker compose exec -T postgres pg_dump -U maple -d maple --clean --if-exists | gzip > backup_$(date +%F).sql.gz
 
-# 图片（RustFS 数据卷）
-docker run --rm -v maple_rustfs-data:/data -v "$PWD":/backup alpine \
-  tar czf /backup/rustfs_$(date +%F).tar.gz -C /data .
+# 图片（RustFS 数据目录）：直接从宿主机目录打包即可
+tar czf rustfs_$(date +%F).tar.gz -C "$DATA_DIR/rustfs/data" .
 ```
 
 建议挂 cron 每日执行，并把备份同步到异地（对象存储 / 另一台机器）。
@@ -327,15 +409,27 @@ docker system df                    # 看镜像/卷占用
 docker system prune -f              # 清理悬空镜像（慎用，会删掉构建缓存）
 ```
 
-### 7.4 数据卷说明
+### 7.4 数据目录说明
 
-| 卷 | 内容 | 删掉的后果 |
+数据全部落在宿主机 `$DATA_DIR`（默认 `~/mosaic/data`）下，用的是 bind mount：
+
+| 宿主机路径 | 内容 | 删掉的后果 |
 |---|---|---|
-| `maple_pgdata` | PostgreSQL 全部数据 | 文章、账号、设置全丢 |
-| `maple_rustfs-data` | 图片对象 | 所有上传的图片失效 |
-| `maple_rustfs-logs` | RustFS 日志 | 无影响 |
+| `$DATA_DIR/postgres` | PostgreSQL 全部数据 | 文章、账号、设置全丢 |
+| `$DATA_DIR/rustfs/data` | 图片对象 | 所有上传的图片失效 |
+| `$DATA_DIR/rustfs/logs` | RustFS 日志 | 无影响 |
 
-`docker compose down` **不会**删卷（要加 `-v` 才会）。`docker compose down -v` 是不可逆操作，慎用。
+`docker compose down` 与 `down -v` **都不会删掉这些数据**（它们是宿主机目录，不是 docker 卷）。
+真要清空就手动删目录本身 —— 这是不可逆操作，慎用。
+
+> 老版本（具名卷 `maple_pgdata` / `maple_rustfs-data`）升级过来时，旧数据仍在 docker 卷里。
+> 需要接着用就把卷内容拷进新目录：
+> ```bash
+> docker run --rm -v maple_pgdata:/from -v "$DATA_DIR/postgres":/to alpine \
+>   sh -c 'cd /from && tar cf - . | (cd /to && tar xf -)'
+> sudo chown -R 999:999 "$DATA_DIR/postgres"
+> ```
+> 同理处理 `maple_rustfs-data` → `$DATA_DIR/rustfs/data`。拷贝前先 `docker compose down`。
 
 ---
 

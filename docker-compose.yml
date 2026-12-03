@@ -1,19 +1,34 @@
 # Mosaic 本地基础设施 + 全栈服务
 #
-# 只起基础设施（后续开发任务常用）：
-#   docker compose up -d postgres db-init rustfs
+# 按用途选 env 文件（--env-file 会替换默认 .env，不叠加）：
+#   开发（只起中间件，宿主机跑 pnpm dev）：
+#     docker compose --env-file .env.develop up -d
+#     → 项目名 maple，自建镜像 maple/*，不启用 app profile
+#
+#   生产形态（本地构建并运行整栈）：
+#     docker compose --env-file .env.production up -d --build
+#     → 项目名 mosaic，自建镜像 mosaic/*，启用 app profile
+#
+# 三个控制变量：
+#   COMPOSE_PROJECT_NAME  项目名（容器 / 网络名前缀），默认 mosaic
+#   IMAGE_NAMESPACE       自建镜像命名空间，默认 mosaic
+#   COMPOSE_PROFILES      app = 启用 api / web / seed；留空 = 只起中间件
 #
 # 注意：
 #   - 不使用已废弃的 version 字段；
 #   - 全部服务的 platform 由环境变量 DOCKER_PLATFORM 决定，默认 linux/arm64
-#     （开发机为 Apple Silicon）；部署到 x86_64 云服务器时在 .env 里设
+#     （开发机为 Apple Silicon）；部署到 x86_64 云服务器时在 env 文件里设
 #     DOCKER_PLATFORM=linux/amd64，不要靠 QEMU 模拟跑 arm64 镜像；
 #   - RustFS 凭据强制复用 .env 的 S3_ACCESS_KEY / S3_SECRET_KEY，
 #     `${VAR:?}` 在缺失时直接让 compose 报错，绝不回退到 rustfsadmin 默认值；
 #   - api 的 DATABASE_URL 用容器内主机名 postgres 重新拼装，.env 里那份指向 localhost，
-#     只能给宿主机上的 pnpm dev 用。
+#     只能给宿主机上的 pnpm dev 用；
+#   - 所有持久化数据（数据库 / 对象存储 / 日志）都 bind mount 到宿主机 DATA_DIR，
+#     默认 ~/mosaic/data，可用 .env 的 DATA_DIR 覆盖。不用命名卷的理由：
+#     数据在宿主机上直接可见、能整体拷走备份，docker compose down / down -v 都不会误删；
+#     首次启动前请先跑 `bash scripts/prepare-data-dir.sh` 建目录并修好属主。
 
-name: maple
+name: ${COMPOSE_PROJECT_NAME:-mosaic}
 
 services:
   # ---------------------------------------------------------------------------
@@ -29,14 +44,15 @@ services:
         # 可传镜像加速地址或配合 BuildKit 代理 ARG。
         GITHUB_CODELOAD_BASE: ${GITHUB_CODELOAD_BASE:-https://codeload.github.com}
         DEBIAN_MIRROR: ${DEBIAN_MIRROR:-}
-    image: maple/postgres:pg16-zhparser-pgvector
+    image: ${IMAGE_NAMESPACE:-mosaic}/postgres:pg16-zhparser-pgvector
     platform: ${DOCKER_PLATFORM:-linux/arm64}
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER 未配置，请先在 .env 中设置}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 未配置，请先在 .env 中设置}
       POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB 未配置，请先在 .env 中设置}
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      # 宿主机目录为空时走官方镜像的 initdb 流程（会执行 /docker-entrypoint-initdb.d）
+      - ${DATA_DIR:-${HOME}/mosaic/data}/postgres:/var/lib/postgresql/data
       # 空数据卷首次 initdb 时执行；已有数据卷靠 db-init 服务补齐
       - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
     ports:
@@ -54,7 +70,7 @@ services:
   # 一次性初始化：把 00-extensions.sql 再跑一遍（幂等），保证已有卷也装好扩展
   # ---------------------------------------------------------------------------
   db-init:
-    image: maple/postgres:pg16-zhparser-pgvector
+    image: ${IMAGE_NAMESPACE:-mosaic}/postgres:pg16-zhparser-pgvector
     platform: ${DOCKER_PLATFORM:-linux/arm64}
     depends_on:
       postgres:
@@ -94,8 +110,8 @@ services:
       RUSTFS_REGION: us-east-1
       RUSTFS_OBS_LOG_DIRECTORY: /logs
     volumes:
-      - rustfs-data:/data
-      - rustfs-logs:/logs
+      - ${DATA_DIR:-${HOME}/mosaic/data}/rustfs/data:/data
+      - ${DATA_DIR:-${HOME}/mosaic/data}/rustfs/logs:/logs
     ports:
       # 只绑回环：API 仅经 Next 反代对外服务，宿主浏览器不直连
       - "127.0.0.1:9000:9000"
@@ -112,6 +128,9 @@ services:
   # NestJS API（apps/api/Dockerfile 由 P8 容器化任务创建）
   # ---------------------------------------------------------------------------
   api:
+    # 显式命名，确保生产 / 开发分别落到 mosaic/api 与 maple/api
+    image: ${IMAGE_NAMESPACE:-mosaic}/api
+    profiles: ["app"]
     build:
       context: .
       dockerfile: apps/api/Dockerfile
@@ -174,6 +193,9 @@ services:
   # 随 `docker compose up` 自动执行一次，幂等，重建卷后可重复补跑。
   # ---------------------------------------------------------------------------
   seed:
+    # 复用 api Dockerfile 的 build 阶段，与 api 的 runtime 镜像分开命名，避免互相覆盖
+    image: ${IMAGE_NAMESPACE:-mosaic}/api-seed
+    profiles: ["app"]
     build:
       context: .
       dockerfile: apps/api/Dockerfile
@@ -191,12 +213,18 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      # 必须等 api 健康：迁移（prisma migrate deploy）在 api 的 entrypoint 里跑，
+      # 表没建好时 seed 会因「relation does not exist」直接失败。
+      api:
+        condition: service_healthy
     restart: "no"
 
   # ---------------------------------------------------------------------------
   # Next.js Web（apps/web/Dockerfile 由 P8 容器化任务创建，standalone 产物）
   # ---------------------------------------------------------------------------
   web:
+    image: ${IMAGE_NAMESPACE:-mosaic}/web
+    profiles: ["app"]
     build:
       context: .
       dockerfile: apps/web/Dockerfile
@@ -221,8 +249,3 @@ services:
       api:
         condition: service_healthy
     restart: unless-stopped
-
-volumes:
-  pgdata:
-  rustfs-data:
-  rustfs-logs:

@@ -34,24 +34,58 @@ maple/
 
 ### 1. 宿主机开发（只有基础设施进容器）
 
+开发配置在 `.env.develop`：**只启动 postgres / db-init / rustfs，自建镜像使用 `maple/*` 组，api / web 在宿主机运行**。
+
 ```bash
-cp .env.example .env  # 填必填项
+pnpm env:dev          # 将 .env.develop 同步为根 .env（原 .env 自动备份为 .env.bak）
 pnpm install          # 安装依赖并构建 workspace 链接
-pnpm infra:up         # 只起 postgres / db-init / rustfs（不构建 web、api 镜像）
+pnpm data:init:dev    # 建好开发数据目录（~/mosaic/data-develop）并修属主，只跑一次
+pnpm infra:up:dev     # 只起 postgres / db-init / rustfs（maple 组镜像，不构建 web/api）
 pnpm db:migrate       # = prisma migrate dev：开发期生成并应用迁移
 pnpm db:seed          # 写入站长账号与初始站点设置（幂等，可重复执行）
 pnpm dev              # 并行启动 web(3000) 与 api(3001)
 ```
 
-`pnpm dev:web` / `pnpm dev:api` 可单独启动；`pnpm infra:down`（= `docker compose down`）停止并移除容器，**数据卷 `pgdata` / `rustfs-*` 保留**，重新 `infra:up` 后数据还在。另外两个常用命令：生产构建 `pnpm build`，全量类型检查 `pnpm typecheck`。
+`pnpm dev:web` / `pnpm dev:api` 可单独启动；`pnpm infra:down:dev` 停止并移除开发中间件容器，**数据目录 `~/mosaic/data-develop` 里的东西全部保留**（用的是 bind mount，不是 docker 命名卷），重新 `infra:up:dev` 后数据还在。另外两个常用命令：生产构建 `pnpm build`，全量类型检查 `pnpm typecheck`。
+
+> **为什么要 `pnpm env:dev`**：宿主机 api / prisma 读仓库根 `.env`，而 compose 用 `--env-file .env.develop` 读取容器配置。把 `.env.develop` 同步成 `.env` 可以保证两边的数据库密码、S3 凭据完全一致，否则宿主机 API 会连不上容器里的中间件。
+>
+> 数据落在宿主机目录而不是命名卷：开发数据库、对象存储、日志都在 `~/mosaic/data-develop` 下（`postgres/`、`rustfs/data/`、`rustfs/logs/`），备份和迁移直接对这个目录做，**不会被 `docker compose down` 删除**。路径可用 `.env.develop` 的 `DATA_DIR` 改，改完记得重跑 `pnpm data:init:dev`。
+>
+> 注意：数据库文件归容器内 postgres 用户（uid 999）所有且权限 0700，**普通用户直接 cat 是读不到的** —— 备份请用 `pg_dump`（见 `docs/deploy.md`）；图片对象在 `rustfs/data/`，权限 0777，可直接查看。
 
 ### 2. 整栈容器（与生产同构）
 
+生产配置在 `.env.production`：**启动完整容器栈，自建镜像使用 `mosaic/*` 组，数据目录 `~/mosaic/data`**。
+
 ```bash
-docker compose up -d --build   # postgres → db-init → rustfs → api → web
+pnpm data:init:prod   # 创建 ~/mosaic/data 并修属主
+pnpm stack:up:prod    # = docker compose --env-file .env.production up -d --build
 ```
 
-web 对外 `3000`，api 只绑 `127.0.0.1:3001`。这条路里 web/api 是镜像产物，改源码必须重新 `--build` 才生效，所以日常开发仍用第 1 条。
+等价于直接执行 `docker compose --env-file .env.production up -d --build`（postgres → db-init → rustfs → api → web）。web 对外 `3000`，api 只绑 `127.0.0.1:3001`；停止用 `pnpm stack:down:prod`。这条路里 web/api 是镜像产物，改源码必须重新 `--build` 才生效，所以日常开发仍用第 1 条。
+
+### 3. 一键部署（推荐给不熟悉手动步骤的人）
+
+```bash
+pnpm deploy
+```
+
+一条命令完成全部工作：**生成 .env（密钥随机）→ 建数据目录 → 构建镜像 → 按序启动 → 等健康检查 → 写站长账号 → 冒烟验证**。首次运行后直接访问 `http://localhost:3000` 登录即可。
+
+```bash
+pnpm deploy            # 完整部署
+pnpm deploy:status     # 看服务状态
+pnpm deploy:logs       # 跟踪日志
+pnpm deploy:backup     # 备份数据库 + 图片到 $DATA_DIR/backups
+pnpm deploy:down       # 停止（数据保留在 $DATA_DIR）
+
+bash scripts/deploy.sh up --no-build   # 跳过构建，复用已有镜像
+bash scripts/deploy.sh up --rebuild    # 强制重建（不用缓存）
+bash scripts/deploy.sh logs api        # 只看某个服务
+```
+
+脚本会按本机架构自动纠正 `DOCKER_PLATFORM`（x86_64 机器上 `.env.example` 默认的 `linux/arm64` 会导致镜像只能靠 QEMU 模拟，构建极慢），并按站点地址决定是否关掉 Cookie 的 Secure 标记。已存在的 `.env` 只补缺失项，**绝不覆盖你已填的值**。
 
 **迁移分工（重要）**：
 
@@ -60,7 +94,7 @@ web 对外 `3000`，api 只绑 `127.0.0.1:3001`。这条路里 web/api 是镜像
 | 开发期改 schema | `pnpm db:migrate`（`prisma migrate dev`） | 生成新迁移目录并应用；**不要在生产用** |
 | 生产 / CI / 整栈升级 | `pnpm db:deploy`（`prisma migrate deploy`） | 只应用 `prisma/migrations` 里已有的迁移，绝不生成新的 |
 
-API 镜像的 entrypoint 已经在启动时自动执行一次 `prisma migrate deploy`（失败即非 0 退出，不带病启动），因此整栈形态下通常不需要手工跑 `db:deploy`；只有从宿主机直连 `127.0.0.1:5432` 做升级或回滚验证时才显式执行。**容器里没有种子数据步骤**，首次起整栈后需再跑一次 `pnpm db:seed`（走 `.env` 里的 `DATABASE_URL`，PostgreSQL 端口已映射到 127.0.0.1）。
+API 镜像的 entrypoint 已经在启动时自动执行一次 `prisma migrate deploy`（失败即非 0 退出，不带病启动），因此整栈形态下通常不需要手工跑 `db:deploy`；只有从宿主机直连 `127.0.0.1:5432` 做升级或回滚验证时才显式执行。**种子数据**：生产整栈通过 compose 的 `seed` 服务自动写入（依赖 API 健康，保证迁移已完成）；宿主机开发则用 `pnpm db:seed`（走 `.env` 里的 `DATABASE_URL`，PostgreSQL 端口已映射到 127.0.0.1）。
 
 ## 验收与冒烟
 
@@ -74,8 +108,8 @@ VERIFY_DB_CHECK=0 pnpm verify:api                  # 跳过 docker/psql 的库�
 
 前置条件与注意点：
 
-- API 必须在运行（容器 `maple-api-1` 或宿主机 `pnpm dev:api`），且 `.env` 里有 `ADMIN_USERNAME` / `ADMIN_PASSWORD`（脚本只读键值，**任何情况下都不打印密码**）。
-- 容器里 `NODE_ENV=production`，`Set-Cookie` 带 `Secure`，curl 走 http 时**不会自动回传**会话 Cookie；脚本因此不用 cookie jar，而是自己解析 `maple_session` / `maple_csrf` / `maple_share_*` 再拼 `Cookie` 头。
+- API 必须在运行（容器 `mosaic-api-1` 或宿主机 `pnpm dev:api`），且 `.env` 里有 `ADMIN_USERNAME` / `ADMIN_PASSWORD`（脚本只读键值，**任何情况下都不打印密码**）。
+- 容器里 `NODE_ENV=production`，`Set-Cookie` 带 `Secure`，curl 走 http 时**不会自动回传**会话 Cookie；脚本因此不用 cookie jar，而是自己解析 `mosaic_session` / `mosaic_csrf` / `mosaic_share_*` 再拼 `Cookie` 头。
 - 每个请求带 `Origin: $SITE_ORIGIN`（取 `.env` 的 `NEXT_PUBLIC_SITE_URL`），否则 CSRF 的 Origin 校验会 403。
 - 自建数据全部带 `verify-<时间戳>` 前缀，退出时由 `trap` 清理（失败 / Ctrl-C 同样清理），开头还有一次 preflight 清历史残留，因此可以反复执行、也能直接丢进 CI。
 
@@ -111,6 +145,10 @@ RustFS 的控制台端口 **始终映射**，但控制台进程由 `RUSTFS_CONSO
 | `API_INTERNAL_URL` | Next 服务端访问 API 的地址（容器内为 `http://api:3001`） |
 | `NEXT_PUBLIC_SITE_URL` | 站点对外地址，用于分享链接与 SEO 元信息 |
 | `COOKIE_SECURE` | Cookie 的 `Secure` 标记；留空 = 跟随 `NODE_ENV=production`。**走 http 域名部署时必须设为 `false`**，否则浏览器丢弃 Secure Cookie、登录态无法建立 |
+| `COMPOSE_PROJECT_NAME` | compose 项目名（容器 / 网络名前缀）；生产 `mosaic`、开发 `maple` |
+| `IMAGE_NAMESPACE` | 自建镜像命名空间；生产 `mosaic/*`、开发 `maple/*`（RustFS 官方镜像除外） |
+| `COMPOSE_PROFILES` | `app` = 启用 api / web / seed；留空 = 只启动 postgres / db-init / rustfs |
+| `DATA_DIR` | bind mount 数据根目录；生产 `~/mosaic/data`、开发 `~/mosaic/data-develop`，两套数据隔离 |
 | `DOCKER_PLATFORM` | 容器目标架构，默认 `linux/arm64`；x86_64 云服务器必须设 `linux/amd64` |
 
 > `next.config.ts` 的 rewrites 在构建期固化，构建镜像时必须传入正确的 `API_INTERNAL_URL`。
