@@ -1,0 +1,16 @@
+schema_version: 1
+module_path: web/next_routes
+title: Next.js App Router 页面路由与布局
+scope:
+    - apps/web/app/
+source_files: []
+depends_on: []
+related_to:
+    - path: api/images_module
+    - path: api/posts_module
+    - path: api/search_module
+    - path: api/series_module
+    - path: api/settings_module
+    - path: api/share_module
+    - path: api/spaces_module
+    - path: api/tags_module

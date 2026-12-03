@@ -13,7 +13,12 @@
       "Bash(command -v python3 jq systemctl; echo \"---\"; ls /etc/docker 2>&1; echo \"--- existing daemon config? ---\"; sudo -n cat /etc/docker/daemon.json 2>&1 | head -5)",
       "Bash(docker buildx imagetools inspect docker.m.daocloud.io/library/alpine:latest 2>&1 | head -20)",
       "Bash(curl -sS -o /dev/null -w '%{http_code} %{time_total}s\\\\n' --max-time 15 https://docker.m.daocloud.io/v2/ 2>&1)",
-      "Bash(git config --global user.name \"maple-nuc8\" && git config --global user.email \"1041709112@qq.com\" && git config --list --show-origin | grep -E \"user\\\\.\\(name|email\\)\")"
+      "Bash(git config --global user.name \"maple-nuc8\" && git config --global user.email \"1041709112@qq.com\" && git config --list --show-origin | grep -E \"user\\\\.\\(name|email\\)\")",
+      "Bash(ls -la /home/maplewan/Desktop/mosaic && find /home/maplewan/Desktop/mosaic -maxdepth 3 -iname \"*compose*\" -o -maxdepth 3 -iname \"Dockerfile*\" | head -50)",
+      "Bash(grep -nE \"POSTGRES_\\(USER|PASSWORD|DB\\)|COMPOSE_PROJECT_NAME|DATA_DIR\" /home/maplewan/Desktop/mosaic/.env.develop /home/maplewan/Desktop/mosaic/.env.production 2>/dev/null; echo \"---\"; grep -nE \"exec|psql|进入容器|container\" /home/maplewan/Desktop/mosaic/README.md | head -30)",
+      "Bash(cd /home/maplewan/Desktop/mosaic && docker ps --format \"table {{.Names}}\\\\t{{.Image}}\\\\t{{.Status}}\\\\t{{.Ports}}\" 2>&1 | head -20)",
+      "Bash(cd /home/maplewan/Desktop/mosaic && docker exec -it mosaic-postgres-1 psql -U mosaic -d mosaic -c \"\\\\dt\" 2>&1 | head -20)",
+      "Bash(cd /home/maplewan/Desktop/mosaic && docker exec mosaic-postgres-1 psql -U mosaic -d mosaic -c \"select current_user, current_database\\(\\);\" 2>&1 | head -20)"
     ]
   }
 }

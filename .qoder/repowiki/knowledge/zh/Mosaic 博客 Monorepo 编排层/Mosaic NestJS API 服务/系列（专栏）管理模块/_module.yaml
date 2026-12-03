@@ -1,9 +1,0 @@
-schema_version: 1
-module_path: api/series_module
-title: 系列（专栏）管理模块
-scope:
-    - apps/api/src/modules/series/
-source_files: []
-depends_on: []
-related_to:
-    - path: web/lib_utils

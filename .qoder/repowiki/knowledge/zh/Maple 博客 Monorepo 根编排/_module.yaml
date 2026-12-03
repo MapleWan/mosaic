@@ -1,0 +1,17 @@
+schema_version: 1
+module_path: ""
+title: Maple 博客 Monorepo 根编排
+scope:
+    - README.md
+    - .gitignore
+    - docker-compose.yml
+    - package.json
+    - pnpm-workspace.yaml
+    - tsconfig.base.json
+    - .editorconfig
+    - .env.example
+    - .nvmrc
+    - pnpm-lock.yaml
+source_files: []
+depends_on: []
+related_to: []

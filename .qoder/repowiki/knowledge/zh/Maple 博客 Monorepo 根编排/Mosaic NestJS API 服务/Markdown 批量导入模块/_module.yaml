@@ -1,0 +1,11 @@
+schema_version: 1
+module_path: api/import_module
+title: Markdown 批量导入模块
+scope:
+    - apps/api/src/modules/import/
+source_files: []
+depends_on: []
+related_to:
+    - path: api/database_schema
+    - path: api/posts_module
+    - path: api/search_module

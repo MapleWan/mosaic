@@ -1,0 +1,19 @@
+schema_version: 1
+module_path: api/database_schema
+title: Prisma 数据模型与数据库迁移
+scope:
+    - apps/api/prisma/
+source_files: []
+depends_on: []
+related_to:
+    - path: api/auth_module
+    - path: api/common_infrastructure
+    - path: api/images_module
+    - path: api/import_module
+    - path: api/search_module
+    - path: api/series_module
+    - path: api/settings_module
+    - path: api/share_module
+    - path: api/spaces_module
+    - path: api/tags_module
+    - path: infra
