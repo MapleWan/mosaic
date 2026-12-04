@@ -7,6 +7,8 @@
 #   bash scripts/deploy.sh up           # 同上
 #   bash scripts/deploy.sh up --no-build # 跳过镜像构建（复用已有镜像）
 #   bash scripts/deploy.sh up --rebuild  # 强制重建镜像
+#   bash scripts/deploy.sh up --env-file .env.production  # 用指定 env 文件部署（sudo 下必须显式传，
+#                                                        # 否则只读 .env，NPM_REGISTRY / DATA_DIR 全走默认）
 #   bash scripts/deploy.sh down         # 停止并移除容器（数据保留在 $DATA_DIR）
 #   bash scripts/deploy.sh restart      # 重启整栈
 #   bash scripts/deploy.sh status       # 查看服务状态
@@ -21,7 +23,9 @@
 #      脚本只负责等健康检查通过，超时报错并打印诊断命令。
 #   3. seed 在 api 健康后单独跑一次（compose 的 seed 服务会随 up 自动跑）。
 #   4. 数据全部落在宿主机 $DATA_DIR（默认 ~/mosaic/data），down 不会删数据。
-#   5. 任何一步失败都打印「怎么查日志」，不吞错误。
+#   5. env 文件用 --env-file 指定（默认 .env）；sudo 运行时 DATA_DIR 里的 ~ 会按
+#      SUDO_USER 的真实 home 展开，不会落到 /root 下。
+#   6. 任何一步失败都打印「怎么查日志」，不吞错误。
 #
 # 兼容 bash 3.2（macOS 自带），不使用 mapfile / ${var^^} / 关联数组。
 # =============================================================================
@@ -35,6 +39,8 @@ cd "$ROOT_DIR" || exit 1
 
 COMPOSE_FILE="$ROOT_DIR/docker-compose.yml"
 ENV_FILE="$ROOT_DIR/.env"
+# 显式指定的 env 文件（--env-file），相对路径按仓库根目录解析
+ENV_FILE_ARG=""
 ENV_EXAMPLE="$ROOT_DIR/.env.example"
 DATA_INIT_SCRIPT="$SCRIPT_DIR/prepare-data-dir.sh"
 
@@ -66,12 +72,24 @@ while [ "$#" -gt 0 ]; do
       NO_BUILD=1
       shift
       ;;
+    --env-file)
+      [ "$#" -ge 2 ] || {
+        printf '--env-file 需要文件路径\n' >&2
+        exit 2
+      }
+      ENV_FILE_ARG="$2"
+      shift 2
+      ;;
+    --env-file=*)
+      ENV_FILE_ARG="${1#--env-file=}"
+      shift
+      ;;
     --rebuild)
       FORCE_REBUILD=1
       shift
       ;;
     -h | --help)
-      sed -n '2,26p' "$SELF"
+      sed -n '2,32p' "$SELF"
       exit 0
       ;;
     *)
@@ -155,13 +173,46 @@ rand_hex() {
 }
 
 # docker compose 命令（v2 插件优先，回退 v1）
+# 必须带 --env-file：否则 compose 只读仓库根的 .env，构建参数（NPM_REGISTRY /
+# NEXT_PUBLIC_SITE_URL / DATA_DIR …）会落回 Dockerfile 默认值。
 compose() {
   if docker compose version >/dev/null 2>&1; then
-    docker compose -f "$COMPOSE_FILE" "$@"
+    docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" "$@"
   else
-    docker-compose -f "$COMPOSE_FILE" "$@"
+    docker-compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" "$@"
   fi
 }
+
+# -----------------------------------------------------------------------------
+# env 文件与数据目录解析（在 main 之前执行）
+#
+# 1) --env-file 优先；否则沿用仓库根的 .env（deploy.sh 自动生成的默认行为）。
+# 2) sudo 会把 HOME 重置成 /root，而 env 文件里写的是 DATA_DIR=~/mosaic/data。
+#    若直接用 ${HOME} 展开，数据会落进 /root/mosaic/data（挂在 root 家目录下、
+#    备份/查看都不方便）。所以按 SUDO_USER 反查真实用户 home，并 export 绝对
+#    路径 —— compose 与 prepare-data-dir.sh 都以环境变量优先于 env 文件。
+# -----------------------------------------------------------------------------
+if [ -n "$ENV_FILE_ARG" ]; then
+  case "$ENV_FILE_ARG" in
+    /*) ENV_FILE="$ENV_FILE_ARG" ;;
+    *) ENV_FILE="$ROOT_DIR/$ENV_FILE_ARG" ;;
+  esac
+fi
+
+USER_HOME="${HOME:-/root}"
+if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ]; then
+  _sudo_home=$(getent passwd "$SUDO_USER" 2>/dev/null | cut -d: -f6)
+  [ -n "${_sudo_home:-}" ] && USER_HOME="$_sudo_home"
+fi
+
+RESOLVED_DATA_DIR=$(env_get DATA_DIR)
+case "$RESOLVED_DATA_DIR" in
+  "~") RESOLVED_DATA_DIR="$USER_HOME" ;;
+  "~/"*) RESOLVED_DATA_DIR="$USER_HOME/${RESOLVED_DATA_DIR#\~/}" ;;
+  "") RESOLVED_DATA_DIR="$USER_HOME/mosaic/data" ;;
+esac
+RESOLVED_DATA_DIR="${RESOLVED_DATA_DIR%/}"
+export DATA_DIR="$RESOLVED_DATA_DIR"
 
 # 等待某个服务进入 healthy（用容器健康状态判断，不靠 sleep 猜）
 wait_healthy() {
@@ -351,7 +402,7 @@ ensure_env() {
 ensure_data_dir() {
   log "准备数据目录"
   [ -f "$DATA_INIT_SCRIPT" ] || die "找不到 $DATA_INIT_SCRIPT"
-  bash "$DATA_INIT_SCRIPT" || die "数据目录准备失败"
+  bash "$DATA_INIT_SCRIPT" --env-file "$ENV_FILE" || die "数据目录准备失败"
 }
 
 # -----------------------------------------------------------------------------
@@ -409,7 +460,8 @@ show_status() {
   log "服务状态"
   compose ps
   printf '\n'
-  printf '   数据目录：%s\n' "$(env_get DATA_DIR "${HOME:-/root}/mosaic/data")"
+  printf '   环境文件：%s\n' "$ENV_FILE"
+  printf '   数据目录：%s\n' "$DATA_DIR"
   printf '   站点地址：%s\n' "$(env_get NEXT_PUBLIC_SITE_URL http://localhost:3000)"
 }
 
@@ -447,7 +499,7 @@ backup_data() {
   log "备份数据"
 
   local data_dir ts
-  data_dir=$(env_get DATA_DIR "${HOME:-/root}/mosaic/data")
+  data_dir="$DATA_DIR"
   ts=$(date +%Y%m%d-%H%M%S)
   local out_dir="$data_dir/backups"
   mkdir -p "$out_dir" || die "创建备份目录失败：$out_dir"
@@ -491,7 +543,7 @@ main() {
       log "部署完成"
       note "站点：http://$(env_get NEXT_PUBLIC_SITE_URL http://localhost:3000 | sed 's|^https\{0,1\}://||')"
       note "账号：$(env_get ADMIN_USERNAME mosaic) / 密码见 .env 的 ADMIN_PASSWORD"
-      note "数据目录：$(env_get DATA_DIR "${HOME:-/root}/mosaic/data")（down 不会删）"
+      note "数据目录：$DATA_DIR（down 不会删）"
       ;;
     down)
       log "停止服务"

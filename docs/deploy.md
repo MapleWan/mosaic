@@ -96,7 +96,7 @@ COOKIE_SECURE=false
 
 > HTTP 下会话 token 与分享口令是明文传输，可被同网段嗅探。自用场景可接受，
 > 但建议后续在前面套一层 Caddy/Nginx 终止 TLS，再把 `COOKIE_SECURE` 改回 `true`。
-> 详见本文第八节。
+> 详见本文第九节。
 
 ---
 
@@ -433,7 +433,72 @@ docker system prune -f              # 清理悬空镜像（慎用，会删掉构
 
 ---
 
-## 八、后续接入 HTTPS（推荐）
+## 八、管理后台对外访问（frp + 独立域名）
+
+后台容器默认只绑回环（`ADMIN_BIND=127.0.0.1:5173`），设计上就不打算直接暴露公网。
+若站点跑在另一台机器（例如整套容器在本地开发机、经 frp 回穿到云服务器），
+给后台一个**走 80/443 的独立域名**是唯一正确的对外形态。
+
+### 8.1 为什么不能直接用 `http://域名:6002`
+
+`apps/api` 的全局 `CsrfGuard` 放行条件是「Origin == `SITE_URL`」或「Origin == 请求 Host」。
+而 `apps/admin/nginx.conf` 转发到 api 时用的是 `proxy_set_header Host $host` —— **`$host` 不带端口**，
+浏览器的 Origin 却带端口，于是两个分支都比不中：
+
+```
+POST http://域名:6002/api/admin/auth/login   Origin: http://域名:6002
+  SITE_URL = http://域名（无端口）        → 不等
+  Host     = 域名（$host 已丢端口）       → 不等
+  ⇒ 403 {"message":"请求来源不受信任"}
+```
+
+页面能打开、GET 列表能看，但登录及所有写操作一律 403。同理 `:6001` 访问主站也登不进去。
+换到 80/443 的独立域名后 Origin 不再带端口，与 `$host` 一致，**容器镜像和 `.env` 都不用改**。
+
+### 8.2 配置步骤
+
+1. **DNS**：加一条 A 记录 `admin.mwan.com.cn → 服务器公网 IP`（与主站同 IP 即可，不占新端口）。
+2. **上传站点配置**（文件在仓库 `deploy/nginx/admin.mwan.com.cn.conf`，含 https 的备选块）：
+   ```bash
+   scp deploy/nginx/admin.mwan.com.cn.conf user@server:/tmp/
+   ssh user@server
+   sudo install -m 0644 /tmp/admin.mwan.com.cn.conf /etc/nginx/conf.d/admin.mwan.com.cn.conf
+   # Debian/Ubuntu 若用 sites-available 布局则改为：
+   #   sudo mv /tmp/admin.mwan.com.cn.conf /etc/nginx/sites-available/ \
+   #   && sudo ln -s /etc/nginx/sites-available/admin.mwan.com.cn.conf /etc/nginx/sites-enabled/
+   sudo nginx -t && sudo systemctl reload nginx
+   ```
+3. **上游地址**：配置里 `proxy_pass http://127.0.0.1:6002` 指向 frps 的 `remotePort`（对应 frpc 的
+   `web-5173`）。若后台与 nginx 同机直连，就写容器实际监听的 `127.0.0.1:5173`。
+
+### 8.3 验证
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' http://admin.mwan.com.cn/   # 期望 200
+
+TOK=$(curl -s http://admin.mwan.com.cn/api/admin/auth/csrf | sed 's/.*"token":"\([^"]*\)".*/\1/')
+curl -s -X POST http://admin.mwan.com.cn/api/admin/auth/login \
+  -H 'Content-Type: application/json' -H "Cookie: maple_csrf=$TOK" -H "X-CSRF-Token: $TOK" \
+  -d '{"username":"__probe__","password":"__probe__"}'
+# 期望 401「用户名 或 密码错误」→ 说明已通过 CsrfGuard，只差真实凭据
+# 若仍是 403「请求来源不受信任」→ 下游拿到的 Host 不对，检查 proxy_set_header Host
+```
+
+登录凭据取 `.env` 的 `ADMIN_USERNAME` / `ADMIN_PASSWORD`。
+
+### 8.4 收尾（建议）
+
+- **收掉直连端口**：在云厂商安全组关掉 `6002`（以及不再需要的 `6001`）的公网入方向。
+  nginx 与 frps 同机、走回环访问 `127.0.0.1:6002`，不受安全组影响 —— 关掉后后台只剩域名这一条路。
+- **主站也要补 `client_max_body_size 20m`**：容器内 admin/web 各自已配，但宿主 nginx 默认 1m，
+  超过 1MB 的图片上传会在到达应用前被拦成 413。逐个 server 块核对：
+  ```bash
+  sudo nginx -T | grep -n 'server_name\|client_max_body_size'
+  ```
+
+---
+
+## 九、后续接入 HTTPS（推荐）
 
 在 compose 前面加一层 Caddy，自动签发证书：
 
@@ -477,11 +542,12 @@ blog.example.com {
 
 ---
 
-## 九、故障排查速查
+## 十、故障排查速查
 
 | 现象 | 原因 | 处理 |
 |---|---|---|
 | 密码正确却一直弹回登录页 | http 域名下 Secure Cookie 被浏览器丢弃 | `.env` 设 `COOKIE_SECURE=false` 并重启 api |
+| 后台页面能打开但登录 403「请求来源不受信任」 | 经 `:端口` 访问时 Origin 带端口、`$host` 不带端口，CsrfGuard 两个分支都比不中 | 改用 80/443 的独立域名（见第八节），或把 admin 的 `Host $host` 改成 `$http_host` |
 | 页面标题/链接仍是旧域名 | `NEXT_PUBLIC_SITE_URL` 在 build 期烘焙 | 改 `.env` 后 `docker compose build web && up -d web` |
 | 构建卡在下载 zhparser | GitHub 直连超时 | 设 `GITHUB_CODELOAD_BASE` 或给构建加 `HTTPS_PROXY` |
 | 构建卡在 `pnpm install` | npm registry 慢 | 设 `NPM_REGISTRY=https://registry.npmmirror.com` |
