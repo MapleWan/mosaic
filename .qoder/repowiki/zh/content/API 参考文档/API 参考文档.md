@@ -15,27 +15,48 @@
 - [site.controller.ts](file://apps/api/src/modules/settings/site.controller.ts)
 - [import.controller.ts](file://apps/api/src/modules/import/import.controller.ts)
 - [share.controller.ts](file://apps/api/src/modules/share/share.controller.ts)
+- [admin-auth.controller.ts](file://apps/api/src/modules/admin/admin-auth.controller.ts)
+- [admin-users.controller.ts](file://apps/api/src/modules/admin/admin-users.controller.ts)
+- [admin-content.controller.ts](file://apps/api/src/modules/admin/admin-content.controller.ts)
+- [admin-settings.controller.ts](file://apps/api/src/modules/admin/admin-settings.controller.ts)
+- [admin-invitations.controller.ts](file://apps/api/src/modules/admin/admin-invitations.controller.ts)
+- [profile.controller.ts](file://apps/api/src/modules/profile/profile.controller.ts)
+- [invitations.controller.ts](file://apps/api/src/modules/invitations/invitations.controller.ts)
 </cite>
+
+## 更新摘要
+**变更内容**   
+- 新增管理员认证接口章节，包含后台登录、会话管理和权限控制
+- 新增用户管理接口章节，支持用户列表查询、启用/禁用和删除操作
+- 新增邀请系统接口章节，包含邀请生成、列表管理和接受注册流程
+- 新增用户资料接口章节，支持个人资料读写和公开主页访问
+- 新增管理员内容管理接口，提供全站内容查看和管理能力
+- 新增管理员站点设置接口，迁移自主站设置功能
+- 更新现有接口的权限说明和安全策略
 
 ## 目录
 1. [简介](#简介)
 2. [项目结构与入口](#项目结构与入口)
 3. [通用约定](#通用约定)
 4. [认证接口](#认证接口)
-5. [空间管理接口](#空间管理接口)
-6. [内容管理接口](#内容管理接口)
-7. [标签与系列接口](#标签与系列接口)
-8. [图片管理接口](#图片管理接口)
-9. [搜索接口](#搜索接口)
-10. [站点设置接口](#站点设置接口)
-11. [导入接口](#导入接口)
-12. [分享接口](#分享接口)
-13. [限流与安全策略](#限流与安全策略)
-14. [错误码与异常处理](#错误码与异常处理)
-15. [幂等性与事务说明](#幂等性与事务说明)
-16. [版本兼容性与部署要点](#版本兼容性与部署要点)
-17. [故障排查指南](#故障排查指南)
-18. [结论](#结论)
+5. [管理员认证接口](#管理员认证接口)
+6. [用户管理接口](#用户管理接口)
+7. [邀请系统接口](#邀请系统接口)
+8. [用户资料接口](#用户资料接口)
+9. [空间管理接口](#空间管理接口)
+10. [内容管理接口](#内容管理接口)
+11. [标签与系列接口](#标签与系列接口)
+12. [图片管理接口](#图片管理接口)
+13. [搜索接口](#搜索接口)
+14. [站点设置接口](#站点设置接口)
+15. [导入接口](#导入接口)
+16. [分享接口](#分享接口)
+17. [限流与安全策略](#限流与安全策略)
+18. [错误码与异常处理](#错误码与异常处理)
+19. [幂等性与事务说明](#幂等性与事务说明)
+20. [版本兼容性与部署要点](#版本兼容性与部署要点)
+21. [故障排查指南](#故障排查指南)
+22. [结论](#结论)
 
 ## 简介
 本 API 参考文档面向调用方，完整记录 Mosaic 写作与发布系统的 RESTful 接口。系统同时承载公开博客与私人写作空间：匿名访客只能访问公开空间中的公开文章；站长登录后解锁私密内容、草稿与编辑能力；私密文章可生成带密码与有效期的独立分享链接。
@@ -167,6 +188,345 @@ Services --> Storage["RustFS S3 存储"]
 **章节来源**
 - [auth.controller.ts:48-139](file://apps/api/src/modules/auth/auth.controller.ts#L48-L139)
 
+## 管理员认证接口
+管理员认证接口位于 `/api/admin/auth`，使用独立的会话 Cookie (`maple_admin_session`) 和 CSRF 机制，提供后台管理功能的安全认证。
+
+| 方法 | URL | 权限 | 说明 |
+|---|---|---|---|
+| GET | `/api/admin/auth/csrf` | 无需登录 | 获取或复用后台 CSRF Token。 |
+| GET | `/api/admin/auth/me` | 无需登录 | 返回当前管理员身份；未登录返回未认证信息。 |
+| POST | `/api/admin/auth/login` | 无需登录 | 管理员登录，成功后下发后台会话 Cookie。 |
+| POST | `/api/admin/auth/logout` | 无需登录 | 登出并清除后台会话 Cookie。 |
+| PATCH | `/api/admin/auth/password` | 需要管理员会话 | 修改管理员密码。 |
+
+### GET `/api/admin/auth/csrf`
+- 作用：获取后台 CSRF Token；若已有 Cookie 则复用。
+- 请求参数：无。
+- 响应主体：包含 `token`。
+- 示例请求：
+  ```
+  GET /api/admin/auth/csrf
+  Cookie: maple_csrf=...
+  ```
+- 示例响应：
+  ```json
+  { "token": "csrf-token-value" }
+  ```
+
+### GET `/api/admin/auth/me`
+- 作用：查询当前管理员身份。
+- 请求参数：无。
+- 响应主体：管理员对象，包含是否已认证等信息。
+- 示例响应：
+  ```json
+  { "authenticated": false }
+  ```
+
+### POST `/api/admin/auth/login`
+- 作用：管理员登录。
+- 请求头：
+  - `Content-Type: application/json`
+  - `X-CSRF-Token`：来自 `/api/admin/auth/csrf` 或已有 Cookie。
+- 请求体：包含管理员用户名与密码。
+- 响应主体：管理员对象。
+- 限流：按用户名计数，每分钟最多 5 次。
+- 示例请求：
+  ```
+  POST /api/admin/auth/login
+  Content-Type: application/json
+  X-CSRF-Token: csrf-token-value
+  Cookie: maple_csrf=csrf-token-value
+  Body: { "username": "admin", "password": "secret" }
+  ```
+- 示例响应：
+  ```json
+  { "id": "...", "username": "admin", "authenticated": true }
+  ```
+
+### POST `/api/admin/auth/logout`
+- 作用：登出并清理后台会话。
+- 请求头：携带后台会话 Cookie。
+- 响应主体：`{ ok: true }`。
+- 示例响应：
+  ```json
+  { "ok": true }
+  ```
+
+### PATCH `/api/admin/auth/password`
+- 作用：修改管理员密码。
+- 权限：需要管理员会话。
+- 请求体：包含旧密码与新密码。
+- 响应主体：`{ ok: true }`。
+
+**章节来源**
+- [admin-auth.controller.ts:44-130](file://apps/api/src/modules/admin/admin-auth.controller.ts#L44-L130)
+
+## 用户管理接口
+用户管理接口位于 `/api/admin/users`，提供站点用户的全面管理能力，包括列表查询、启用/禁用和删除操作。
+
+| 方法 | URL | 权限 | 说明 |
+|---|---|---|---|
+| GET | `/api/admin/users` | 需要管理员会话 | 分页列出用户；支持用户名模糊搜索。 |
+| PATCH | `/api/admin/users/:id/disable` | 需要管理员会话 | 禁用用户；立即踢出该用户全部会话。 |
+| PATCH | `/api/admin/users/:id/enable` | 需要管理员会话 | 启用被禁用的用户。 |
+| DELETE | `/api/admin/users/:id` | 需要管理员会话 | 删除用户；名下仍有空间或图片时返回 409。 |
+
+### GET `/api/admin/users`
+- 查询参数：
+  - `page`：页码，默认 1，范围 1-1000。
+  - `pageSize`：每页数量，默认 20，范围 1-50。
+  - `q`：用户名模糊搜索关键词。
+- 响应：分页用户对象数组。
+- 示例响应：
+  ```json
+  {
+    "items": [
+      {
+        "id": "...",
+        "username": "user1",
+        "displayName": "用户一",
+        "createdAt": "2024-01-01T00:00:00Z",
+        "disabledAt": null,
+        "spaceCount": 2,
+        "postCount": 10
+      }
+    ],
+    "total": 100,
+    "page": 1,
+    "pageSize": 20
+  }
+  ```
+
+### PATCH `/api/admin/users/:id/disable`
+- 作用：禁用用户账户。
+- 权限：需要管理员会话。
+- 行为：立即踢出该用户的全部会话。
+- 响应：更新后的用户对象。
+- 示例响应：
+  ```json
+  {
+    "id": "...",
+    "username": "user1",
+    "displayName": "用户一",
+    "disabledAt": "2024-01-01T00:00:00Z"
+  }
+  ```
+
+### PATCH `/api/admin/users/:id/enable`
+- 作用：启用被禁用的用户账户。
+- 权限：需要管理员会话。
+- 响应：更新后的用户对象。
+
+### DELETE `/api/admin/users/:id`
+- 作用：删除用户账户。
+- 权限：需要管理员会话。
+- 响应：204 无内容。
+- 错误：用户名下仍有空间或图片时返回 409。
+
+**章节来源**
+- [admin-users.controller.ts:21-54](file://apps/api/src/modules/admin/admin-users.controller.ts#L21-L54)
+
+## 邀请系统接口
+邀请系统提供两种类型的接口：管理员管理的邀请生成接口和公开的邀请接受接口。
+
+### 管理员邀请管理接口
+| 方法 | URL | 权限 | 说明 |
+|---|---|---|---|
+| POST | `/api/admin/invitations` | 需要管理员会话 | 创建邀请链接；明文 token 仅在创建响应中返回一次。 |
+| GET | `/api/admin/invitations` | 需要管理员会话 | 列出所有邀请；不包含明文 token。 |
+| DELETE | `/api/admin/invitations/:id` | 需要管理员会话 | 撤销邀请；已使用的邀请返回 409。 |
+
+### POST `/api/admin/invitations`
+- 作用：创建新的邀请链接。
+- 权限：需要管理员会话。
+- 请求体：包含有效期天数（1-30天，默认7天）。
+- 响应：邀请对象，包含明文 token。
+- 示例请求：
+  ```
+  POST /api/admin/invitations
+  Content-Type: application/json
+  Body: { "expiresInDays": 7 }
+  ```
+- 示例响应：
+  ```json
+  {
+    "id": "...",
+    "token": "invitation-token-value",
+    "expiresAt": "2024-01-08T00:00:00Z",
+    "createdAt": "2024-01-01T00:00:00Z",
+    "status": "pending"
+  }
+  ```
+
+### GET `/api/admin/invitations`
+- 作用：列出所有邀请。
+- 权限：需要管理员会话。
+- 响应：邀请对象数组，不包含明文 token。
+- 示例响应：
+  ```json
+  [
+    {
+      "id": "...",
+      "expiresAt": "2024-01-08T00:00:00Z",
+      "createdAt": "2024-01-01T00:00:00Z",
+      "usedAt": null,
+      "revokedAt": null,
+      "status": "pending"
+    }
+  ]
+  ```
+
+### DELETE `/api/admin/invitations/:id`
+- 作用：撤销邀请。
+- 权限：需要管理员会话。
+- 响应：204 无内容。
+- 错误：已使用的邀请返回 409。
+
+### 公开邀请接受接口
+| 方法 | URL | 权限 | 说明 |
+|---|---|---|---|
+| GET | `/api/invite/info?token=` | 无需登录 | 预校验邀请链接有效性。 |
+| POST | `/api/invite/:token/accept` | 无需登录 | 接受邀请并注册新用户，自动登录。 |
+
+### GET `/api/invite/info`
+- 作用：预校验邀请链接有效性。
+- 查询参数：
+  - `token`：邀请令牌，长度 16-256 字符。
+- 响应：邀请信息对象。
+- 示例请求：
+  ```
+  GET /api/invite/info?token=invitation-token-value
+  ```
+- 示例响应：
+  ```json
+  {
+    "valid": true,
+    "expiresAt": "2024-01-08T00:00:00Z"
+  }
+  ```
+
+### POST `/api/invite/:token/accept`
+- 作用：接受邀请并注册新用户。
+- 权限：无需登录。
+- 请求头：
+  - `Content-Type: application/json`
+- 请求体：包含用户名和密码。
+- 响应：包含新创建的 viewer 信息和默认空间 slug。
+- 行为：注册成功后自动登录，下发会话 Cookie 和 CSRF Cookie。
+- 示例请求：
+  ```
+  POST /api/invite/invitation-token-value/accept
+  Content-Type: application/json
+  Body: { "username": "newuser", "password": "secure-password" }
+  ```
+- 示例响应：
+  ```json
+  {
+    "viewer": {
+      "id": "...",
+      "username": "newuser",
+      "displayName": "newuser"
+    },
+    "spaceSlug": "newuser"
+  }
+  ```
+
+**章节来源**
+- [admin-invitations.controller.ts:21-46](file://apps/api/src/modules/admin/admin-invitations.controller.ts#L21-L46)
+- [invitations.controller.ts:35-87](file://apps/api/src/modules/invitations/invitations.controller.ts#L35-L87)
+
+## 用户资料接口
+用户资料接口分为自己的资料接口和公开个人主页接口。
+
+### 自己的资料接口
+| 方法 | URL | 权限 | 说明 |
+|---|---|---|---|
+| GET | `/api/profile` | 需要会话 | 获取当前用户的个人资料。 |
+| PATCH | `/api/profile` | 需要会话 | 更新当前用户的个人资料。 |
+
+### GET `/api/profile`
+- 作用：获取当前登录用户的个人资料。
+- 权限：需要会话。
+- 响应：个人资料对象。
+- 示例响应：
+  ```json
+  {
+    "username": "user1",
+    "displayName": "用户一",
+    "bio": "个人简介",
+    "aboutMd": "# About\n这是我的个人主页",
+    "avatarImageId": "image-id",
+    "socialLinks": [
+      { "platform": "github", "url": "https://github.com/user" }
+    ]
+  }
+  ```
+
+### PATCH `/api/profile`
+- 作用：更新个人资料。
+- 权限：需要会话。
+- 请求头：
+  - `Content-Type: application/json`
+  - `X-CSRF-Token`：CSRF Token。
+- 请求体：包含要更新的字段（PATCH 语义，未提供的字段不修改）。
+- 响应：更新后的个人资料对象。
+- 示例请求：
+  ```
+  PATCH /api/profile
+  Content-Type: application/json
+  X-CSRF-Token: csrf-token-value
+  Body: { "displayName": "新显示名", "bio": "新的个人简介" }
+  ```
+- 示例响应：
+  ```json
+  {
+    "username": "user1",
+    "displayName": "新显示名",
+    "bio": "新的个人简介",
+    "aboutMd": "# About\n这是我的个人主页",
+    "avatarImageId": "image-id",
+    "socialLinks": []
+  }
+  ```
+
+### 公开个人主页接口
+| 方法 | URL | 权限 | 说明 |
+|---|---|---|---|
+| GET | `/api/users/:username` | 无需登录 | 获取指定用户的公开个人主页。 |
+
+### GET `/api/users/:username`
+- 作用：获取指定用户的公开个人主页。
+- 权限：无需登录。
+- 路径参数：
+  - `username`：用户名，格式验证通过后进行查询。
+- 响应：公开个人资料对象，包含用户的公开空间列表。
+- 错误：用户名格式不合法或用户不存在时返回 404。
+- 示例请求：
+  ```
+  GET /api/users/user1
+  ```
+- 示例响应：
+  ```json
+  {
+    "username": "user1",
+    "displayName": "用户一",
+    "bio": "个人简介",
+    "aboutMd": "# About\n这是公开的个人主页",
+    "createdAt": "2024-01-01T00:00:00Z",
+    "spaces": [
+      {
+        "id": "...",
+        "slug": "public",
+        "name": "公开空间",
+        "private": false
+      }
+    ]
+  }
+  ```
+
+**章节来源**
+- [profile.controller.ts:16-59](file://apps/api/src/modules/profile/profile.controller.ts#L16-L59)
+
 ## 空间管理接口
 空间是内容组织的基本单元，支持公开与私有两种可见性。
 
@@ -213,7 +573,7 @@ Services --> Storage["RustFS S3 存储"]
 - [spaces.controller.ts:28-81](file://apps/api/src/modules/spaces/spaces.controller.ts#L28-L81)
 
 ## 内容管理接口
-内容管理围绕“空间下的文章”展开，分为空间级读写与文章级写操作。
+内容管理围绕"空间下的文章"展开，分为空间级读写与文章级写操作。
 
 ### 空间级文章接口
 | 方法 | URL | 权限 | 说明 |
@@ -472,6 +832,7 @@ ShareService-->>Client : "返回分享文章"
 | 接口 | 限流键 | 额度 |
 |---|---|---|
 | `POST /api/auth/login` | 用户名（去空白、小写） | 5 次 / 60 秒 |
+| `POST /api/admin/auth/login` | 用户名（去空白、小写） | 5 次 / 60 秒 |
 | `POST /api/share/:token/unlock` | 分享 token | 10 次 / 60 秒 |
 | `GET /api/images/:id` | — | 豁免 |
 | `GET /api/share/:token/images/:imageId` | — | 豁免 |
@@ -520,11 +881,13 @@ ShareService-->>Client : "返回分享文章"
 - 撤销分享：重复撤销仍返回 204。
 - 删除图片：对象不存在不报错。
 - 自动保存：使用乐观并发，冲突返回 409。
+- 撤销邀请：重复撤销仍返回 204。
 
 ### 事务与级联
 - 删除文章：级联清理分享链接与标签关联。
 - 删除系列：文章外键置空。
 - 删除空间：空间内仍有文章时拒绝删除。
+- 禁用用户：立即踢出该用户的全部会话。
 
 ```mermaid
 flowchart TD
@@ -606,4 +969,6 @@ Commit --> |否| HandleError["返回冲突或错误"]
 - [main.ts:52-59](file://apps/api/src/main.ts#L52-L59)
 
 ## 结论
-本 API 参考文档覆盖了认证、空间、内容、标签、系列、图片、搜索、站点设置、导入与分享等核心接口。系统在安全性、限流、可见性与幂等方面提供了完整保障。调用方应遵循共享契约、正确携带 CSRF 与会话 Cookie，并根据限流策略合理设计请求节奏。
+本 API 参考文档覆盖了认证、管理员认证、用户管理、邀请系统、用户资料、空间、内容、标签、系列、图片、搜索、站点设置、导入与分享等核心接口。系统在安全性、限流、可见性与幂等方面提供了完整保障。调用方应遵循共享契约、正确携带 CSRF 与会话 Cookie，并根据限流策略合理设计请求节奏。
+
+新增的管理员接口提供了完整的后台管理能力，包括用户生命周期管理、邀请系统控制和全站内容监控。邀请系统支持安全的用户注册流程，用户资料接口提供了个性化的个人信息管理功能。这些新功能进一步增强了系统的多用户支持和内容管理能力。

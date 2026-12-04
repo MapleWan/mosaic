@@ -1,0 +1,8 @@
+schema_version: 1
+module_path: web/shared_components
+title: Web 端共享组件库与业务组合组件
+scope:
+    - apps/web/components/
+source_files: []
+depends_on: []
+related_to: []

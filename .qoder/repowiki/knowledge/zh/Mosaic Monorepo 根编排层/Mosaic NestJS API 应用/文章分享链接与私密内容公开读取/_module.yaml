@@ -1,0 +1,11 @@
+schema_version: 1
+module_path: api/share_module
+title: 文章分享链接与私密内容公开读取
+scope:
+    - apps/api/src/modules/share/
+source_files: []
+depends_on: []
+related_to:
+    - path: api/common_infrastructure
+    - path: shared
+    - path: web/lib_utils

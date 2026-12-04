@@ -1,0 +1,12 @@
+schema_version: 1
+module_path: api/auth_module
+title: 认证与会话管理模块
+scope:
+    - apps/api/src/modules/auth/
+source_files: []
+depends_on: []
+related_to:
+    - path: admin
+    - path: api/common_infrastructure
+    - path: shared
+    - path: web/lib_utils

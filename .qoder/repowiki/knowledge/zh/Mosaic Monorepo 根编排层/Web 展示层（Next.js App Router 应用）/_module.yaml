@@ -1,0 +1,8 @@
+schema_version: 1
+module_path: web
+title: Web 展示层（Next.js App Router 应用）
+scope:
+    - apps/web/
+source_files: []
+depends_on: []
+related_to: []

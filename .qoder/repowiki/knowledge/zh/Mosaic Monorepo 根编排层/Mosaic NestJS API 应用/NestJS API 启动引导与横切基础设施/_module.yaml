@@ -1,0 +1,21 @@
+schema_version: 1
+module_path: api/common_infrastructure
+title: NestJS API 启动引导与横切基础设施
+scope:
+    - apps/api/src/common/
+    - apps/api/src/app.module.ts
+    - apps/api/src/main.ts
+source_files: []
+depends_on: []
+related_to:
+    - path: api/auth_module
+    - path: api/database_schema
+    - path: api/images_module
+    - path: api/import_module
+    - path: api/posts_module
+    - path: api/search_module
+    - path: api/series_module
+    - path: api/settings_module
+    - path: api/share_module
+    - path: api/spaces_module
+    - path: api/tags_module
