@@ -1,0 +1,8 @@
+schema_version: 1
+module_path: web/shared_components/social_icons
+title: 社交链接图标组件
+scope:
+    - apps/web/components/social/
+source_files: []
+depends_on: []
+related_to: []

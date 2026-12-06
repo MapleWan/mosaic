@@ -47,11 +47,12 @@ import { toErrorMessage } from "@/lib/api/client";
 import { createPostShare, getPostShare, revokePostShare } from "@/lib/api/share";
 import type { ShareDto } from "@maple/shared";
 
+// 默认 7 天（与下拉首项一致）：不想对外长期可达才是常态，“永久有效”要显式选。
 const EXPIRY_OPTIONS = [
-  { value: "never", label: "永久有效" },
   { value: "7", label: "7 天" },
   { value: "30", label: "30 天" },
   { value: "90", label: "90 天" },
+  { value: "never", label: "永久有效" },
 ] as const;
 
 type ExpiryValue = (typeof EXPIRY_OPTIONS)[number]["value"];
@@ -84,7 +85,7 @@ type ShareManagerProps = {
 /**
  * 分享链接管理：
  * - 每篇文章最多一个有效链接，生成新链接会撤销旧链接；
- * - 密码可选（留空即无密码），有效期 7/30/90 天或永久；
+ * - 密码可选（留空即无密码），有效期默认 7 天，可选 30/90 天或永久；
  * - 撤销幂等，撤销后展示空状态，可随时重新生成。
  */
 export function ShareManager({ postId, postTitle, spaceSlug, postSlug }: ShareManagerProps) {
@@ -95,7 +96,7 @@ export function ShareManager({ postId, postTitle, spaceSlug, postSlug }: ShareMa
   const [loadError, setLoadError] = React.useState<string | null>(null);
 
   const [password, setPassword] = React.useState("");
-  const [expiry, setExpiry] = React.useState<ExpiryValue>("never");
+  const [expiry, setExpiry] = React.useState<ExpiryValue>("7");
   const [formError, setFormError] = React.useState<string | null>(null);
   const [creating, setCreating] = React.useState(false);
   const [createdNow, setCreatedNow] = React.useState(false);
@@ -305,20 +306,14 @@ export function ShareManager({ postId, postTitle, spaceSlug, postSlug }: ShareMa
                         撤销后，拿到链接的人将无法再访问；随时可以生成新链接。
                       </AlertDialogDescription>
                     </AlertDialogHeader>
-                    {revokeError && (
-                      <p role="alert" className="text-xs leading-relaxed text-destructive">
-                        {revokeError}
-                      </p>
-                    )}
                     <AlertDialogFooter>
                       <AlertDialogCancel disabled={revoking}>取消</AlertDialogCancel>
                       <AlertDialogAction
                         variant="destructive"
                         disabled={revoking}
-                        onClick={(event) => {
-                          event.preventDefault();
-                          void revoke();
-                        }}
+                        // 不调 preventDefault：Action 的默认行为就是关闭弹窗，
+                        // 拦住它会让非受控弹窗永久停在打开态；进度由按钮文案承载。
+                        onClick={() => void revoke()}
                       >
                         {revoking ? "撤销中…" : "确认撤销"}
                       </AlertDialogAction>
@@ -326,6 +321,12 @@ export function ShareManager({ postId, postTitle, spaceSlug, postSlug }: ShareMa
                   </AlertDialogContent>
                 </AlertDialog>
               </div>
+              {revokeError && (
+                <p role="alert" className="flex items-start gap-1.5 text-xs leading-relaxed text-destructive">
+                  <AlertCircleIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                  {revokeError}
+                </p>
+              )}
               <p className="text-[0.65rem] leading-relaxed text-muted-foreground">
                 链接域名由服务端 SITE_URL 决定；本地调试可直接用当前域名的 <code>/s/…</code> 路径打开。
               </p>
@@ -353,7 +354,7 @@ export function ShareManager({ postId, postTitle, spaceSlug, postSlug }: ShareMa
           <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
             {share
               ? "生成新链接会立即撤销当前链接，旧的链接和已解锁的会话全部失效。"
-              : "密码与有效期都可以留空/永久，之后随时可以撤销或轮换。"}
+              : "密码可留空，有效期默认 7 天，之后随时可以撤销或轮换。"}
           </p>
         </div>
 
@@ -410,39 +411,49 @@ export function ShareManager({ postId, postTitle, spaceSlug, postSlug }: ShareMa
             文章：<span className="text-foreground">{postTitle}</span>
           </p>
 
-          <AlertDialog>
-            <AlertDialogTrigger asChild>
-              <Button type="button" size="sm" className="rounded-full" disabled={creating}>
-                {creating ? <Loader2Icon className="animate-spin" aria-hidden /> : <KeyRoundIcon aria-hidden />}
-                {creating ? "生成中…" : share ? "生成新链接" : "生成分享链接"}
-              </Button>
-            </AlertDialogTrigger>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogMedia>
-                  <LinkIcon aria-hidden />
-                </AlertDialogMedia>
-                <AlertDialogTitle>{share ? "用新链接替换当前链接？" : "生成分享链接？"}</AlertDialogTitle>
-                <AlertDialogDescription>
-                  {share
-                    ? "当前链接会立即失效，拿到旧链接的人将无法继续访问。"
-                    : `将生成一条${password ? "需要密码" : "无密码"}的分享链接，${expiry === "never" ? "永久有效" : `有效期 ${expiry} 天`}。`}
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel disabled={creating}>取消</AlertDialogCancel>
-                <AlertDialogAction
-                  disabled={creating}
-                  onClick={(event) => {
-                    event.preventDefault();
-                    void generate();
-                  }}
-                >
-                  {creating ? "生成中…" : "确认生成"}
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
+          {share ? (
+            /* 已有链接才需要确认：这一步会立即撤销当前链接，属于破坏性操作；
+               首次生成不影响任何存量数据，直接点直接生成。 */
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button type="button" size="sm" className="rounded-full" disabled={creating}>
+                  {creating ? <Loader2Icon className="animate-spin" aria-hidden /> : <RefreshCwIcon aria-hidden />}
+                  {creating ? "生成中…" : "生成新链接"}
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogMedia>
+                    <LinkIcon aria-hidden />
+                  </AlertDialogMedia>
+                  <AlertDialogTitle>用新链接替换当前链接？</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    当前链接会立即失效，拿到旧链接的人将无法继续访问。
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel disabled={creating}>取消</AlertDialogCancel>
+                  <AlertDialogAction
+                    disabled={creating}
+                    onClick={() => void generate()}
+                  >
+                    {creating ? "生成中…" : "确认替换"}
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          ) : (
+            <Button
+              type="button"
+              size="sm"
+              className="rounded-full"
+              disabled={creating}
+              onClick={() => void generate()}
+            >
+              {creating ? <Loader2Icon className="animate-spin" aria-hidden /> : <KeyRoundIcon aria-hidden />}
+              {creating ? "生成中…" : "生成分享链接"}
+            </Button>
+          )}
         </div>
       </section>
 

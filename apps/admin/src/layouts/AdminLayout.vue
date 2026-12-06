@@ -21,7 +21,10 @@ async function onLogout(): Promise<void> {
 <template>
   <div class="layout">
     <aside class="sidebar">
-      <div class="brand">Maple 管理后台</div>
+      <div class="brand">
+        <img class="brand-mark" src="/favicon.svg" alt="" width="26" height="26" />
+        <span>Mosaic 管理后台</span>
+      </div>
       <nav>
         <RouterLink
           v-for="item in NAV_ITEMS"
@@ -61,10 +64,19 @@ async function onLogout(): Promise<void> {
 }
 
 .brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   padding: 20px 18px 14px;
   font-size: 15px;
   font-weight: 600;
   color: var(--sidebar-active);
+}
+
+.brand-mark {
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
 }
 
 .sidebar nav {

@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: api/spaces_module
+title: 空间（Space）资源模块
+scope:
+    - apps/api/src/modules/spaces/
+source_files: []
+depends_on: []
+related_to:
+    - path: admin

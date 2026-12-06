@@ -1,0 +1,8 @@
+schema_version: 1
+module_path: shared
+title: Mosaic 多租户平台共享契约包（@maple/shared）
+scope:
+    - packages/shared/
+source_files: []
+depends_on: []
+related_to: []

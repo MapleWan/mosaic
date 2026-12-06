@@ -1,0 +1,11 @@
+schema_version: 1
+module_path: admin
+title: Maple 管理后台（Vue3 SPA）
+scope:
+    - apps/admin/
+source_files: []
+depends_on: []
+related_to:
+    - path: api/auth_module
+    - path: api/settings_module
+    - path: api/spaces_module
