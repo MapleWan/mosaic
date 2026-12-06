@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { MosaicMark } from "@/components/brand/mosaic-mark";
 import { SearchCommand, OPEN_SEARCH_EVENT } from "@/components/search/search-command";
 import { ThemeControls } from "@/components/theme/theme-controls";
 import { Button } from "@/components/ui/button";
@@ -58,15 +59,7 @@ function Brand({ siteName = "Mosaic" }: { siteName?: string }) {
       aria-label={`${siteName} 站点主页`}
       className="group flex shrink-0 items-center gap-2.5 rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
     >
-      <span className="relative grid size-9 place-items-center overflow-hidden rounded-[0.7rem] bg-primary text-primary-foreground ring-1 ring-primary/25 transition-transform duration-200 group-hover:-rotate-3">
-        <span aria-hidden className="font-serif text-lg leading-none font-semibold transition-transform duration-300 ease-[var(--ease-maple)] group-hover:-rotate-6">
-          M
-        </span>
-        <span
-          aria-hidden
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_30%_12%,rgb(255_255_255/0.45),transparent_62%)]"
-        />
-      </span>
+      <MosaicMark className="size-9 shrink-0 transition-transform duration-200 group-hover:-rotate-3" />
       <span className="flex flex-col leading-none">
         <span className="font-serif text-[1.05rem] font-semibold tracking-tight">{siteName}</span>
         <span className="mt-1.5 text-[0.6rem] uppercase tracking-[0.24em] text-muted-foreground">

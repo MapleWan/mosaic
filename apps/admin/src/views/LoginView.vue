@@ -43,7 +43,8 @@ async function onSubmit(): Promise<void> {
 <template>
   <div class="login-page">
     <form class="card login-card" @submit.prevent="onSubmit">
-      <h1>Maple 管理后台</h1>
+      <img class="login-mark" src="/favicon.svg" alt="" width="48" height="48" />
+      <h1>Mosaic 管理后台</h1>
       <p class="muted">仅管理员账号可登录，站点用户请前往主站。</p>
 
       <div v-if="error" class="alert alert-error">{{ error }}</div>
@@ -94,6 +95,13 @@ async function onSubmit(): Promise<void> {
 
 .login-card h1 {
   font-size: 20px;
+}
+
+.login-mark {
+  display: block;
+  width: 48px;
+  height: 48px;
+  margin-bottom: 14px;
 }
 
 .login-btn {

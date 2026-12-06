@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 536 523">
+  <defs>
+    <linearGradient id="mosaic-green" x1="0" y1="0" x2="0" y2="523" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#b3e5c5" />
+      <stop offset="1" stop-color="#79c6a0" />
+    </linearGradient>
+    <linearGradient id="mosaic-purple" x1="0" y1="0" x2="0" y2="523" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#c5a9e9" />
+      <stop offset="1" stop-color="#9875cb" />
+    </linearGradient>
+    <linearGradient id="mosaic-tan" x1="0" y1="248" x2="0" y2="378" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ecca9f" />
+      <stop offset="1" stop-color="#d8b380" />
+    </linearGradient>
+    <linearGradient id="mosaic-tan-wide" x1="147" y1="386" x2="389" y2="522" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#c8a371" />
+      <stop offset="1" stop-color="#e9d0aa" />
+    </linearGradient>
+    <linearGradient id="mosaic-band-green" x1="146" y1="0" x2="250" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#a6ddbb" stop-opacity="1" />
+      <stop offset="1" stop-color="#a6ddbb" stop-opacity="0" />
+    </linearGradient>
+    <linearGradient id="mosaic-band-purple" x1="392" y1="0" x2="232" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#b99ce3" stop-opacity="1" />
+      <stop offset="1" stop-color="#b99ce3" stop-opacity="0" />
+    </linearGradient>
+  </defs>
+
+  <!-- 两条斜带：压在竖柱下层，向中心淡出成 V 形 -->
+  <path d="M136 136 L301 231 L301 321 L151.6 235 Q136 226 136 208 Z" fill="url(#mosaic-band-green)" />
+  <path d="M399 136 L234 231 L234 321 L383.4 235 Q399 226 399 208 Z" fill="url(#mosaic-band-purple)" />
+
+  <!-- 中间与底部的暖色拼块 -->
+  <rect x="149" y="248" width="137" height="130" rx="24" fill="url(#mosaic-tan)" />
+  <rect x="147" y="386" width="242" height="136" rx="24" fill="url(#mosaic-tan-wide)" />
+
+  <!-- 左薄荷柱 / 右紫藤柱：上圆角方块 + 下方长条 -->
+  <rect x="1" y="0" width="143" height="136" rx="30" fill="url(#mosaic-green)" />
+  <rect x="1" y="143" width="143" height="379" rx="30" fill="url(#mosaic-green)" />
+  <rect x="391" y="0" width="144" height="136" rx="30" fill="url(#mosaic-purple)" />
+  <rect x="391" y="143" width="144" height="379" rx="30" fill="url(#mosaic-purple)" />
+</svg>

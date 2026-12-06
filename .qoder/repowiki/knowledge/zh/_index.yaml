@@ -3,29 +3,14 @@ schema_version: 1
 locale: zh-CN
 branch: main
 nodes_managed: true
-exported_at: "2026-12-05T04:12:58Z"
+exported_at: "2026-12-06T15:08:54Z"
 modules:
     "":
-        dir_name: Mosaic 多用户平台 Monorepo 根编排
-        title: Mosaic 多用户平台 Monorepo 根编排
-        scope:
-            - README.md
-            - .gitignore
-            - docker-compose.yml
-            - package.json
-            - pnpm-workspace.yaml
-            - tsconfig.base.json
-            - .editorconfig
-            - .env.example
-            - .nvmrc
-            - pnpm-lock.yaml
+        dir_name: Mosaic 全栈博客平台（Monorepo 根）
+        title: Mosaic 全栈博客平台（Monorepo 根）
+        scope: []
         source_files: []
-        children:
-            - admin
-            - api
-            - infra
-            - shared
-            - web
+        children: []
         depends_on: []
         related_to: []
     admin:
