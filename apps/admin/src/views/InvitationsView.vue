@@ -7,6 +7,7 @@ import { computed, onMounted, ref } from 'vue';
 import type { InvitationDto, InvitationStatus } from '@maple/shared';
 import { invitationsApi } from '../api/client';
 import { formatDateTime } from '../utils/format';
+import { copyToClipboard } from '../utils/clipboard';
 
 // 邀请链接必须指向主站（Next.js）的 /invite 页，而非后台自身的 origin；
 // window.location.origin 在 5173 上会把受邀者带进后台路由 → 守卫弹回后台登录页。
@@ -21,6 +22,9 @@ const error = ref<string | null>(null);
 /** 刚创建的邀请：展示明文链接 + 复制 */
 const freshly = ref<InvitationDto | null>(null);
 const copied = ref(false);
+const copyError = ref<string | null>(null);
+/** 降级方案：写入剪贴板失败时把明文链接选区留给用户手动复制 */
+const linkInput = ref<HTMLInputElement | null>(null);
 
 const STATUS_META: Record<InvitationStatus, { label: string; cls: string }> = {
   pending: { label: '待使用', cls: 'badge-success' },
@@ -49,6 +53,7 @@ async function create(): Promise<void> {
   creating.value = true;
   error.value = null;
   copied.value = false;
+  copyError.value = null;
   try {
     freshly.value = await invitationsApi.create(days.value);
     await load();
@@ -61,8 +66,20 @@ async function create(): Promise<void> {
 
 async function copyLink(): Promise<void> {
   if (!inviteUrl.value) return;
-  await navigator.clipboard.writeText(inviteUrl.value);
-  copied.value = true;
+  copyError.value = null;
+  const ok = await copyToClipboard(inviteUrl.value);
+  if (ok) {
+    copied.value = true;
+    window.setTimeout(() => (copied.value = false), 1600);
+    return;
+  }
+  copied.value = false;
+  copyError.value = '当前为 http 访问，浏览器不允许直接写入剪贴板：链接已选中，请按 ⌘/Ctrl+C 复制';
+  const input = linkInput.value;
+  if (input) {
+    input.focus();
+    input.select();
+  }
 }
 
 async function revoke(item: InvitationDto): Promise<void> {
@@ -100,11 +117,17 @@ onMounted(load);
       <p class="muted">受邀用户打开链接设置用户名密码即完成注册，每个链接仅能使用一次。</p>
 
       <div v-if="freshly" class="fresh">
-        <input :value="inviteUrl" readonly @focus="($event.target as HTMLInputElement).select()" />
+        <input
+          ref="linkInput"
+          :value="inviteUrl"
+          readonly
+          @focus="($event.target as HTMLInputElement).select()"
+        />
         <button class="btn btn-secondary" type="button" @click="copyLink">
           {{ copied ? '已复制 ✓' : '复制' }}
         </button>
       </div>
+      <p v-if="copyError" class="alert alert-error fresh-hint">{{ copyError }}</p>
     </div>
 
     <div v-if="error" class="alert alert-error">{{ error }}</div>
@@ -172,5 +195,9 @@ onMounted(load);
 .fresh input {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 13px;
+}
+
+.fresh-hint {
+  margin-top: 8px;
 }
 </style>

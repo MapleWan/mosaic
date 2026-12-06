@@ -722,6 +722,58 @@ html.dark body::after {
     }
   }
 
+  /* 页面内的条状容器（设置导航 / 导入步骤条 / 图片库工具条）。
+     .glass-bar 只画下边框、底色取 --background，是给通栏顶栏用的；
+     这种悬浮在正文里的条子该自成一件「分段控件」：底色比页面深一档当凹槽，
+     里面的 pill 再浮起来——靠明度分层，而不是靠一圈描边硬划边界。
+     不用半透玻璃：条子背后只有页面底色，backdrop-filter 虚不出层次，只会让文字发浑。 */
+  .glass-bar-inline {
+    background-color: color-mix(in srgb, var(--foreground) 5%, var(--card));
+    border: 1px solid color-mix(in srgb, var(--foreground) 7%, transparent);
+    /* 外框圆角 = 内部 pill 圆角 + 内边距（p-1.5），同心才对得上 */
+    border-radius: calc(var(--radius-md) + 0.375rem);
+    box-shadow: inset 0 1px 1px color-mix(in srgb, var(--foreground) 5%, transparent);
+  }
+
+  /* 暗色反相：条子比页面亮一档，细描边沿用 .glass-panel 的白色口径 */
+  html.dark .glass-bar-inline {
+    background-color: color-mix(in srgb, var(--foreground) 6%, var(--card));
+    border-color: rgb(255 255 255 / 0.08);
+    box-shadow: inset 0 1px 0 0 rgb(255 255 255 / 0.06);
+  }
+
+  /* 条子里的页签 / 步骤胶囊。尺寸、圆角、激活态都收在这里：
+     设置导航和导入步骤条是同一件东西，各写一遍 Tailwind 迟早漂移。 */
+  .bar-pill {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 0.5rem;
+    border-radius: var(--radius-md);
+    padding: 0.5rem 0.875rem;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    color: var(--muted-foreground);
+    white-space: nowrap;
+    transition:
+      background-color var(--motion-quick) var(--ease-maple),
+      color var(--motion-quick) var(--ease-maple),
+      box-shadow var(--motion-quick) var(--ease-maple);
+  }
+
+  .bar-pill:hover:not([data-active="true"]) {
+    background-color: color-mix(in srgb, var(--foreground) 6%, transparent);
+    color: var(--foreground);
+  }
+
+  .bar-pill[data-active="true"] {
+    background-color: var(--primary);
+    color: var(--primary-foreground);
+    font-weight: 500;
+    /* 落影带一点主题色，激活的胶囊像是从凹槽里鼓出来，而不是贴在底上 */
+    box-shadow: 0 1px 3px color-mix(in srgb, var(--primary) 40%, transparent);
+  }
+
   /* 玻璃文字（标题渐变光泽） */
   .glass-title {
     background: linear-gradient(

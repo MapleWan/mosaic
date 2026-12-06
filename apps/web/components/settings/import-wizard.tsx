@@ -7,6 +7,7 @@ import {
   ArrowLeftIcon,
   ArrowRightIcon,
   CheckCircle2Icon,
+  CheckIcon,
   FileTextIcon,
   FolderPlusIcon,
   Loader2Icon,
@@ -244,44 +245,49 @@ export function ImportWizard({ spaces }: ImportWizardProps) {
 
   return (
     <div className="space-y-6">
-      {/* 步骤条 */}
+      {/* 步骤条：与设置导航共用 .glass-bar-inline + .bar-pill，两处条子看起来是同一件东西 */}
       <ol
-        className="glass-bar flex items-center gap-1 overflow-x-auto rounded-[var(--radius-lg)] p-1.5"
+        className="glass-bar-inline flex items-center gap-1 overflow-x-auto p-1.5"
         aria-label="导入步骤"
       >
         {STEPS.map((item, index) => {
           const active = step === item.step;
           const done = step > item.step;
           return (
-            <li key={item.step} className="flex flex-1 shrink-0 items-center gap-1">
+            <li key={item.step} className="flex flex-1 shrink-0 items-center gap-1.5">
               <span
                 aria-current={active ? "step" : undefined}
+                data-active={active || undefined}
                 className={cn(
-                  "inline-flex items-center gap-2 rounded-[var(--radius-md)] px-3 py-1.5 text-xs whitespace-nowrap sm:text-sm",
-                  active
-                    ? "bg-primary text-primary-foreground"
-                    : done
-                      ? "text-foreground"
-                      : "text-muted-foreground",
+                  "bar-pill text-xs sm:text-sm",
+                  done && !active && "text-foreground",
+                  "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
                 )}
               >
                 <span
                   aria-hidden
                   className={cn(
-                    "grid size-5 shrink-0 place-items-center rounded-full font-mono text-[0.65rem]",
+                    "grid size-5 shrink-0 place-items-center rounded-full font-mono text-[0.65rem] leading-none",
                     active
-                      ? "bg-primary-foreground/20"
+                      ? "bg-primary-foreground/20 text-primary-foreground"
                       : done
-                        ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                        : "bg-muted",
+                        ? "bg-primary/15 text-primary"
+                        : "bg-foreground/10 text-muted-foreground",
                   )}
                 >
-                  {done ? "✓" : item.step}
+                  {done ? <CheckIcon className="size-3" aria-hidden /> : item.step}
                 </span>
                 {item.label}
               </span>
               {index < STEPS.length - 1 && (
-                <span aria-hidden className="h-px flex-1 bg-border/70" />
+                /* 已走过的连接线用主题色，没走的那段只是弱线：不看图例也能知道推进到哪一步 */
+                <span
+                  aria-hidden
+                  className={cn(
+                    "h-0.5 min-w-4 flex-1 rounded-full",
+                    step > item.step ? "bg-primary/40" : "bg-foreground/10",
+                  )}
+                />
               )}
             </li>
           );
@@ -454,7 +460,9 @@ export function ImportWizard({ spaces }: ImportWizardProps) {
             />
           ) : (
             <div className="overflow-x-auto rounded-[var(--radius-lg)] border border-border/70">
-              <table className="w-full min-w-[880px] border-collapse text-left text-xs">
+              {/* min-w 取 720：容器比它宽时表格由 w-full 撑满（设置页统一 max-w-4xl，内容宽约 848px），
+                  各列靠 max-w + truncate 收缩；只有窄屏才需要上面的横向滚动。 */}
+              <table className="w-full min-w-[720px] border-collapse text-left text-xs">
                 <thead className="bg-muted/50 font-mono text-[0.65rem] tracking-wide text-muted-foreground uppercase">
                   <tr>
                     <th scope="col" className="w-10 px-3 py-2">

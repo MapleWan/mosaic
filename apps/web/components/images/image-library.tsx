@@ -174,7 +174,7 @@ export function ImageLibrary({ initialList, spaces }: ImageLibraryProps) {
       />
 
       <section aria-labelledby="library-heading" className="space-y-4">
-        <div className="glass-bar flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] px-3 py-2.5">
+        <div className="glass-bar-inline flex flex-wrap items-center justify-between gap-3 px-3 py-2.5">
           <div className="flex flex-wrap items-center gap-2">
             <h2
               id="library-heading"

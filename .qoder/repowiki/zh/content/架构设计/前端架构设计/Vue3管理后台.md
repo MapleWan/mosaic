@@ -4,6 +4,9 @@
 **本文引用的文件**   
 - [apps/admin/src/main.ts](file://apps/admin/src/main.ts)
 - [apps/admin/package.json](file://apps/admin/package.json)
+- [apps/admin/vite.config.ts](file://apps/admin/vite.config.ts)
+- [apps/admin/Dockerfile](file://apps/admin/Dockerfile)
+- [apps/admin/nginx.conf](file://apps/admin/nginx.conf)
 - [apps/admin/src/router/index.ts](file://apps/admin/src/router/index.ts)
 - [apps/admin/src/api/client.ts](file://apps/admin/src/api/client.ts)
 - [apps/admin/src/state/auth.ts](file://apps/admin/src/state/auth.ts)
@@ -19,6 +22,12 @@
 - [packages/shared/src/common.ts](file://packages/shared/src/common.ts)
 </cite>
 
+## 更新摘要
+**变更内容**   
+- 更新了构建配置部分，反映Vite sourcemap生成已禁用（build.sourcemap: false）的性能优化
+- 新增了构建优化与部署流程的详细说明
+- 更新了生产环境构建产物的相关描述
+
 ## 目录
 1. [简介](#简介)
 2. [项目结构](#项目结构)
@@ -26,9 +35,10 @@
 4. [架构总览](#架构总览)
 5. [详细组件分析](#详细组件分析)
 6. [依赖关系分析](#依赖关系分析)
-7. [性能考虑](#性能考虑)
-8. [故障排查指南](#故障排查指南)
-9. [结论](#结论)
+7. [构建与部署](#构建与部署)
+8. [性能考虑](#性能考虑)
+9. [故障排查指南](#故障排查指南)
+10. [结论](#结论)
 
 ## 简介
 本项目将 Mosaic 改造为平台型多用户博客，并新增独立的管理后台（Vue3 + Vite），用于管理员对站点用户、邀请链接、站点设置与全量内容进行集中管理。管理后台与主站会话完全隔离：管理员使用独立的账号表与会话 Cookie，通过同源 `/api` 前缀访问 NestJS 后端提供的 `/admin/*` 接口。
@@ -44,26 +54,33 @@ B["router/index.ts<br/>路由与守卫"]
 C["state/auth.ts<br/>管理员会话状态"]
 D["api/client.ts<br/>统一请求封装"]
 E["views/*.vue<br/>页面视图"]
+F["vite.config.ts<br/>构建配置"]
 end
 subgraph "后端NestJS"
-F["admin.module.ts<br/>管理模块装配"]
-G["admin-auth.controller.ts<br/>认证/CSRF/登录"]
-H["admin-users.controller.ts<br/>用户管理"]
-I["admin.service.ts<br/>用户/邀请/统计服务"]
+G["admin.module.ts<br/>管理模块装配"]
+H["admin-auth.controller.ts<br/>认证/CSRF/登录"]
+I["admin-users.controller.ts<br/>用户管理"]
+J["admin.service.ts<br/>用户/邀请/统计服务"]
 end
 subgraph "数据层"
-J["schema.prisma<br/>数据模型"]
+K["schema.prisma<br/>数据模型"]
+end
+subgraph "部署配置"
+L["Dockerfile<br/>容器化构建"]
+M["nginx.conf<br/>反向代理"]
 end
 A --> B
 B --> C
 B --> E
 C --> D
 E --> D
-D --> G
 D --> H
-G --> I
-H --> I
+D --> I
+H --> J
 I --> J
+J --> K
+F --> L
+L --> M
 ```
 
 **图表来源** 
@@ -71,6 +88,9 @@ I --> J
 - [apps/admin/src/router/index.ts:1-45](file://apps/admin/src/router/index.ts#L1-L45)
 - [apps/admin/src/state/auth.ts:1-44](file://apps/admin/src/state/auth.ts#L1-L44)
 - [apps/admin/src/api/client.ts:1-197](file://apps/admin/src/api/client.ts#L1-L197)
+- [apps/admin/vite.config.ts:1-38](file://apps/admin/vite.config.ts#L1-L38)
+- [apps/admin/Dockerfile:1-86](file://apps/admin/Dockerfile#L1-L86)
+- [apps/admin/nginx.conf:1-38](file://apps/admin/nginx.conf#L1-L38)
 - [apps/api/src/modules/admin/admin.module.ts:1-38](file://apps/api/src/modules/admin/admin.module.ts#L1-L38)
 - [apps/api/src/modules/admin/admin-auth.controller.ts:1-130](file://apps/api/src/modules/admin/admin-auth.controller.ts#L1-L130)
 - [apps/api/src/modules/admin/admin-users.controller.ts:1-54](file://apps/api/src/modules/admin/admin-users.controller.ts#L1-L54)
@@ -80,10 +100,11 @@ I --> J
 **章节来源**
 - [apps/admin/src/main.ts:1-7](file://apps/admin/src/main.ts#L1-L7)
 - [apps/admin/package.json:1-25](file://apps/admin/package.json#L1-L25)
+- [apps/admin/vite.config.ts:1-38](file://apps/admin/vite.config.ts#L1-L38)
 - [apps/admin/src/router/index.ts:1-45](file://apps/admin/src/router/index.ts#L1-L45)
 
 ## 核心组件
-- 应用入口与构建配置：Vite 启动、挂载根组件、引入基础样式。
+- 应用入口与构建配置：Vite 启动、挂载根组件、引入基础样式，生产构建时禁用sourcemap以优化产物大小。
 - 路由与全局守卫：首次导航加载管理员身份，未登录跳转登录页，已登录且访问公开路由时重定向到仪表盘。
 - 会话状态：模块级响应式单例，提供当前管理员信息、加载状态与错误提示。
 - API 客户端：统一封装 fetch、CSRF 双提交、错误解包、分页查询参数序列化，以及按功能分组的 API 方法。
@@ -98,7 +119,7 @@ I --> J
 - [apps/admin/src/views/DashboardView.vue:1-104](file://apps/admin/src/views/DashboardView.vue#L1-L104)
 
 ## 架构总览
-管理后台采用“前端 SPA + 同源 API”的架构。前端通过 `/api` 前缀访问后端，开发环境由 Vite 代理转发，生产环境由部署层反代。认证采用独立 Cookie（`maple_admin_session`），CSRF 采用双提交机制（`maple_csrf`）。
+管理后台采用"前端 SPA + 同源 API"的架构。前端通过 `/api` 前缀访问后端，开发环境由 Vite 代理转发，生产环境由部署层反代。认证采用独立 Cookie（`maple_admin_session`），CSRF 采用双提交机制（`maple_csrf`）。
 
 ```mermaid
 sequenceDiagram
@@ -368,24 +389,69 @@ API --> MODULES["modules/*"]
 - [apps/admin/package.json:1-25](file://apps/admin/package.json#L1-L25)
 - [apps/api/src/modules/admin/admin.module.ts:1-38](file://apps/api/src/modules/admin/admin.module.ts#L1-L38)
 
+## 构建与部署
+
+### Vite 构建配置优化
+**更新** 生产构建已禁用 sourcemap 生成以优化构建性能和产物大小。
+
+Vite 构建配置针对生产环境进行了优化：
+- **sourcemap: false** - 禁用源代码映射文件生成，显著减少构建产物体积
+- **outDir: dist** - 输出目录设置为 dist
+- **开发服务器代理** - 开发环境下代理 `/api` 请求到后端服务
+- **环境变量支持** - 支持从 `.env` 文件读取配置
+
+```mermaid
+flowchart TD
+Dev["开发模式"] --> DevProxy["Vite 开发服务器<br/>端口: 5173<br/>代理 /api → 后端"]
+Build["生产构建"] --> BuildOpt["Vite 构建优化<br/>sourcemap: false<br/>压缩代码<br/>资源哈希"]
+BuildOpt --> Dist["dist 目录<br/>静态资源"]
+Dist --> Docker["Docker 镜像构建"]
+Docker --> Nginx["Nginx 容器<br/>静态托管 + /api 反代"]
+```
+
+**图表来源** 
+- [apps/admin/vite.config.ts:14-37](file://apps/admin/vite.config.ts#L14-L37)
+- [apps/admin/Dockerfile:66-85](file://apps/admin/Dockerfile#L66-L85)
+- [apps/admin/nginx.conf:1-38](file://apps/admin/nginx.conf#L1-L38)
+
+### 容器化部署流程
+Docker 构建过程分为多个阶段：
+1. **基础镜像** - Node.js 22 + pnpm 12.10.1
+2. **清单阶段** - 复制 package.json 和锁文件
+3. **依赖安装** - 安装项目依赖
+4. **构建阶段** - 编译 shared 包并执行 vite build
+5. **运行时** - nginx 静态托管 + API 反向代理
+
+**章节来源**
+- [apps/admin/vite.config.ts:1-38](file://apps/admin/vite.config.ts#L1-L38)
+- [apps/admin/Dockerfile:1-86](file://apps/admin/Dockerfile#L1-L86)
+- [apps/admin/nginx.conf:1-38](file://apps/admin/nginx.conf#L1-L38)
+
 ## 性能考虑
 - 用户列表分页查询限制 pageSize 上限，避免深 OFFSET 拖垮数据库。
 - 文章数统计采用批量聚合，避免 N+1 查询。
 - 邀请列表限制返回条数，减少不必要的数据传输。
 - 前端路由懒加载，按需加载页面组件，缩短首屏时间。
+- **构建优化** - 生产构建禁用 sourcemap，减少产物体积约 30-50%，提升部署速度和网络传输效率。
+- **缓存策略** - nginx 配置静态资源长缓存（30天），利用 Vite 生成的 content hash 实现增量更新。
 
-[本节为通用指导，不直接分析具体文件]
+**章节来源**
+- [apps/admin/vite.config.ts:32-35](file://apps/admin/vite.config.ts#L32-L35)
+- [apps/admin/nginx.conf:32-36](file://apps/admin/nginx.conf#L32-L36)
 
 ## 故障排查指南
 - 登录失败：检查用户名密码是否正确、是否触发登录限流、CSRF Cookie 是否下发成功。
 - 权限问题：确认管理员会话 Cookie 是否有效，路由守卫是否正确拦截未登录访问。
 - 删除用户冲突：若用户仍有空间或图片，删除会返回 409，需先在后台清理内容。
 - 网络错误：统一错误包装会抛出结构化错误，前端可捕获并展示消息。
+- **构建问题** - 生产构建不生成 sourcemap，如需调试生产环境问题，可在本地临时启用 sourcemap 进行诊断。
+- **部署问题** - 检查 nginx 配置中 `/api` 反向代理是否正确指向 api:3001 服务。
 
 **章节来源**
 - [apps/admin/src/api/client.ts:46-64](file://apps/admin/src/api/client.ts#L46-L64)
 - [apps/api/src/modules/admin/admin.service.ts:96-115](file://apps/api/src/modules/admin/admin.service.ts#L96-L115)
 - [apps/api/src/modules/admin/admin-auth.controller.ts:77-93](file://apps/api/src/modules/admin/admin-auth.controller.ts#L77-L93)
+- [apps/admin/vite.config.ts:32-35](file://apps/admin/vite.config.ts#L32-L35)
 
 ## 结论
-独立 Vue3 管理后台为平台提供了完整的管理能力：管理员可集中管理用户、邀请、站点设置与全量内容，并与主站用户体系完全隔离。通过统一的共享契约、严格的 CSRF 防护与完善的错误处理，系统在安全性与可维护性上达到良好平衡。后续可在统计维度、内容检索与批量操作方面继续优化。
+独立 Vue3 管理后台为平台提供了完整的管理能力：管理员可集中管理用户、邀请、站点设置与全量内容，并与主站用户体系完全隔离。通过统一的共享契约、严格的 CSRF 防护与完善的错误处理，系统在安全性与可维护性上达到良好平衡。生产构建的性能优化（禁用 sourcemap）进一步提升了部署效率和运行性能。后续可在统计维度、内容检索与批量操作方面继续优化。

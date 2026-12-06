@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { copyToClipboard } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 
 type CopyButtonProps = {
@@ -18,8 +19,8 @@ type CopyButtonProps = {
 };
 
 /**
- * 复制按钮：优先 Clipboard API；失败（非 https / 权限拒绝）时降级为
- * 一个只读输入框并自动选中，保证低端环境也能手动复制。
+ * 复制按钮：优先 Clipboard API，非安全上下文（http）自动降级为 execCommand；
+ * 两条路都失败时展示一个只读输入框并自动选中，保证任何环境都能手动复制。
  */
 export function CopyButton({
   value,
@@ -35,25 +36,23 @@ export function CopyButton({
   const [fallback, setFallback] = React.useState(false);
 
   async function handleCopy() {
-    try {
-      if (!navigator.clipboard?.writeText) {
-        throw new Error("clipboard unavailable");
-      }
-      await navigator.clipboard.writeText(value);
+    const copiedOk = await copyToClipboard(value);
+    if (copiedOk) {
       setCopied(true);
       setFallback(false);
       toast.success(successMessage);
       window.setTimeout(() => setCopied(false), 1600);
-    } catch {
-      setFallback(true);
-      toast.message("无法直接写入剪贴板，已选中文本，请手动复制");
-      window.setTimeout(() => {
-        const input = inputRef.current;
-        if (!input) return;
-        input.focus();
-        input.select();
-      }, 0);
+      return;
     }
+
+    setFallback(true);
+    toast.message("无法直接写入剪贴板，已选中文本，请手动复制");
+    window.setTimeout(() => {
+      const input = inputRef.current;
+      if (!input) return;
+      input.focus();
+      input.select();
+    }, 0);
   }
 
   return (

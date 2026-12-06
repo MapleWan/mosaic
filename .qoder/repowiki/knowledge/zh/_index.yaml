@@ -3,7 +3,7 @@ schema_version: 1
 locale: zh-CN
 branch: main
 nodes_managed: true
-exported_at: "2026-12-03T16:02:58Z"
+exported_at: "2026-12-05T04:12:58Z"
 modules:
     "":
         dir_name: Mosaic 多用户平台 Monorepo 根编排
