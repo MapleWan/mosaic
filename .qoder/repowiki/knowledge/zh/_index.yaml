@@ -3,11 +3,11 @@ schema_version: 1
 locale: zh-CN
 branch: main
 nodes_managed: true
-exported_at: "2026-12-07T01:40:46Z"
+exported_at: "2026-12-07T02:41:14Z"
 modules:
     "":
-        dir_name: Mosaic 全栈博客平台（Monorepo 根）
-        title: Mosaic 全栈博客平台（Monorepo 根）
+        dir_name: Mosaic 全栈博客平台（Monorepo）
+        title: Mosaic 全栈博客平台（Monorepo）
         scope: []
         source_files: []
         children: []
