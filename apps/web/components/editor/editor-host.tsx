@@ -1491,7 +1491,13 @@ export function EditorHost({ mode, space, tags, series, post }: EditorHostProps)
                 {meta.visibility === "private" ? "私密" : "公开"} · {wordCount} 字
               </p>
 
-              <div className="mt-5">
+              {/* 标题区与正文区只留一条两端渐隐的细线：给出层次，又不断开同一张纸 */}
+              <div
+                aria-hidden
+                className="mt-4 h-px bg-gradient-to-r from-transparent via-border to-transparent"
+              />
+
+              <div className="mt-4">
                 <div className={preview ? "hidden" : "block"}>
                   <MilkdownEditor
                     initialMarkdown={post?.contentMd ?? ""}

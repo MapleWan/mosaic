@@ -84,6 +84,9 @@ function MilkdownSurface(props: MilkdownEditorProps) {
 
   const uploadingCountRef = React.useRef(0);
   const [dragging, setDragging] = React.useState(false);
+  /** 空稿占位：正文为空且未聚焦时叠一行浅色提示，聚焦或输入后消失 */
+  const [empty, setEmpty] = React.useState(() => props.initialMarkdown.trim().length === 0);
+  const [focused, setFocused] = React.useState(false);
 
   const setUploading = React.useCallback((delta: number) => {
     uploadingCountRef.current = Math.max(0, uploadingCountRef.current + delta);
@@ -151,8 +154,12 @@ function MilkdownSurface(props: MilkdownEditorProps) {
         // markdownUpdated 自带 200ms 防抖，且只在文档变化时触发
         ctx.get(listenerCtx).markdownUpdated((_ctx, markdown, prevMarkdown) => {
           if (markdown === prevMarkdown) return;
+          setEmpty(markdown.trim().length === 0);
           propsRef.current.onChange?.(markdown);
         });
+
+        // 初始文档若为空（新建页），先给出占位提示
+        setEmpty((propsRef.current.initialMarkdown ?? "").trim().length === 0);
 
         ctx.set(uploadConfig.key, {
           uploader,
@@ -188,6 +195,7 @@ function MilkdownSurface(props: MilkdownEditorProps) {
       setMarkdown: (markdown) => {
         const editor = get();
         if (!editor) return;
+        setEmpty(markdown.trim().length === 0);
         editor.action((ctx) => {
           if (getMarkdown()(ctx) === markdown) return;
           // flush = true：重建 EditorState，清空旧的 undo 历史
@@ -259,6 +267,8 @@ function MilkdownSurface(props: MilkdownEditorProps) {
         setDragging(false);
       }}
       onDrop={() => setDragging(false)}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
       onClick={(event) => {
         // 点击正文下方的留白时聚焦编辑器
         if (event.target === event.currentTarget) {
@@ -269,6 +279,11 @@ function MilkdownSurface(props: MilkdownEditorProps) {
       }}
     >
       <Milkdown />
+      {empty && !focused && !loading && (
+        <p className="md-editor-placeholder" aria-hidden="true">
+          开始写作…
+        </p>
+      )}
       {loading && (
         <p className="px-1 pb-6 text-sm text-muted-foreground" role="status">
           编辑器加载中…
