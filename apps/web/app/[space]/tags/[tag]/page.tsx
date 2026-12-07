@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { ChevronLeftIcon, HashIcon, InboxIcon } from "lucide-react";
 
 import { PageError } from "@/components/layout/page-error";
+import { PendingDim } from "@/components/layout/nav-progress";
 import { PostList } from "@/components/post/post-list";
 import { PostPagination } from "@/components/post/post-pagination";
 import { Button } from "@/components/ui/button";
@@ -132,20 +133,22 @@ export default async function TagPage({ params, searchParams }: TagPageProps) {
       </header>
 
       <section aria-label="标签文章" className="mt-8">
-        <PostList
-          posts={posts}
-          showMarkers={showMarkers}
-          emptyTitle="这个标签下还没有文章"
-          emptyDescription={showMarkers ? "给文章打上这个标签后就会出现在这里。" : "换个标签看看，或回到空间浏览最新文章。"}
-          emptyAction={
-            <Button asChild variant="outline" className="rounded-full">
-              <Link href={`/${spaceSlug}`}>
-                <InboxIcon className="size-4" aria-hidden />
-                回到空间
-              </Link>
-            </Button>
-          }
-        />
+        <PendingDim>
+          <PostList
+            posts={posts}
+            showMarkers={showMarkers}
+            emptyTitle="这个标签下还没有文章"
+            emptyDescription={showMarkers ? "给文章打上这个标签后就会出现在这里。" : "换个标签看看，或回到空间浏览最新文章。"}
+            emptyAction={
+              <Button asChild variant="outline" className="rounded-full">
+                <Link href={`/${spaceSlug}`}>
+                  <InboxIcon className="size-4" aria-hidden />
+                  回到空间
+                </Link>
+              </Button>
+            }
+          />
+        </PendingDim>
 
         <PostPagination page={page} totalPages={totalPages} buildHref={buildHref} className="mt-8" />
       </section>

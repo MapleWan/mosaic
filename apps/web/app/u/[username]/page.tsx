@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { BoxesIcon, ExternalLinkIcon, Link2Icon, NewspaperIcon } from "lucide-react";
 
 import { PageError } from "@/components/layout/page-error";
+import { PendingDim } from "@/components/layout/nav-progress";
 import { MarkdownRenderer } from "@/components/markdown/markdown-renderer";
 import { PostList } from "@/components/post/post-list";
 import { PostPagination } from "@/components/post/post-pagination";
@@ -250,17 +251,19 @@ export default async function ProfilePage({ params, searchParams }: ProfilePageP
           <PageError error={feedResult.error} title="文章列表取不到" retryHref={`/u/${username}`} />
         ) : (
           <>
-            <PostList
-              posts={posts}
-              showSpace
-              columns={3}
-              emptyTitle="还没有公开文章"
-              emptyDescription={
-                <Link href="/" className="underline decoration-primary/40 underline-offset-4">
-                  去看看社区里的其他文章
-                </Link>
-              }
-            />
+            <PendingDim>
+              <PostList
+                posts={posts}
+                showSpace
+                columns={3}
+                emptyTitle="还没有公开文章"
+                emptyDescription={
+                  <Link href="/" className="underline decoration-primary/40 underline-offset-4">
+                    去看看社区里的其他文章
+                  </Link>
+                }
+              />
+            </PendingDim>
             <PostPagination page={page} totalPages={totalPages} buildHref={buildHref} className="mt-8" />
           </>
         )}

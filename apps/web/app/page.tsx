@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import type { CSSProperties } from "react";
 import Link from "next/link";
 
+import { PendingDim } from "@/components/layout/nav-progress";
 import { PageError } from "@/components/layout/page-error";
 import { PostList } from "@/components/post/post-list";
 import { PostPagination } from "@/components/post/post-pagination";
@@ -88,22 +89,24 @@ export default async function HomePage({ searchParams }: HomePageProps) {
           <p className="text-xs text-muted-foreground tabular-nums">共 {formatNumber(total)} 篇</p>
         </div>
 
-        <PostList
-          posts={posts}
-          showSpace
-          hrefSuffix="?from=home"
-          columns={3}
-          emptyTitle="还没有公开内容"
-          emptyDescription="大家还没有发布公开文章。登录后可以从自己的空间开始写第一篇。"
-          emptyAction={
-            <Link
-              href="/settings/spaces"
-              className="rounded-full underline decoration-primary/40 underline-offset-4 text-sm text-foreground hover:text-primary"
-            >
-              创建我的空间
-            </Link>
-          }
-        />
+        <PendingDim>
+          <PostList
+            posts={posts}
+            showSpace
+            hrefSuffix="?from=home"
+            columns={3}
+            emptyTitle="还没有公开内容"
+            emptyDescription="大家还没有发布公开文章。登录后可以从自己的空间开始写第一篇。"
+            emptyAction={
+              <Link
+                href="/settings/spaces"
+                className="rounded-full underline decoration-primary/40 underline-offset-4 text-sm text-foreground hover:text-primary"
+              >
+                创建我的空间
+              </Link>
+            }
+          />
+        </PendingDim>
 
         <PostPagination page={page} totalPages={totalPages} buildHref={buildHref} className="mt-8" />
       </section>

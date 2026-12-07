@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { Metadata } from "next";
 
 import { BackToTop } from "@/components/layout/back-to-top";
+import { NavProgressProvider, TopProgressBar } from "@/components/layout/nav-progress";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
 import { SkipLink } from "@/components/layout/skip-link";
@@ -74,15 +75,18 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
       </head>
       <body className="flex min-h-dvh flex-col bg-background text-foreground antialiased">
         <ThemeProvider>
-          <TooltipProvider delayDuration={150}>
-            <SkipLink />
-            <SiteHeader viewer={viewer} spaces={spaces} siteName={siteName} />
-            <main id="main" className="flex-1">
-              {children}
-            </main>
-            <BackToTop />
-            <SiteFooter siteName={siteName} tagline={tagline} viewer={viewer} />
-          </TooltipProvider>
+          <NavProgressProvider>
+            <TopProgressBar />
+            <TooltipProvider delayDuration={150}>
+              <SkipLink />
+              <SiteHeader viewer={viewer} spaces={spaces} siteName={siteName} />
+              <main id="main" className="flex-1">
+                {children}
+              </main>
+              <BackToTop />
+              <SiteFooter siteName={siteName} tagline={tagline} viewer={viewer} />
+            </TooltipProvider>
+          </NavProgressProvider>
           <Toaster position="top-center" closeButton />
         </ThemeProvider>
       </body>

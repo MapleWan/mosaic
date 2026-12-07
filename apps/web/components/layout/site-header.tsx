@@ -59,7 +59,7 @@ function Brand({ siteName = "Mosaic" }: { siteName?: string }) {
       aria-label={`${siteName} 站点主页`}
       className="group flex shrink-0 items-center gap-2.5 rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
     >
-      <MosaicMark className="size-9 shrink-0 transition-transform duration-200 group-hover:-rotate-3" />
+      <MosaicMark animated className="size-9 shrink-0 transition-transform duration-200 group-hover:-rotate-3" />
       <span className="flex flex-col leading-none">
         <span className="font-serif text-[1.05rem] font-semibold tracking-tight">{siteName}</span>
         <span className="mt-1.5 text-[0.6rem] uppercase tracking-[0.24em] text-muted-foreground">

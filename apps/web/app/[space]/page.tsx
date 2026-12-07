@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { HashIcon, LibraryIcon, LockIcon } from "lucide-react";
 
 import { PageError } from "@/components/layout/page-error";
+import { PendingDim } from "@/components/layout/nav-progress";
 import { PostList } from "@/components/post/post-list";
 import { PostPagination } from "@/components/post/post-pagination";
 import { SeriesList } from "@/components/post/series-list";
@@ -156,16 +157,18 @@ export default async function SpacePage({ params, searchParams }: SpacePageProps
             </p>
           </div>
 
-          <PostList
-            posts={posts}
-            showMarkers={showMarkers}
-            emptyTitle={showMarkers ? "这个空间还没有文章" : "还没有公开文章"}
-            emptyDescription={
-              showMarkers
-                ? "从「写文章」开始，第一篇可以先存成草稿。"
-                : "这位作者还没有发布公开文章，晚些时候再来看看。"
-            }
-          />
+          <PendingDim>
+            <PostList
+              posts={posts}
+              showMarkers={showMarkers}
+              emptyTitle={showMarkers ? "这个空间还没有文章" : "还没有公开文章"}
+              emptyDescription={
+                showMarkers
+                  ? "从「写文章」开始，第一篇可以先存成草稿。"
+                  : "这位作者还没有发布公开文章，晚些时候再来看看。"
+              }
+            />
+          </PendingDim>
 
           <PostPagination
             page={page}

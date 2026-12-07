@@ -1,0 +1,100 @@
+{
+  "project_name": "Mosaic",
+  "framework": "Next.js 16 App Router + React 19 + Tailwind CSS 4",
+  "scene": "NEUTRAL",
+  "chain_context": {
+    "mode": "enhanced",
+    "upstream": ["spark-output/context/motion-apply.json", "spark-output/profile/motion-apply.md"],
+    "note": "沿用项目已确认的 Premium 调性与 --ease-maple 签名缓动，不重新确认 Personality。"
+  },
+  "personality": {
+    "archetype": "Premium",
+    "intent": "轻盈、克制、有反馈的写作空间；loading 只给确认感，不喧宾夺主",
+    "confirmed_source": "沿用 motion-apply.json（项目既成事实）"
+  },
+  "brand_motion_identity": {
+    "signature_easing": "cubic-bezier(0.22, 1, 0.36, 1)",
+    "duration_palette": {
+      "quick_ms": 150,
+      "standard_ms": 200,
+      "slow_ms": 250
+    },
+    "entrance_pattern": "小幅位移(≤10px) + opacity 淡入，一次性、不循环"
+  },
+  "scope": {
+    "target_pages": [
+      "全站路由切换",
+      "首页 / 空间页 / 标签页 / 用户主页（翻页与筛选）",
+      "搜索页",
+      "站点首次进入 / 登录成功回首页"
+    ],
+    "target_elements": [
+      "顶部导航进度条",
+      "局部刷新内容 dim",
+      "品牌角标一次性拼合"
+    ]
+  },
+  "element_specs": [
+    {
+      "id": "top-progress-bar",
+      "name": "顶部细进度条",
+      "mount": "components/layout/site-header.tsx（sticky top-0，进度线贴 header 底边）",
+      "emotional_intent": "克制的『导航正在推进』确认感",
+      "primary": { "property": "transform: scaleX", "description": "2px 主题色细线从左向右推进；点击瞬间快速起到 ~20%，随后长尾爬升到 ~80% 等待数据" },
+      "secondary": { "property": "opacity + box-shadow", "description": "线头一个极淡光点，随推进移动；完成时整条冲 100% 后 150ms 淡出" },
+      "ambient": null,
+      "duration_ms": { "start": 200, "crawl": "长尾(不确定)", "finish": 200, "fade_out": 150 },
+      "easing": "起止 cubic-bezier(0.22,1,0.36,1)；中段持续爬升允许近似 linear（进度条属于 linear 例外）",
+      "disney_principles": ["Anticipation（点击即起 20%）", "Slow In/Out（起止非线性）"],
+      "performance_note": "仅 transform + opacity，box-shadow 限 1 个元素，GPU 友好",
+      "trigger": "全局捕获同源 <a> 点击启动；usePathname/useSearchParams 变化判定完成；8s 超时兜底"
+    },
+    {
+      "id": "content-staging-dim",
+      "name": "局部刷新内容 dim",
+      "mount": "列表容器（PostList / 搜索结果 / 标签文章）外包 client <PendingDim>",
+      "emotional_intent": "翻页/筛选时旧内容平稳暂隐，消除整块骨架闪烁",
+      "primary": { "property": "opacity", "description": "导航 pending 期间当前列表 opacity 降到 0.5，新数据到位后 260ms 恢复" },
+      "secondary": { "property": "pointer-events + filter", "description": "pending 期间 pointer-events:none 防误点，可选 blur-[0.5px] 强化『暂隐』；与进度条推进联动" },
+      "ambient": null,
+      "duration_ms": { "dim_in": 200, "restore": 260 },
+      "easing": "cubic-bezier(0.22,1,0.36,1)",
+      "disney_principles": ["Staging（非焦点区降透明，聚焦正在变化的内容）"],
+      "not_opacity_only": "opacity 之外叠加 pointer-events 交互禁用 + 顶部进度条(primary 反馈)，整体不构成 opacity-only 状态变化",
+      "trigger": "订阅全局 nav pending context；仅在『已有内容的局部刷新』（翻页/标签/搜索）生效，首次进页仍走骨架屏"
+    },
+    {
+      "id": "brand-mark-assembly",
+      "name": "品牌角标一次性拼合",
+      "mount": "components/brand/mosaic-mark.tsx（6 块 <rect>）",
+      "emotional_intent": "站点首次进入 / 登录回首页的克制仪式感与品牌识别",
+      "primary": { "property": "transform + opacity", "description": "6 块拼块从中心轻微 scale(0.9)+位移错峰拼合到终位，每块淡入" },
+      "secondary": { "property": "transform: scale", "description": "整体标记 0.96→1 的极轻缩放，落位后回稳" },
+      "ambient": { "property": "opacity", "description": "拼合完成后一次极淡 glow 消退（一次性，绝不循环）" },
+      "duration_ms": { "per_block": 480, "stagger": 60, "total": 600 },
+      "easing": "cubic-bezier(0.22,1,0.36,1)，overshoot 0%（Premium）",
+      "disney_principles": ["Follow Through（各块错峰落位）", "Staging（一次性聚焦品牌标记）"],
+      "constraint_guard": "总时长 600ms、stagger 6×60=300ms(<500ms)，一次性不循环，符合 motion-apply.md『不加无限循环』约束",
+      "trigger": "仅首次进入或显式大转场（如登录成功）；普通路由切换不触发，避免重复打扰"
+    }
+  ],
+  "choreography": {
+    "stagger_budget_ms": 300,
+    "note": "仅品牌角标 6 块拼合使用错峰；①②为全局单元素动效，无 stagger。三者不并发抢焦点：进度条(全局) + dim(局部) 联动，角标仅首屏独占。",
+    "layer_map": {
+      "primary": "进度条 scaleX / 角标拼合",
+      "secondary": "内容 dim + 线头光点 / 角标整体缩放",
+      "ambient": "角标落位后 glow 消退"
+    }
+  },
+  "reduced_motion_fallback": {
+    "strategy": "prefers-reduced-motion: reduce 下：①进度条移除 scaleX 推进动画，降级为 pending 期静态 2px 线整体淡入、完成淡出（保留 opacity）；②内容 dim 移除过渡时长，改为瞬时降透明（保留功能性 pointer-events 禁用）；③品牌角标跳过拼合，直接呈现成品，零位移零动画。所有 stagger delay 清零。"
+  },
+  "compliance": {
+    "continuous_animation": false,
+    "particle_effects": false,
+    "new_dependencies": false,
+    "linear_only_for_progress": true,
+    "keyboard_focus_feedback": true
+  }
+}

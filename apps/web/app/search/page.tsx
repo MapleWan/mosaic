@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ClockIcon, SearchIcon } from "lucide-react";
 
 import { PageError } from "@/components/layout/page-error";
+import { PendingDim } from "@/components/layout/nav-progress";
 import { EmptyState } from "@/components/post/empty-state";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -134,38 +135,40 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
               }
             />
           ) : (
-            <ul className="mt-2 flex flex-col divide-y divide-border/60">
-              {result.data.items.map((item) => (
-                <li key={item.id} className="min-w-0 py-5">
-                  <Link
-                    href={item.url.startsWith("/") ? item.url : `/${item.url}`}
-                    className="group flex min-w-0 flex-col gap-1.5 rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                  >
-                    <span className="flex flex-wrap items-center gap-2">
-                      <span className="font-serif text-[1.1rem] leading-snug font-semibold tracking-tight group-hover:text-primary">
-                        {item.title}
+            <PendingDim>
+              <ul className="mt-2 flex flex-col divide-y divide-border/60">
+                {result.data.items.map((item) => (
+                  <li key={item.id} className="min-w-0 py-5">
+                    <Link
+                      href={item.url.startsWith("/") ? item.url : `/${item.url}`}
+                      className="group flex min-w-0 flex-col gap-1.5 rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    >
+                      <span className="flex flex-wrap items-center gap-2">
+                        <span className="font-serif text-[1.1rem] leading-snug font-semibold tracking-tight group-hover:text-primary">
+                          {item.title}
+                        </span>
+                        <Badge variant="outline" className="font-normal">
+                          {item.spaceName}
+                        </Badge>
+                        {item.publishedAt && (
+                          <time
+                            dateTime={item.publishedAt}
+                            className="font-mono text-[0.7rem] text-muted-foreground tabular-nums"
+                          >
+                            {formatDate(item.publishedAt)}
+                          </time>
+                        )}
                       </span>
-                      <Badge variant="outline" className="font-normal">
-                        {item.spaceName}
-                      </Badge>
-                      {item.publishedAt && (
-                        <time
-                          dateTime={item.publishedAt}
-                          className="font-mono text-[0.7rem] text-muted-foreground tabular-nums"
-                        >
-                          {formatDate(item.publishedAt)}
-                        </time>
-                      )}
-                    </span>
-                    <span
-                      className="line-clamp-2 text-sm leading-relaxed text-muted-foreground [&_mark]:rounded-sm [&_mark]:bg-primary/15 [&_mark]:px-0.5 [&_mark]:text-foreground"
-                      // API 已对 highlight 做 HTML 转义，只保留 <mark>；sanitizeHighlight 再兜一层
-                      dangerouslySetInnerHTML={{ __html: sanitizeHighlight(item.highlight) }}
-                    />
-                  </Link>
-                </li>
-              ))}
-            </ul>
+                      <span
+                        className="line-clamp-2 text-sm leading-relaxed text-muted-foreground [&_mark]:rounded-sm [&_mark]:bg-primary/15 [&_mark]:px-0.5 [&_mark]:text-foreground"
+                        // API 已对 highlight 做 HTML 转义，只保留 <mark>；sanitizeHighlight 再兜一层
+                        dangerouslySetInnerHTML={{ __html: sanitizeHighlight(item.highlight) }}
+                      />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </PendingDim>
           )}
         </section>
       ) : null}

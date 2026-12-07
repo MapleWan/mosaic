@@ -9,13 +9,17 @@ import { cn } from "@/lib/utils";
  * 色值与几何取自品牌稿。渐变 id 固定不随机：同页多处渲染时都会引用同一份 defs，
  * 内容完全一致，不会互相污染；也因此不能在同页再放另一套同名渐变。
  */
-export function MosaicMark({ className, ...props }: SVGProps<SVGSVGElement>) {
+export function MosaicMark({
+  className,
+  animated = false,
+  ...props
+}: SVGProps<SVGSVGElement> & { animated?: boolean }) {
   return (
     <svg
       viewBox="0 0 512 512"
       aria-hidden
       focusable="false"
-      className={cn("size-9", className)}
+      className={cn("size-9", animated && "mosaic-mark--assemble", className)}
       {...props}
     >
       <defs>
@@ -41,12 +45,13 @@ export function MosaicMark({ className, ...props }: SVGProps<SVGSVGElement>) {
       </defs>
       <g>
         {/* 自下而上绘制：左上米沙 → 右上紫汀 → 左下灰绿 → 右下米沙 → 底部紫 → 顶部薄荷压顶 */}
-        <rect x="-72.1" y="-72.1" width="144.3" height="144.3" rx="54.8" fill="url(#mgSand)" transform="translate(153.9 224.3) rotate(-17.3)" filter="url(#mgShadow)" />
-        <rect x="-72.3" y="-72.3" width="144.6" height="144.6" rx="54.9" fill="url(#mgPlum)" transform="translate(357.9 229.4) rotate(11)" filter="url(#mgShadow)" />
-        <rect x="-61.1" y="-61.1" width="122.3" height="122.3" rx="46.5" fill="url(#mgSage)" transform="translate(153.9 345.5) rotate(7.2)" filter="url(#mgShadow)" />
-        <rect x="-57.6" y="-57.6" width="115.2" height="115.2" rx="43.8" fill="url(#mgSand)" transform="translate(349.8 350.4) rotate(3.5)" filter="url(#mgShadow)" />
-        <rect x="-64.4" y="-64.4" width="128.8" height="128.8" rx="48.9" fill="url(#mgPlum)" transform="translate(244.4 394.5) rotate(-34.7)" filter="url(#mgShadow)" />
-        <rect x="-84.8" y="-84.8" width="169.7" height="169.7" rx="64.5" fill="url(#mgMint)" transform="translate(253.1 146.5) rotate(-5.9)" filter="url(#mgShadow)" />
+        {/* animated 时逐块错峰淡入拼合（只动画 opacity，不触碰 transform 属性，避免几何错位） */}
+        <rect className="mosaic-mark__block" style={{ animationDelay: "0ms" }} x="-72.1" y="-72.1" width="144.3" height="144.3" rx="54.8" fill="url(#mgSand)" transform="translate(153.9 224.3) rotate(-17.3)" filter="url(#mgShadow)" />
+        <rect className="mosaic-mark__block" style={{ animationDelay: "60ms" }} x="-72.3" y="-72.3" width="144.6" height="144.6" rx="54.9" fill="url(#mgPlum)" transform="translate(357.9 229.4) rotate(11)" filter="url(#mgShadow)" />
+        <rect className="mosaic-mark__block" style={{ animationDelay: "120ms" }} x="-61.1" y="-61.1" width="122.3" height="122.3" rx="46.5" fill="url(#mgSage)" transform="translate(153.9 345.5) rotate(7.2)" filter="url(#mgShadow)" />
+        <rect className="mosaic-mark__block" style={{ animationDelay: "180ms" }} x="-57.6" y="-57.6" width="115.2" height="115.2" rx="43.8" fill="url(#mgSand)" transform="translate(349.8 350.4) rotate(3.5)" filter="url(#mgShadow)" />
+        <rect className="mosaic-mark__block" style={{ animationDelay: "240ms" }} x="-64.4" y="-64.4" width="128.8" height="128.8" rx="48.9" fill="url(#mgPlum)" transform="translate(244.4 394.5) rotate(-34.7)" filter="url(#mgShadow)" />
+        <rect className="mosaic-mark__block" style={{ animationDelay: "300ms" }} x="-84.8" y="-84.8" width="169.7" height="169.7" rx="64.5" fill="url(#mgMint)" transform="translate(253.1 146.5) rotate(-5.9)" filter="url(#mgShadow)" />
       </g>
     </svg>
   );

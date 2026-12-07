@@ -1355,6 +1355,35 @@ html.dark body::after {
   animation: motion-check-in 260ms var(--ease-maple) backwards;
 }
 
+/* 8.6 品牌角标：首屏逐块拼合，一次性不循环（backwards 填充，结束后回普通样式，不锁 hover 位移） */
+@keyframes mosaic-mark-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes mosaic-mark-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.mosaic-mark--assemble {
+  transform-origin: center;
+  animation: mosaic-mark-pop 480ms var(--ease-maple) backwards;
+}
+
+.mosaic-mark--assemble .mosaic-mark__block {
+  animation: mosaic-mark-fade 320ms var(--ease-maple) backwards;
+}
+
 /* 9. 动效降级 --------------------------------------------------------- */
 @media (prefers-reduced-motion: reduce) {
   html {
