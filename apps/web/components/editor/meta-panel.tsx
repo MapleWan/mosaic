@@ -188,15 +188,7 @@ export function MetaPanel(props: MetaPanelProps) {
         </dl>
 
         <div className="space-y-2 border-t border-border/60 pt-3">
-        <div className="flex flex-wrap gap-1.5">
-          <Button
-            type="button"
-            size="sm"
-            variant="secondary"
-            className="flex-1"
-            disabled={busy}
-            onClick={onSave}
-          >
+          <Button type="button" size="sm" className="w-full" disabled={busy} onClick={onSave}>
             {pending === "save" ? (
               <Loader2Icon className="size-3.5 animate-spin" aria-hidden />
             ) : (
@@ -209,26 +201,42 @@ export function MetaPanel(props: MetaPanelProps) {
           </Button>
 
           {mode === "edit" && isPublished ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="flex-1"
-              disabled={busy}
-              onClick={onUnpublish}
-            >
-              {pending === "unpublish" ? (
-                <Loader2Icon className="size-3.5 animate-spin" aria-hidden />
-              ) : (
-                <Undo2Icon className="size-3.5" aria-hidden />
-              )}
-              转为草稿
-            </Button>
+            /* 转草稿是状态降级：不再和保存并列，改为整行次级按钮 + 二次确认 */
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button type="button" size="sm" variant="outline" className="w-full" disabled={busy}>
+                  {pending === "unpublish" ? (
+                    <Loader2Icon className="size-3.5 animate-spin" aria-hidden />
+                  ) : (
+                    <Undo2Icon className="size-3.5" aria-hidden />
+                  )}
+                  转为草稿
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent className="glass-panel">
+                <AlertDialogHeader>
+                  <AlertDialogTitle className="font-serif">
+                    将《{meta.title.trim() || "未命名"}》转为草稿？
+                  </AlertDialogTitle>
+                  <AlertDialogDescription>
+                    转为草稿后访客无法再访问，已生成的分享链接会同时失效。正文与设置都会保留，可随时重新发布。
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel disabled={busy}>取消</AlertDialogCancel>
+                  {/* 不调 preventDefault：让弹窗即时收起，失败原因由 toast 和常驻错误横幅承载 */}
+                  <AlertDialogAction disabled={busy} onClick={onUnpublish}>
+                    转为草稿
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
           ) : (
             <Button
               type="button"
               size="sm"
-              className="flex-1"
+              variant="secondary"
+              className="w-full"
               disabled={busy}
               onClick={onPublish}
             >
@@ -240,75 +248,72 @@ export function MetaPanel(props: MetaPanelProps) {
               {mode === "create" ? "立即发布" : "发布"}
             </Button>
           )}
-        </div>
 
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          className="w-full"
-          disabled={busy || isDraft}
-          title={isDraft ? "草稿不能切换可见性，请先发布" : undefined}
-          onClick={onToggleVisibility}
-        >
-          {pending === "visibility" ? (
-            <Loader2Icon className="size-3.5 animate-spin" aria-hidden />
-          ) : isPrivate ? (
-            <EyeIcon className="size-3.5" aria-hidden />
-          ) : (
-            <EyeOffIcon className="size-3.5" aria-hidden />
-          )}
-          {isDraft ? "可见性（发布后可切换）" : isPrivate ? "切换为公开" : "切换为私密"}
-        </Button>
-
-        {mode === "edit" && isPublished && isPrivate && shareHref && (
-          <Button asChild size="sm" variant="outline" className="w-full">
-            <Link href={shareHref}>
-              <Share2Icon className="size-3.5" aria-hidden />
-              生成分享链接
-            </Link>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="w-full"
+            disabled={busy || isDraft}
+            title={isDraft ? "草稿不能切换可见性，请先发布" : undefined}
+            onClick={onToggleVisibility}
+          >
+            {pending === "visibility" ? (
+              <Loader2Icon className="size-3.5 animate-spin" aria-hidden />
+            ) : isPrivate ? (
+              <EyeIcon className="size-3.5" aria-hidden />
+            ) : (
+              <EyeOffIcon className="size-3.5" aria-hidden />
+            )}
+            {isDraft ? "可见性（发布后可切换）" : isPrivate ? "切换为公开" : "切换为私密"}
           </Button>
-        )}
 
-        {mode === "edit" && (
-          <AlertDialog>
-            <AlertDialogTrigger asChild>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                className="w-full text-destructive hover:bg-destructive/10 hover:text-destructive"
-                disabled={busy}
-              >
-                <Trash2Icon className="size-3.5" aria-hidden />
-                删除文章
-              </Button>
-            </AlertDialogTrigger>
-            <AlertDialogContent className="glass-panel">
-              <AlertDialogHeader>
-                <AlertDialogTitle className="font-serif">
-                  删除《{meta.title.trim() || "未命名"}》？
-                </AlertDialogTitle>
-                <AlertDialogDescription>
-                  正文、标签关联与分享链接会一起删除，且无法恢复。
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel disabled={busy}>取消</AlertDialogCancel>
-                <AlertDialogAction
-                  className="bg-destructive text-white hover:bg-destructive/90"
+          {mode === "edit" && isPublished && isPrivate && shareHref && (
+            <Button asChild size="sm" variant="outline" className="w-full">
+              <Link href={shareHref}>
+                <Share2Icon className="size-3.5" aria-hidden />
+                生成分享链接
+              </Link>
+            </Button>
+          )}
+
+          {mode === "edit" && (
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="w-full text-destructive hover:bg-destructive/10 hover:text-destructive"
                   disabled={busy}
-                  onClick={(event) => {
-                    event.preventDefault();
-                    onDelete();
-                  }}
                 >
-                  {pending === "delete" ? "删除中…" : "确认删除"}
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-        )}
+                  <Trash2Icon className="size-3.5" aria-hidden />
+                  删除文章
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent className="glass-panel">
+                <AlertDialogHeader>
+                  <AlertDialogTitle className="font-serif">
+                    删除《{meta.title.trim() || "未命名"}》？
+                  </AlertDialogTitle>
+                  <AlertDialogDescription>
+                    正文、标签关联与分享链接会一起删除，且无法恢复。
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel disabled={busy}>取消</AlertDialogCancel>
+                  {/* 同样不调 preventDefault：否则非受控弹窗会卡在打开态，失败重试时无法退出 */}
+                  <AlertDialogAction
+                    className="bg-destructive text-white hover:bg-destructive/90"
+                    disabled={busy}
+                    onClick={() => onDelete()}
+                  >
+                    确认删除
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          )}
         </div>
       </section>
 

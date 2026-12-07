@@ -27,7 +27,6 @@ import {
   RotateCcwIcon,
   SaveIcon,
   SendIcon,
-  Undo2Icon,
 } from "lucide-react";
 import { toast } from "sonner";
 import type {
@@ -1364,21 +1363,14 @@ export function EditorHost({ mode, space, tags, series, post }: EditorHostProps)
               <SaveIcon aria-hidden />
             </Button>
 
-            <Button
-              type="button"
-              size="sm"
-              disabled={busy}
-              onClick={() => (isPublished ? void unpublish() : void publish())}
-            >
-              {pending === "publish" || pending === "unpublish" || pending === "create" ? (
+            {/* 主位固定给「发布 / 更新」：转为草稿属于状态降级，已下沉到右侧发布卡片并加二次确认 */}
+            <Button type="button" size="sm" disabled={busy} onClick={() => void publish()}>
+              {pending === "publish" || pending === "create" ? (
                 <Loader2Icon className="size-3.5 animate-spin" aria-hidden />
-              ) : isPublished ? (
-                <Undo2Icon className="size-3.5" aria-hidden />
               ) : (
                 <SendIcon className="size-3.5" aria-hidden />
               )}
-              <span className="hidden sm:inline">{isPublished ? "转草稿" : "发布"}</span>
-              <span className="sm:hidden">{isPublished ? "草稿" : "发布"}</span>
+              {isPublished ? "更新" : "发布"}
             </Button>
           </div>
 
