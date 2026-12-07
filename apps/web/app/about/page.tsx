@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import type { CSSProperties } from "react";
 import Link from "next/link";
-import { ExternalLinkIcon, GlobeIcon, Link2Icon } from "lucide-react";
+import { ExternalLinkIcon, GlobeIcon } from "lucide-react";
 
 import { EmptyState } from "@/components/post/empty-state";
 import { MarkdownRenderer } from "@/components/markdown/markdown-renderer";
@@ -113,22 +113,22 @@ export default async function AboutPage() {
           <ul className="mt-4 flex flex-wrap gap-2">
             {socialLinks.map((link, index) => {
               const checked = checkSocialLinkUrl(link.url);
+              const icon = resolveSocialIcon(link.icon, link.url);
               const chipClass =
                 "inline-flex max-w-full items-center gap-2 rounded-full border border-border/70 bg-card/50 px-4 py-2 text-sm text-muted-foreground transition-all duration-[var(--motion-standard)] ease-[var(--ease-maple)]";
 
-              // 历史数据里可能存在不受支持的链接：不渲染成可点击的 a，避免 href 注入
+              // 非 URL 的联系方式（QQ 号 / 微信号等）：原样显示用户填写的内容，不做成链接，
+              // 避免 href 注入与无效跳转
               if (!checked.ok) {
                 return (
                   <li key={`${link.url}-${index}`}>
-                    <span className={cn(chipClass, "opacity-60")} title={link.url}>
-                      <Link2Icon className="size-4 shrink-0" aria-hidden />
+                    <span className={chipClass} title={link.url}>
+                      <SocialLinkGlyph kind={icon} className="shrink-0" />
                       <span className="break-all">{link.url}</span>
                     </span>
                   </li>
                 );
               }
-
-              const icon = resolveSocialIcon(link.icon, checked.url);
 
               return (
                 <li key={`${link.url}-${index}`}>
@@ -143,7 +143,7 @@ export default async function AboutPage() {
                     )}
                   >
                     <SocialLinkGlyph kind={icon} className="shrink-0" />
-                    <span className="break-all">{checked.url}</span>
+                    <span className="break-all">{link.url}</span>
                     {checked.external && <ExternalLinkIcon className="size-3.5 shrink-0 opacity-60" aria-hidden />}
                   </a>
                 </li>

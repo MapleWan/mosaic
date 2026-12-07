@@ -1,4 +1,4 @@
-import { AtSignIcon, GlobeIcon, MailIcon, PhoneIcon, SparklesIcon } from "lucide-react";
+import { GlobeIcon, MailIcon, PhoneIcon, SparklesIcon } from "lucide-react";
 
 import { detectSocialLinkIcon, type SocialLinkIcon } from "@maple/shared";
 import { cn } from "@/lib/utils";
@@ -77,8 +77,6 @@ export function SocialLinkGlyph({
       return <WechatGlyph className={className} />;
     case "qq":
       return <QqGlyph className={className} />;
-    case "qqmail":
-      return <AtSignIcon className={cn("size-4", className)} aria-hidden />;
     case "mail":
       return <MailIcon className={cn("size-4", className)} aria-hidden />;
     case "phone":
@@ -103,7 +101,6 @@ export function resolveSocialIcon(
 export const SOCIAL_ICON_OPTIONS: { value: SocialLinkIcon; label: string }[] = [
   { value: "auto", label: "自动识别" },
   { value: "github", label: "GitHub" },
-  { value: "qqmail", label: "QQ 邮箱" },
   { value: "wechat", label: "微信" },
   { value: "qq", label: "QQ" },
   { value: "mail", label: "邮箱" },

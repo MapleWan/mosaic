@@ -30,8 +30,8 @@ const HOST_RE = /^[A-Za-z0-9._~%-]+(:\d{1,5})?$/;
  * - 写了协议：必须在白名单内，否则拒绝（javascript: / data: 直接挡掉）；
  * - 没写协议：
  *   - 形如邮箱 → 补成 mailto:；
- *   - 形如域名 / 主机:端口 → 补成 https://；
- *   - 其余 → 视为无效。
+ *   - 形如域名（含点、即有 TLD）/ 主机:端口 → 补成 https://；
+ *   - 其余（如纯 QQ 号 / 微信号等无点标识）→ 视为无效，由上层作为纯文本联系方式原样保留。
  *
  * 实现刻意不依赖 URL 全局对象：共享包同时跑在浏览器与 Node，
  * 而它们的 TS lib 环境不同（Node 侧无 DOM lib）。
@@ -56,7 +56,8 @@ export function checkSocialLinkUrl(raw: string): SocialLinkUrlCheck {
     if (EMAIL_RE.test(value)) {
       protocol = 'mailto:';
       candidate = `mailto:${value}`;
-    } else if (HOST_LIKE_RE.test(value) || DOMAIN_RE.test(value)) {
+    } else if (DOMAIN_RE.test(value)) {
+      // 仅当含点（有 TLD）才当作域名补 https://；纯数字 QQ 号 / 微信号等无点标识不再被误判
       protocol = 'https:';
       candidate = `https://${value}`;
     } else {
@@ -88,14 +89,16 @@ export function checkSocialLinkUrl(raw: string): SocialLinkUrlCheck {
 /**
  * 社交链接图标类型。
  *
- * - auto：按地址自动识别（github.com → GitHub、@qq.com → QQ 邮箱、
- *   weixin.qq.com → 微信、qq.com → QQ），无法识别时退到 link；
+ * - auto：按地址自动识别（github.com → GitHub、weixin.qq.com → 微信、
+ *   qq.com → QQ），无法识别时退到 link；
  * - 其余为手动指定，用于微信号、QQ 号这类没有标准 URL 的联系方式。
+ *
+ * 注：历史上曾有独立的 'qqmail'（QQ 邮箱）类型，与普通 'mail' 只是图标不同、
+ * 本质都是邮箱，已合并为 'mail'；旧数据里的 'qqmail' 由读 schema 容错降级。
  */
 export const SOCIAL_LINK_ICONS = [
   'auto',
   'github',
-  'qqmail',
   'wechat',
   'qq',
   'mail',
@@ -104,24 +107,20 @@ export const SOCIAL_LINK_ICONS = [
 ] as const;
 export type SocialLinkIcon = (typeof SOCIAL_LINK_ICONS)[number];
 
-const QQ_MAIL_DOMAINS = new Set(['qq.com', 'vip.qq.com']);
 const WECHAT_DOMAINS = new Set(['weixin.qq.com', 'wechat.com', 'weixin.com']);
 
 /**
  * 按地址自动识别图标类型（永远返回一个具体类型，不返回 auto）。
  *
  * 判定顺序有讲究：weixin.qq.com 是 qq.com 的子域，必须先判微信再判 QQ；
- * 邮箱只在 mailto: 下按域名区分 QQ 邮箱与普通邮箱。
+ * 邮箱（mailto:）统一归为 'mail'，不再按域名区分 QQ 邮箱。
  */
 export function detectSocialLinkIcon(raw: string): SocialLinkIcon {
   const checked = checkSocialLinkUrl(raw);
   if (!checked.ok) return 'link';
 
   const { url, protocol } = checked;
-  if (protocol === 'mailto:') {
-    const domain = url.slice('mailto:'.length).split('@')[1]?.toLowerCase() ?? '';
-    return QQ_MAIL_DOMAINS.has(domain) ? 'qqmail' : 'mail';
-  }
+  if (protocol === 'mailto:') return 'mail';
   if (protocol === 'tel:') return 'phone';
 
   const host = (/^https?:\/\/([^/?#]+)/i.exec(url)?.[1] ?? '').toLowerCase();
@@ -141,14 +140,17 @@ export function detectSocialLinkIcon(raw: string): SocialLinkIcon {
  */
 export const SocialLinkSchema = z.object({
   url: z.string().min(1).max(500),
-  icon: z.enum(SOCIAL_LINK_ICONS).optional(),
+  // .catch(undefined)：历史数据可能存着已废弃的图标值（如 'qqmail'），
+  // 读时降级为 undefined（前端按地址 auto 识别），避免整组链接因单字段脏数据被丢弃。
+  icon: z.enum(SOCIAL_LINK_ICONS).optional().catch(undefined),
 });
 export type SocialLinkDto = z.infer<typeof SocialLinkSchema>;
 
 /**
- * 社交链接（写入用）：协议白名单 + 自动补全协议头 + 可选手动图标。
+ * 社交链接（写入用）：原样保存用户填写的地址 / 联系方式，可选手动图标。
  *
- * transform 会把归一化后的 url 写进数据库，保证库里存的是可直接渲染的地址。
+ * 不再自动补全协议头写库（避免把 QQ 号拼成 https://QQ号）；库里存原始输入，
+ * 渲染时再按地址判断是否可点击。仅拒绝危险协议（javascript: / data: 等）。
  */
 export const SocialLinkInputSchema = z.object({
   url: z
@@ -156,11 +158,11 @@ export const SocialLinkInputSchema = z.object({
     .trim()
     .min(1)
     .max(500)
-    .refine((value) => checkSocialLinkUrl(value).ok, { message: '链接格式不支持' })
-    .transform((value) => {
+    .refine((value) => {
       const checked = checkSocialLinkUrl(value);
-      return checked.ok ? checked.url : value;
-    }),
+      // 真正的链接（ok）与非 URL 的联系方式（invalid）都允许原样保存；只拦截危险协议
+      return checked.ok || checked.issue !== 'protocol';
+    }, { message: '不支持的链接协议' }),
   icon: z.enum(SOCIAL_LINK_ICONS).optional(),
 });
 export type SocialLinkInput = z.infer<typeof SocialLinkInputSchema>;

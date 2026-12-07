@@ -233,6 +233,38 @@ function WritePostButton({
   );
 }
 
+function UserAvatar({
+  user,
+  className,
+}: {
+  user: { username?: string; avatarImageId?: string | null } | undefined;
+  className?: string;
+}) {
+  const initial = (user?.username ?? "M").slice(0, 1).toUpperCase();
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "grid shrink-0 place-items-center overflow-hidden rounded-full border border-border/70 bg-card/70 font-medium text-foreground",
+        className,
+      )}
+    >
+      {user?.avatarImageId ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={imageUrl(user.avatarImageId)}
+          alt=""
+          className="size-full object-cover"
+          width={40}
+          height={40}
+        />
+      ) : (
+        initial
+      )}
+    </span>
+  );
+}
+
 function AccountArea({ viewer }: { viewer: Viewer }) {
   const router = useRouter();
   const [pending, setPending] = React.useState(false);
@@ -264,7 +296,7 @@ function AccountArea({ viewer }: { viewer: Viewer }) {
     );
   }
 
-  const initial = (viewer.user?.username ?? "M").slice(0, 1).toUpperCase();
+  const displayName = viewer.user?.displayName?.trim() || viewer.user?.username || "我的账户";
 
   return (
     <DropdownMenu>
@@ -272,28 +304,26 @@ function AccountArea({ viewer }: { viewer: Viewer }) {
         <button
           type="button"
           aria-label={`账户菜单：${viewer.user?.username ?? "我的账户"}`}
-          className="grid size-9 place-items-center overflow-hidden rounded-full border border-border/70 bg-card/70 text-sm font-medium text-foreground transition-colors hover:border-primary/40 hover:bg-card focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
+          className="grid place-items-center rounded-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
         >
-          {viewer.user?.avatarImageId ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={imageUrl(viewer.user.avatarImageId)}
-              alt=""
-              width={36}
-              height={36}
-              className="size-full object-cover"
-            />
-          ) : (
-            initial
-          )}
+          <UserAvatar
+            user={viewer.user}
+            className="size-9 text-sm transition-colors hover:border-primary/40 hover:bg-card"
+          />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"
         className="w-56 border-border/70 bg-popover/85 backdrop-blur-xl"
       >
-        <DropdownMenuLabel className="text-xs text-muted-foreground">
-          {viewer.user?.username ?? "我的账户"}
+        <DropdownMenuLabel className="flex items-center gap-2.5">
+          <UserAvatar user={viewer.user} className="size-9 text-sm" />
+          <span className="flex min-w-0 flex-col leading-tight">
+            <span className="truncate text-sm font-medium text-foreground">{displayName}</span>
+            {viewer.user && (
+              <span className="truncate text-xs text-muted-foreground">@{viewer.user.username}</span>
+            )}
+          </span>
         </DropdownMenuLabel>
         <DropdownMenuGroup>
           {viewer.user && (
@@ -352,6 +382,7 @@ function MobileNav({
   const mySpaces = viewer.authenticated ? spaces.filter((space) => space.canManage) : [];
   const writeSpace = mySpaces.find((space) => space.id === currentSpace?.id) ?? (mySpaces[0] ?? null);
   const writeHref = writeSpace ? `/${writeSpace.slug}/posts/new` : null;
+  const displayName = viewer.user?.displayName?.trim() || viewer.user?.username || "我的账户";
 
   async function signOut() {
     setSigningOut(true);
@@ -415,12 +446,17 @@ function MobileNav({
           </Button>
 
           {viewer.authenticated && viewer.user && (
-            <Button asChild variant="ghost" className="justify-start gap-2 rounded-full">
-              <Link href={`/u/${viewer.user.username}`} onClick={close}>
-                <UserRoundIcon className="size-4" aria-hidden />
-                我的主页
-              </Link>
-            </Button>
+            <Link
+              href={`/u/${viewer.user.username}`}
+              onClick={close}
+              className="flex items-center gap-3 rounded-[var(--radius-lg)] border border-border/60 bg-card/40 px-3 py-2.5 transition-colors hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              <UserAvatar user={viewer.user} className="size-11 text-base" />
+              <span className="flex min-w-0 flex-col leading-tight text-left">
+                <span className="truncate text-sm font-medium text-foreground">{displayName}</span>
+                <span className="truncate text-xs text-muted-foreground">@{viewer.user.username}</span>
+              </span>
+            </Link>
           )}
 
           {viewer.authenticated && (

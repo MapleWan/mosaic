@@ -109,7 +109,11 @@ export function ProfileForm({ profile }: ProfileFormProps) {
     const url = row.url.trim();
     if (!url) return null;
     const checked = checkSocialLinkUrl(url);
-    if (!checked.ok) return SOCIAL_URL_ERRORS[checked.issue];
+    // 非 URL 的联系方式（QQ 号 / 微信号等）允许原样保存；仅拦截危险协议与超长
+    if (!checked.ok) {
+      if (checked.issue === "protocol") return SOCIAL_URL_ERRORS.protocol;
+      if (checked.issue === "too_long") return SOCIAL_URL_ERRORS.too_long;
+    }
     return null;
   });
 
@@ -154,13 +158,11 @@ export function ProfileForm({ profile }: ProfileFormProps) {
         avatarImageId: form.avatarImageId,
         socialLinks: form.socials
           .filter((row) => row.url.trim())
-          .map((row) => {
-            const checked = checkSocialLinkUrl(row.url.trim());
-            return {
-              url: checked.ok ? checked.url : row.url.trim(),
-              ...(row.icon === "auto" ? {} : { icon: row.icon }),
-            };
-          }),
+          .map((row) => ({
+            // 原样提交用户填写的内容，不再自动补协议头（避免把 QQ 号拼成 https://QQ号）
+            url: row.url.trim(),
+            ...(row.icon === "auto" ? {} : { icon: row.icon }),
+          })),
       });
       const next = toForm(saved);
       setForm(next);

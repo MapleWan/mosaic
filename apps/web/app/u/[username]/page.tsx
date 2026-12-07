@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import type { CSSProperties } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { BoxesIcon, ExternalLinkIcon, Link2Icon, NewspaperIcon } from "lucide-react";
+import { BoxesIcon, ExternalLinkIcon, NewspaperIcon } from "lucide-react";
 
 import { PageError } from "@/components/layout/page-error";
 import { PendingDim } from "@/components/layout/nav-progress";
@@ -139,19 +139,20 @@ export default async function ProfilePage({ params, searchParams }: ProfilePageP
             <ul className="mt-4 flex flex-wrap gap-2">
               {socialLinks.map((link, index) => {
                 const checked = checkSocialLinkUrl(link.url);
+                const icon = resolveSocialIcon(link.icon, link.url);
                 const chipClass =
                   "inline-flex max-w-full items-center gap-2 rounded-full border border-border/70 bg-card/50 px-3 py-1.5 text-xs text-muted-foreground transition-colors";
+                // 非 URL 的联系方式（QQ 号 / 微信号等）：原样显示用户填写的内容，不做成链接
                 if (!checked.ok) {
                   return (
                     <li key={`${link.url}-${index}`}>
-                      <span className={cn(chipClass, "opacity-60")} title={link.url}>
-                        <Link2Icon className="size-3.5 shrink-0" aria-hidden />
+                      <span className={chipClass} title={link.url}>
+                        <SocialLinkGlyph kind={icon} className="size-3.5 shrink-0" />
                         <span className="break-all">{link.url}</span>
                       </span>
                     </li>
                   );
                 }
-                const icon = resolveSocialIcon(link.icon, checked.url);
                 return (
                   <li key={`${link.url}-${index}`}>
                     <a
@@ -164,6 +165,8 @@ export default async function ProfilePage({ params, searchParams }: ProfilePageP
                       )}
                     >
                       <SocialLinkGlyph kind={icon} className="size-3.5 shrink-0" />
+                      {/* 与关于页一致：图标 + 用户填写的原始内容 */}
+                      <span className="break-all">{link.url}</span>
                       {checked.external && (
                         <ExternalLinkIcon className="size-3 shrink-0 opacity-60" aria-hidden />
                       )}
