@@ -23,9 +23,10 @@ import { clipboard } from "@milkdown/kit/plugin/clipboard";
 import { cursor } from "@milkdown/kit/plugin/cursor";
 import { history } from "@milkdown/kit/plugin/history";
 import { listener, listenerCtx } from "@milkdown/kit/plugin/listener";
-import { commonmark } from "@milkdown/kit/preset/commonmark";
+import { commonmark, codeBlockSchema } from "@milkdown/kit/preset/commonmark";
 import { gfm } from "@milkdown/kit/preset/gfm";
-import { getMarkdown, insert, replaceAll } from "@milkdown/kit/utils";
+import { textblockTypeInputRule } from "@milkdown/kit/prose/inputrules";
+import { $inputRule, getMarkdown, insert, replaceAll } from "@milkdown/kit/utils";
 import { Decoration } from "@milkdown/kit/prose/view";
 import { upload, uploadConfig, type UploadOptions } from "@milkdown/plugin-upload";
 import { toast } from "sonner";
@@ -41,6 +42,25 @@ import "@milkdown/kit/prose/tables/style/tables.css";
 import "./editor.css";
 
 export type MilkdownEditorApi = EditorApi;
+
+/**
+ * 代码块输入规则：语言名大小写不敏感。
+ *
+ * commonmark preset 自带的规则只认小写（/^```(?<language>[a-z]*)?[\s\n]$/），
+ * 写 ```Python 根本不会生成代码块——围栏会变成正文里的普通文本，标注直接丢失。
+ * 这里补一条宽松规则，并把语言名统一小写（shiki 的语言表与别名表只有小写），
+ * 与渲染侧的 rehypeNormalizeCodeLang 保持同一套口径。
+ *
+ * 规则注册在 commonmark 之后：小写语言名仍由 preset 的规则接管，
+ * 只有 preset 匹配不上的大写 / 混合大小写才会落到这里。
+ */
+const codeBlockInputRule = $inputRule((ctx) =>
+  textblockTypeInputRule(
+    /^```(?<language>[A-Za-z0-9+#._-]+)[\s\n]$/,
+    codeBlockSchema.type(ctx),
+    (match) => ({ language: (match.groups?.language ?? "").toLowerCase() }),
+  ),
+);
 
 export type MilkdownEditorProps = {
   /** 首次创建时读取；后续替换请用 api.setMarkdown */
@@ -148,6 +168,7 @@ function MilkdownSurface(props: MilkdownEditorProps) {
         });
       })
       .use(commonmark)
+      .use(codeBlockInputRule)
       .use(gfm)
       .use(history)
       .use(listener)

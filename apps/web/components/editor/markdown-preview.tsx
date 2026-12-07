@@ -14,7 +14,10 @@ import rehypeSlug from "rehype-slug";
 import remarkGfm from "remark-gfm";
 
 import { MermaidBlock } from "@/components/markdown/mermaid-block";
+import { CodeBlock } from "@/components/markdown/code-block";
 import { rehypeMermaidBlock } from "@/lib/rehype-mermaid-block";
+import { rehypeNormalizeBreaks } from "@/lib/rehype-normalize-breaks";
+import { rehypeNormalizeCodeLang } from "@/lib/rehype-normalize-code-lang";
 
 const prettyCodeOptions: PrettyCodeOptions = {
   theme: {
@@ -37,6 +40,9 @@ function HeadingAnchor({ id }: { id?: string }) {
 
 const components: Components = {
   "mermaid-block": MermaidBlock,
+
+  // 代码块：包一层带右上角复制按钮的容器（与阅读页一致）
+  pre: CodeBlock,
 
   // node 是 hast 原始节点（对象），透传会渲染成 node="[object Object]" 脏属性，必须剔除
   a({ href, children, node: _node, ...props }) {
@@ -133,7 +139,13 @@ export function MarkdownPreview({ content }: MarkdownPreviewProps) {
     <div className="md-preview prose prose-maple min-w-0">
       <MarkdownHooks
         remarkPlugins={[remarkGfm]}
-        rehypePlugins={[rehypeMermaidBlock, rehypeSlug, [rehypePrettyCode, prettyCodeOptions]]}
+        rehypePlugins={[
+          rehypeNormalizeCodeLang,
+          rehypeMermaidBlock,
+          rehypeNormalizeBreaks,
+          rehypeSlug,
+          [rehypePrettyCode, prettyCodeOptions],
+        ]}
         components={components}
         fallback={
           <div aria-hidden className="space-y-3">
