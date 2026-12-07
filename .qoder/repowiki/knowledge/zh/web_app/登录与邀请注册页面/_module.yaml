@@ -1,0 +1,10 @@
+schema_version: 1
+module_path: web_app/auth_and_invite
+title: 登录与邀请注册页面
+scope:
+    - apps/web/app/login/
+    - apps/web/app/invite/
+    - apps/web/components/auth/
+source_files: []
+depends_on: []
+related_to: []

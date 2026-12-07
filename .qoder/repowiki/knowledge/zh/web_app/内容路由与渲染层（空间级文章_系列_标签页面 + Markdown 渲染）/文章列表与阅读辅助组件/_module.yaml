@@ -1,0 +1,8 @@
+schema_version: 1
+module_path: web_app/content_routes/post_components
+title: 文章列表与阅读辅助组件
+scope:
+    - apps/web/components/post/
+source_files: []
+depends_on: []
+related_to: []

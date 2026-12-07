@@ -15,27 +15,42 @@
 - [site.controller.ts](file://apps/api/src/modules/settings/site.controller.ts)
 - [import.controller.ts](file://apps/api/src/modules/import/import.controller.ts)
 - [share.controller.ts](file://apps/api/src/modules/share/share.controller.ts)
+- [admin-auth.controller.ts](file://apps/api/src/modules/admin/admin-auth.controller.ts)
+- [admin-settings.controller.ts](file://apps/api/src/modules/admin/admin-settings.controller.ts)
+- [admin-session.service.ts](file://apps/api/src/common/admin-auth/admin-session.service.ts)
+- [admin-cookies.ts](file://apps/api/src/common/admin-auth/admin-cookies.ts)
+- [admin.ts](file://packages/shared/src/admin.ts)
+- [site.ts](file://packages/shared/src/site.ts)
 </cite>
+
+## 更新摘要
+**变更内容**   
+- 新增管理员认证接口章节，记录 `/admin/auth` 下的独立会话登录流程。
+- 新增管理员站点设置接口章节，记录 `/admin/settings` 与 `/admin/about` 的写入端点。
+- 更新站点设置接口说明，明确主站只保留公开读取，写入迁移至管理员端点。
+- 补充管理员会话 Cookie、CSRF 复用机制与安全策略说明。
 
 ## 目录
 1. [简介](#简介)
 2. [项目结构与入口](#项目结构与入口)
 3. [通用约定](#通用约定)
 4. [认证接口](#认证接口)
-5. [空间管理接口](#空间管理接口)
-6. [内容管理接口](#内容管理接口)
-7. [标签与系列接口](#标签与系列接口)
-8. [图片管理接口](#图片管理接口)
-9. [搜索接口](#搜索接口)
-10. [站点设置接口](#站点设置接口)
-11. [导入接口](#导入接口)
-12. [分享接口](#分享接口)
-13. [限流与安全策略](#限流与安全策略)
-14. [错误码与异常处理](#错误码与异常处理)
-15. [幂等性与事务说明](#幂等性与事务说明)
-16. [版本兼容性与部署要点](#版本兼容性与部署要点)
-17. [故障排查指南](#故障排查指南)
-18. [结论](#结论)
+5. [管理员认证接口](#管理员认证接口)
+6. [空间管理接口](#空间管理接口)
+7. [内容管理接口](#内容管理接口)
+8. [标签与系列接口](#标签与系列接口)
+9. [图片管理接口](#图片管理接口)
+10. [搜索接口](#搜索接口)
+11. [站点设置接口](#站点设置接口)
+12. [管理员站点设置接口](#管理员站点设置接口)
+13. [导入接口](#导入接口)
+14. [分享接口](#分享接口)
+15. [限流与安全策略](#限流与安全策略)
+16. [错误码与异常处理](#错误码与异常处理)
+17. [幂等性与事务说明](#幂等性与事务说明)
+18. [版本兼容性与部署要点](#版本兼容性与部署要点)
+19. [故障排查指南](#故障排查指南)
+20. [结论](#结论)
 
 ## 简介
 本 API 参考文档面向调用方，完整记录 Mosaic 写作与发布系统的 RESTful 接口。系统同时承载公开博客与私人写作空间：匿名访客只能访问公开空间中的公开文章；站长登录后解锁私密内容、草稿与编辑能力；私密文章可生成带密码与有效期的独立分享链接。
@@ -166,6 +181,84 @@ Services --> Storage["RustFS S3 存储"]
 
 **章节来源**
 - [auth.controller.ts:48-139](file://apps/api/src/modules/auth/auth.controller.ts#L48-L139)
+
+## 管理员认证接口
+后台管理采用独立会话机制，与站点用户会话互不干扰。管理员登录使用独立的 Cookie `maple_admin_session`，CSRF 仍复用全局 `maple_csrf`。
+
+| 方法 | URL | 权限 | 说明 |
+|---|---|---|---|
+| GET | `/api/admin/auth/csrf` | 无需登录 | 获取或复用后台 CSRF Token。 |
+| GET | `/api/admin/auth/me` | 无需登录 | 返回当前管理员；未登录返回 `{ authenticated: false }`。 |
+| POST | `/api/admin/auth/login` | 无需登录 | 管理员登录，成功后下发 `maple_admin_session` Cookie。 |
+| POST | `/api/admin/auth/logout` | 无需登录 | 登出并清除管理员会话 Cookie。 |
+| PATCH | `/api/admin/auth/password` | 需要管理员会话 | 修改管理员密码。 |
+
+### GET `/api/admin/auth/csrf`
+- 作用：获取后台 CSRF Token；若已有 `maple_csrf` Cookie 则复用。
+- 请求参数：无。
+- 响应主体：包含 `token`。
+- 示例请求：
+  ```
+  GET /api/admin/auth/csrf
+  Cookie: maple_csrf=...
+  ```
+- 示例响应：
+  ```json
+  { "token": "csrf-token-value" }
+  ```
+
+### GET `/api/admin/auth/me`
+- 作用：查询当前管理员身份。
+- 请求参数：无。
+- 响应主体：
+  - 已登录：`{ authenticated: true, admin: { id, username } }`。
+  - 未登录：`{ authenticated: false }`。
+- 示例响应：
+  ```json
+  { "authenticated": true, "admin": { "id": "...", "username": "admin" } }
+  ```
+
+### POST `/api/admin/auth/login`
+- 作用：管理员用户名密码登录。
+- 请求头：
+  - `Content-Type: application/json`
+  - `X-CSRF-Token`：来自 `/api/admin/auth/csrf` 或已有 Cookie。
+- 请求体：包含用户名与密码。
+- 响应主体：`{ authenticated: true, admin: { id, username } }`。
+- 限流：与站点登录共用 `LOGIN_THROTTLE`，按用户名计数，每分钟最多 5 次。
+- 示例请求：
+  ```
+  POST /api/admin/auth/login
+  Content-Type: application/json
+  X-CSRF-Token: csrf-token-value
+  Cookie: maple_csrf=csrf-token-value
+  Body: { "username": "admin", "password": "secret" }
+  ```
+- 示例响应：
+  ```json
+  { "authenticated": true, "admin": { "id": "...", "username": "admin" } }
+  ```
+
+### POST `/api/admin/auth/logout`
+- 作用：登出并清理管理员会话。
+- 请求头：携带 `maple_admin_session` Cookie。
+- 响应主体：`{ ok: true }`。
+- 示例响应：
+  ```json
+  { "ok": true }
+  ```
+
+### PATCH `/api/admin/auth/password`
+- 作用：修改管理员密码。
+- 权限：需要管理员会话。
+- 请求体：包含当前密码与新密码。
+- 响应主体：`{ ok: true }`。
+
+**章节来源**
+- [admin-auth.controller.ts:40-130](file://apps/api/src/modules/admin/admin-auth.controller.ts#L40-L130)
+- [admin-session.service.ts:23-105](file://apps/api/src/common/admin-auth/admin-session.service.ts#L23-L105)
+- [admin-cookies.ts:9-33](file://apps/api/src/common/admin-auth/admin-cookies.ts#L9-L33)
+- [admin.ts:4-28](file://packages/shared/src/admin.ts#L4-L28)
 
 ## 空间管理接口
 空间是内容组织的基本单元，支持公开与私有两种可见性。
@@ -354,18 +447,65 @@ Services --> Storage["RustFS S3 存储"]
 - [search.controller.ts:19-31](file://apps/api/src/modules/search/search.controller.ts#L19-L31)
 
 ## 站点设置接口
-站点设置接口提供站点公开信息与站长管理功能。
+站点设置接口提供站点公开信息的只读访问。
 
 | 方法 | URL | 权限 | 说明 |
 |---|---|---|---|
 | GET | `/api/settings` | 无需登录 | 获取站点公开信息。 |
-| PATCH | `/api/settings` | 需要会话 | 更新站点设置。 |
 | GET | `/api/about` | 无需登录 | 获取个人主页 Markdown 与社交信息。 |
-| PATCH | `/api/about` | 需要会话 | 更新个人主页 Markdown。 |
 | GET | `/api/sitemap` | 无需登录 | 获取站点地图条目。 |
 
+### GET `/api/settings`
+- 作用：获取站点公开信息，包括站点标题、描述、社交链接与头像 ID。
+- 响应：站点设置对象。
+
+### GET `/api/about`
+- 作用：获取个人主页 Markdown、头像与社交链接。
+- 响应：About 对象。
+
+### GET `/api/sitemap`
+- 作用：获取公开空间的公开已发布文章条目。
+- 响应：站点地图条目数组。
+
 **章节来源**
-- [site.controller.ts:23-62](file://apps/api/src/modules/settings/site.controller.ts#L23-L62)
+- [site.controller.ts:5-36](file://apps/api/src/modules/settings/site.controller.ts#L5-L36)
+
+## 管理员站点设置接口
+管理员站点设置接口提供站点配置的写入能力，复用 `SettingsService` 但增加管理员守卫保护。
+
+| 方法 | URL | 权限 | 说明 |
+|---|---|---|---|
+| GET | `/api/admin/settings` | 需要管理员会话 | 获取站点设置。 |
+| PATCH | `/api/admin/settings` | 需要管理员会话 | 更新站点设置。 |
+| GET | `/api/admin/about` | 需要管理员会话 | 获取 About 信息。 |
+| PATCH | `/api/admin/about` | 需要管理员会话 | 更新个人主页 Markdown。 |
+
+### GET `/api/admin/settings`
+- 作用：获取站点设置。
+- 权限：需要管理员会话。
+- 响应：站点设置对象。
+
+### PATCH `/api/admin/settings`
+- 作用：更新站点设置。
+- 权限：需要管理员会话。
+- 请求体：包含可选的站点标题、描述、About Markdown、头像 ID 与社交链接。
+- 响应：更新后的站点设置对象。
+
+### GET `/api/admin/about`
+- 作用：获取 About 信息。
+- 权限：需要管理员会话。
+- 响应：About 对象。
+
+### PATCH `/api/admin/about`
+- 作用：更新个人主页 Markdown。
+- 权限：需要管理员会话。
+- 请求体：包含 `aboutMd` 字段，最大 100,000 字符。
+- 响应：更新后的 About 对象。
+
+**章节来源**
+- [admin-settings.controller.ts:13-47](file://apps/api/src/modules/admin/admin-settings.controller.ts#L13-L47)
+- [site.ts:170-188](file://packages/shared/src/site.ts#L170-L188)
+- [admin.ts:97-101](file://packages/shared/src/admin.ts#L97-L101)
 
 ## 导入接口
 导入接口支持将 Markdown 文件批量导入为草稿文章。
@@ -472,6 +612,7 @@ ShareService-->>Client : "返回分享文章"
 | 接口 | 限流键 | 额度 |
 |---|---|---|
 | `POST /api/auth/login` | 用户名（去空白、小写） | 5 次 / 60 秒 |
+| `POST /api/admin/auth/login` | 用户名（去空白、小写） | 5 次 / 60 秒 |
 | `POST /api/share/:token/unlock` | 分享 token | 10 次 / 60 秒 |
 | `GET /api/images/:id` | — | 豁免 |
 | `GET /api/share/:token/images/:imageId` | — | 豁免 |
@@ -606,4 +747,4 @@ Commit --> |否| HandleError["返回冲突或错误"]
 - [main.ts:52-59](file://apps/api/src/main.ts#L52-L59)
 
 ## 结论
-本 API 参考文档覆盖了认证、空间、内容、标签、系列、图片、搜索、站点设置、导入与分享等核心接口。系统在安全性、限流、可见性与幂等方面提供了完整保障。调用方应遵循共享契约、正确携带 CSRF 与会话 Cookie，并根据限流策略合理设计请求节奏。
+本 API 参考文档覆盖了认证、管理员认证、空间、内容、标签、系列、图片、搜索、站点设置、管理员站点设置、导入与分享等核心接口。系统在安全性、限流、可见性与幂等方面提供了完整保障。调用方应遵循共享契约、正确携带 CSRF 与会话 Cookie，并根据限流策略合理设计请求节奏。

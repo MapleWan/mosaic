@@ -1,0 +1,8 @@
+schema_version: 1
+module_path: admin_app
+title: admin_app
+scope:
+    - apps/admin/
+source_files: []
+depends_on: []
+related_to: []

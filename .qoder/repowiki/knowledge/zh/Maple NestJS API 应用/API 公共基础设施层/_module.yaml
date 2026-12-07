@@ -1,0 +1,8 @@
+schema_version: 1
+module_path: api/common_infrastructure
+title: API 公共基础设施层
+scope:
+    - apps/api/src/common/
+source_files: []
+depends_on: []
+related_to: []

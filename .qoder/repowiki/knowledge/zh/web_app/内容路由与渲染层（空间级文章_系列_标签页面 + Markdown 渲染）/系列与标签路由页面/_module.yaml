@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: web_app/content_routes/series_tags_routes
+title: 系列与标签路由页面
+scope:
+    - apps/web/app/[space]/series/
+    - apps/web/app/[space]/tags/
+source_files: []
+depends_on: []
+related_to: []

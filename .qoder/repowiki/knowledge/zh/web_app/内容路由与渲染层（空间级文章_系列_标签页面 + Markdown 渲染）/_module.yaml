@@ -1,0 +1,10 @@
+schema_version: 1
+module_path: web_app/content_routes
+title: 内容路由与渲染层（空间级文章/系列/标签页面 + Markdown 渲染）
+scope:
+    - apps/web/app/[space]/
+    - apps/web/components/post/
+    - apps/web/components/markdown/
+source_files: []
+depends_on: []
+related_to: []
