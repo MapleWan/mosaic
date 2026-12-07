@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: admin_app
+title: 管理后台前端应用（Vue3 SPA）
+scope:
+    - apps/admin/
+source_files: []
+depends_on: []
+related_to:
+    - path: api

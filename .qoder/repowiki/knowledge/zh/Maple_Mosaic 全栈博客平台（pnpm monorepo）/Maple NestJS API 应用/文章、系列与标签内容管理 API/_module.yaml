@@ -1,0 +1,12 @@
+schema_version: 1
+module_path: api/content_posts_series_tags
+title: 文章、系列与标签内容管理 API
+scope:
+    - apps/api/src/modules/posts/
+    - apps/api/src/modules/series/
+    - apps/api/src/modules/tags/
+source_files: []
+depends_on: []
+related_to:
+    - path: web_app/content_routes/posts_routes
+    - path: web_app/content_routes/series_tags_routes

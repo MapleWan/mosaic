@@ -1,0 +1,10 @@
+schema_version: 1
+module_path: infra
+title: 基础设施与部署运维脚本
+scope:
+    - deploy/
+    - docker/
+    - scripts/
+source_files: []
+depends_on: []
+related_to: []

@@ -3,25 +3,40 @@ schema_version: 1
 locale: zh-CN
 branch: main
 nodes_managed: true
-exported_at: "2026-12-07T11:38:56Z"
+exported_at: "2026-12-07T13:29:39Z"
 modules:
     "":
-        dir_name: Mosaic 全栈博客平台（Monorepo 根）
-        title: Mosaic 全栈博客平台（Monorepo 根）
-        scope: []
+        dir_name: Maple_Mosaic 全栈博客平台（pnpm monorepo）
+        title: Maple/Mosaic 全栈博客平台（pnpm monorepo）
+        scope:
+            - README.md
+            - .editorconfig
+            - .gitignore
+            - .dockerignore
+            - package.json
+            - pnpm-workspace.yaml
+            - pnpm-lock.yaml
+            - tsconfig.base.json
+            - docker-compose.yml
         source_files: []
-        children: []
+        children:
+            - admin_app
+            - api
+            - infra
+            - shared_sdk
+            - web_app
         depends_on: []
         related_to: []
     admin_app:
-        dir_name: admin_app
-        title: admin_app
+        dir_name: 管理后台前端应用（Vue3 SPA）
+        title: 管理后台前端应用（Vue3 SPA）
         scope:
             - apps/admin/
         source_files: []
         children: []
         depends_on: []
-        related_to: []
+        related_to:
+            - path: api
     api:
         dir_name: Maple NestJS API 应用
         title: Maple NestJS API 应用
@@ -37,7 +52,9 @@ modules:
             - api/search_settings
             - api/spaces_invitations_profile
         depends_on: []
-        related_to: []
+        related_to:
+            - path: admin_app
+            - path: web_app/shared_libs
     api/auth_and_admin:
         dir_name: 站点与后台认证鉴权模块
         title: 站点与后台认证鉴权模块
@@ -49,7 +66,8 @@ modules:
         source_files: []
         children: []
         depends_on: []
-        related_to: []
+        related_to:
+            - path: web_app/auth_and_invite
     api/common_infrastructure:
         dir_name: API 公共基础设施层
         title: API 公共基础设施层
@@ -58,7 +76,8 @@ modules:
         source_files: []
         children: []
         depends_on: []
-        related_to: []
+        related_to:
+            - path: shared_sdk
     api/content_posts_series_tags:
         dir_name: 文章、系列与标签内容管理 API
         title: 文章、系列与标签内容管理 API
@@ -69,7 +88,9 @@ modules:
         source_files: []
         children: []
         depends_on: []
-        related_to: []
+        related_to:
+            - path: web_app/content_routes/posts_routes
+            - path: web_app/content_routes/series_tags_routes
     api/database_schema:
         dir_name: Prisma 数据模型与数据库迁移
         title: Prisma 数据模型与数据库迁移
@@ -89,7 +110,9 @@ modules:
         source_files: []
         children: []
         depends_on: []
-        related_to: []
+        related_to:
+            - path: web_app/images_feature
+            - path: web_app/share_feature
     api/search_settings:
         dir_name: 搜索与站点设置模块
         title: 搜索与站点设置模块
@@ -99,7 +122,8 @@ modules:
         source_files: []
         children: []
         depends_on: []
-        related_to: []
+        related_to:
+            - path: web_app/search_feature
     api/spaces_invitations_profile:
         dir_name: 空间、邀请注册与用户资料 API 模块
         title: 空间、邀请注册与用户资料 API 模块
@@ -110,10 +134,11 @@ modules:
         source_files: []
         children: []
         depends_on: []
-        related_to: []
+        related_to:
+            - path: web_app/settings_feature
     infra:
-        dir_name: infra
-        title: infra
+        dir_name: 基础设施与部署运维脚本
+        title: 基础设施与部署运维脚本
         scope:
             - deploy/
             - docker/
@@ -123,17 +148,19 @@ modules:
         depends_on: []
         related_to: []
     shared_sdk:
-        dir_name: shared_sdk
-        title: shared_sdk
+        dir_name: 前后端共享契约 SDK (@maple_shared)
+        title: 前后端共享契约 SDK (@maple/shared)
         scope:
             - packages/shared/
         source_files: []
         children: []
         depends_on: []
-        related_to: []
+        related_to:
+            - path: api/common_infrastructure
+            - path: web_app/shared_libs
     web_app:
-        dir_name: web_app
-        title: web_app
+        dir_name: Mosaic Web 前端应用（Next.js App Router）
+        title: Mosaic Web 前端应用（Next.js App Router）
         scope:
             - apps/web/
         source_files: []
@@ -158,7 +185,8 @@ modules:
         source_files: []
         children: []
         depends_on: []
-        related_to: []
+        related_to:
+            - path: api/auth_and_admin
     web_app/content_routes:
         dir_name: 内容路由与渲染层（空间级文章_系列_标签页面 + Markdown 渲染）
         title: 内容路由与渲染层（空间级文章/系列/标签页面 + Markdown 渲染）
@@ -182,7 +210,8 @@ modules:
         source_files: []
         children: []
         depends_on: []
-        related_to: []
+        related_to:
+            - path: web_app/content_routes/post_components
     web_app/content_routes/post_components:
         dir_name: 文章列表与阅读辅助组件
         title: 文章列表与阅读辅助组件
@@ -191,7 +220,8 @@ modules:
         source_files: []
         children: []
         depends_on: []
-        related_to: []
+        related_to:
+            - path: web_app/content_routes/markdown_renderer
     web_app/content_routes/posts_routes:
         dir_name: 文章路由页面（阅读_新建_编辑_分享）
         title: 文章路由页面（阅读/新建/编辑/分享）
@@ -200,7 +230,8 @@ modules:
         source_files: []
         children: []
         depends_on: []
-        related_to: []
+        related_to:
+            - path: api/content_posts_series_tags
     web_app/content_routes/series_tags_routes:
         dir_name: 系列与标签路由页面
         title: 系列与标签路由页面
@@ -210,7 +241,8 @@ modules:
         source_files: []
         children: []
         depends_on: []
-        related_to: []
+        related_to:
+            - path: api/content_posts_series_tags
     web_app/images_feature:
         dir_name: 图片库页面与组件
         title: 图片库页面与组件
@@ -220,10 +252,11 @@ modules:
         source_files: []
         children: []
         depends_on: []
-        related_to: []
+        related_to:
+            - path: api/images_import_share
     web_app/layout_theme_ui:
-        dir_name: layout_theme_ui
-        title: layout_theme_ui
+        dir_name: 站点布局、主题与基础 UI 组件层
+        title: 站点布局、主题与基础 UI 组件层
         scope:
             - apps/web/components/layout/
             - apps/web/components/theme/
@@ -241,7 +274,8 @@ modules:
         source_files: []
         children: []
         depends_on: []
-        related_to: []
+        related_to:
+            - path: api/search_settings
     web_app/settings_feature:
         dir_name: 用户设置中心（个人资料_空间_系列_导入）
         title: 用户设置中心（个人资料/空间/系列/导入）
@@ -251,7 +285,8 @@ modules:
         source_files: []
         children: []
         depends_on: []
-        related_to: []
+        related_to:
+            - path: api/spaces_invitations_profile
     web_app/share_feature:
         dir_name: 文章分享阅读与链接管理
         title: 文章分享阅读与链接管理
@@ -261,13 +296,16 @@ modules:
         source_files: []
         children: []
         depends_on: []
-        related_to: []
+        related_to:
+            - path: api/images_import_share
     web_app/shared_libs:
-        dir_name: shared_libs
-        title: shared_libs
+        dir_name: Web 应用共享工具库（格式化、SEO、主题、Rehype 插件与 API 客户端）
+        title: Web 应用共享工具库（格式化、SEO、主题、Rehype 插件与 API 客户端）
         scope:
             - apps/web/lib/
         source_files: []
         children: []
         depends_on: []
-        related_to: []
+        related_to:
+            - path: api
+            - path: shared_sdk

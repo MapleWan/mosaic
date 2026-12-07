@@ -1,0 +1,10 @@
+schema_version: 1
+module_path: web_app/layout_theme_ui
+title: 站点布局、主题与基础 UI 组件层
+scope:
+    - apps/web/components/layout/
+    - apps/web/components/theme/
+    - apps/web/components/ui/
+source_files: []
+depends_on: []
+related_to: []

@@ -1,0 +1,10 @@
+schema_version: 1
+module_path: api/search_settings
+title: 搜索与站点设置模块
+scope:
+    - apps/api/src/modules/search/
+    - apps/api/src/modules/settings/
+source_files: []
+depends_on: []
+related_to:
+    - path: web_app/search_feature

@@ -10,7 +10,17 @@
 - [common.ts](file://packages/shared/src/common.ts)
 - [slug.util.ts](file://apps/api/src/common/slug/slug.util.ts)
 - [provided-fields.ts](file://apps/api/src/common/patch/provided-fields.ts)
+- [post-card.tsx](file://apps/web/components/post/post-card.tsx)
+- [post-list.tsx](file://apps/web/components/post/post-list.tsx)
+- [post-pagination.tsx](file://apps/web/components/post/post-pagination.tsx)
 </cite>
+
+## 更新摘要
+**变更内容**   
+- 新增前端文章卡片与列表组件的展示层说明，补充 2:1 封面图比例、紧凑间距、无限滚动加载等特性。
+- 在“详细组件分析”中增加“前端展示层：文章卡片与列表”章节，说明 `PostCard` 与 `PostList` 的职责、属性与交互行为。
+- 在“API 接口规范”中补充分页参数与响应结构，使前后端契约更完整。
+- 在“性能与一致性”中补充前端无限滚动的去重、AbortController 取消与哨兵预取策略。
 
 ## 目录
 1. [引言](#引言)
@@ -25,16 +35,17 @@
 10. [结论与最佳实践](#结论与最佳实践)
 
 ## 引言
-本文围绕“文章”这一核心领域对象，系统性说明其创建、读取、更新、删除等 CRUD 行为。重点覆盖：
+本文围绕“文章”这一核心领域对象，系统性说明其创建、读取、更新、删除等 CRUD 行为，并补充前端展示层的最新实现。重点覆盖：
 - `create`：slug 生成、系列分配、标签处理、封面图校验、发布状态与发布时间处理。
 - `getDetail`：空间可见性控制、文章可见性断言、相邻文章查找、数据映射。
 - `update`：PATCH 语义、选择性字段更新、状态转换规则、事务与标签集合替换。
 - `remove`：删除逻辑与级联清理机制（标签、分享链接）。
+- 前端展示层：文章卡片采用 2:1 封面图比例与紧凑间距；文章列表支持无限滚动、去重、错误重试与哨兵预取。
 
 文档同时给出 API 请求参数、响应格式、错误码及实际使用建议，帮助前端与服务端开发者在统一契约下协作。
 
 ## 项目结构与入口
-文章相关能力位于后端 NestJS 模块中，由控制器暴露 REST 接口，服务层封装业务逻辑，Prisma 模型定义数据库结构，共享包提供输入输出类型与校验 schema。
+文章相关能力位于后端 NestJS 模块中，由控制器暴露 REST 接口，服务层封装业务逻辑，Prisma 模型定义数据库结构，共享包提供输入输出类型与校验 schema。前端 Next.js 应用通过 `PostCard` 与 `PostList` 渲染文章网格，并在需要时启用无限滚动加载。
 
 ```mermaid
 graph TB
@@ -47,6 +58,10 @@ Service --> SearchIndex["SearchIndexService"]
 Service --> Spaces["SpacesService"]
 Service --> PostAccess["PostAccessService"]
 Prisma --> DB["PostgreSQL"]
+Web["Next.js 页面"] --> PostList["PostList 组件"]
+PostList --> PostCard["PostCard 组件"]
+PostList --> ApiClient["@maple/shared api"]
+ApiClient --> Controller
 ```
 
 **图表来源**
@@ -54,10 +69,14 @@ Prisma --> DB["PostgreSQL"]
 - [posts.service.ts:64-71](file://apps/api/src/modules/posts/posts.service.ts#L64-L71)
 - [post.mapper.ts:12-46](file://apps/api/src/modules/posts/post.mapper.ts#L12-L46)
 - [slug.util.ts:18-82](file://apps/api/src/common/slug/slug.util.ts#L18-L82)
+- [post-list.tsx:61-262](file://apps/web/components/post/post-list.tsx#L61-L262)
+- [post-card.tsx:33-171](file://apps/web/components/post/post-card.tsx#L33-L171)
 
 **章节来源**
 - [posts.controller.ts:37-130](file://apps/api/src/modules/posts/posts.controller.ts#L37-L130)
 - [posts.service.ts:64-71](file://apps/api/src/modules/posts/posts.service.ts#L64-L71)
+- [post-list.tsx:61-262](file://apps/web/components/post/post-list.tsx#L61-L262)
+- [post-card.tsx:33-171](file://apps/web/components/post/post-card.tsx#L33-L171)
 
 ## 核心组件
 - **控制器层**：负责路由、鉴权守卫、参数校验与调用服务方法。
@@ -65,6 +84,9 @@ Prisma --> DB["PostgreSQL"]
 - **映射器**：将数据库记录转换为统一的 DTO，保证列表项、详情页、相邻文章摘要的结构一致。
 - **共享类型与校验**：集中定义输入输出 schema、分页、枚举、错误码等跨模块契约。
 - **工具类**：slug 生成与冲突探测、PATCH 字段选择等通用能力。
+- **前端文章卡片**：`PostCard` 负责单篇文章的封面图、标题、摘要、标签、系列与元信息渲染，封面图固定 2:1 比例，内部间距紧凑。
+- **前端文章列表**：`PostList` 负责文章网格布局、空状态、可选无限滚动、去重追加、错误重试与哨兵预取。
+- **前端分页兜底**：`PostPagination` 提供上一页/下一页导航，作为无 JS 与键盘可达的兜底。
 
 **章节来源**
 - [posts.controller.ts:37-130](file://apps/api/src/modules/posts/posts.controller.ts#L37-L130)
@@ -74,6 +96,9 @@ Prisma --> DB["PostgreSQL"]
 - [common.ts:1-93](file://packages/shared/src/common.ts#L1-L93)
 - [slug.util.ts:18-82](file://apps/api/src/common/slug/slug.util.ts#L18-L82)
 - [provided-fields.ts:1-81](file://apps/api/src/common/patch/provided-fields.ts#L1-L81)
+- [post-card.tsx:33-171](file://apps/web/components/post/post-card.tsx#L33-L171)
+- [post-list.tsx:61-262](file://apps/web/components/post/post-list.tsx#L61-L262)
+- [post-pagination.tsx:15-63](file://apps/web/components/post/post-pagination.tsx#L15-L63)
 
 ## 架构总览
 文章 CRUD 的核心流程如下：
@@ -81,7 +106,8 @@ Prisma --> DB["PostgreSQL"]
 - 服务层进行权限与可见性判断、业务规则校验；
 - 通过 Prisma 执行数据库事务；
 - 写完后刷新全文检索索引；
-- 统一通过映射器返回 DTO。
+- 统一通过映射器返回 DTO；
+- 前端通过 `PostList` 渲染网格，必要时启用无限滚动加载下一页。
 
 ```mermaid
 sequenceDiagram
@@ -90,6 +116,7 @@ participant Ctrl as "PostsController"
 participant Svc as "PostsService"
 participant DB as "数据库"
 participant SI as "搜索索引服务"
+participant Web as "PostList / PostCard"
 C->>Ctrl : POST /spaces/ : spaceSlug/posts
 Ctrl->>Svc : create(spaceSlug, input, viewer)
 Svc->>DB : 校验空间、系列、标签、封面图
@@ -97,26 +124,19 @@ Svc->>DB : 事务内创建文章 + 标签关联
 Svc->>SI : refresh(postId)
 Svc-->>Ctrl : PostDetailDto
 Ctrl-->>C : 201/200 + PostDetailDto
-C->>Ctrl : GET /spaces/ : spaceSlug/posts/ : postSlug
-Ctrl->>Svc : getDetail(spaceSlug, postSlug, viewer)
-Svc->>DB : 查询文章 + 上下篇
-Svc-->>Ctrl : PostDetailDto
-Ctrl-->>C : 200 + PostDetailDto
-C->>Ctrl : PATCH /posts/ : id
-Ctrl->>Svc : update(id, input, viewer)
-Svc->>DB : 事务内选择性更新 + 标签集合替换
-Svc->>SI : refresh(postId)
-Svc-->>Ctrl : PostDetailDto
-Ctrl-->>C : 200 + PostDetailDto
-C->>Ctrl : DELETE /posts/ : id
-Ctrl->>Svc : remove(id)
-Svc->>DB : 级联删除文章
-Ctrl-->>C : 204 No Content
+C->>Web : 渲染 PostList
+Web->>Ctrl : GET /spaces/ : spaceSlug/posts?page=1&pageSize=N
+Ctrl->>Svc : list(...)
+Svc-->>Web : Paginated<PostListItemDto>
+Web->>Web : 无限滚动触发 loadMore
+Web->>Ctrl : GET ...?page=2&pageSize=N
+Ctrl-->>Web : 增量 PostListItemDto[]
 ```
 
 **图表来源**
 - [posts.controller.ts:62-94](file://apps/api/src/modules/posts/posts.controller.ts#L62-L94)
 - [posts.service.ts:140-263](file://apps/api/src/modules/posts/posts.service.ts#L140-L263)
+- [post-list.tsx:108-170](file://apps/web/components/post/post-list.tsx#L108-L170)
 
 ## 详细组件分析
 
@@ -316,6 +336,54 @@ CascadeShares --> DEnd(["返回 204"])
 - [schema.prisma:126-136](file://apps/api/prisma/schema.prisma#L126-L136)
 - [schema.prisma:177-189](file://apps/api/prisma/schema.prisma#L177-L189)
 
+### 前端展示层：文章卡片与列表
+**更新** 本节新增，用于说明前端文章卡片与列表的最新实现，包括 2:1 封面图比例、紧凑间距、无限滚动加载等特性。
+
+- **PostCard**
+  - 封面图容器使用 `aspect-[2/1]`，有封面时使用 `object-cover` 填充，无封面时使用渐变占位并保持相同比例，保证网格高度一致。
+  - 卡片内部使用 `gap-1.5`、`p-4`、`pt-2.5` 等紧凑间距，标题行高收紧，摘要与标签区域预留最小高度，底部对齐。
+  - 支持显示作者、空间、时间、私密标记、草稿标记、系列序号与标签，标签最多显示三个，超出以 `+N` 提示。
+  - 封面图地址统一经 `/api/images/:id` 代理，服务端判定可见性。
+
+- **PostList**
+  - 支持 1/2/3 列网格布局，移动端自适应。
+  - 当传入 `infinite` 时启用无限滚动：底部哨兵距视口 320px 时触发下一页加载，避免触底空档。
+  - 使用 `IntersectionObserver` 观察哨兵元素，加载状态分为 idle/loading/error，错误时提供重试按钮。
+  - 增量数据通过 `Set` 去重，避免重复渲染；以服务端回传的 `totalPages` 为准，空页直接收尾。
+  - 使用 `AbortController` 在换页或卸载时取消在途请求，防止旧响应污染新页。
+  - 首屏沿用原有错峰动画，后续追加批次按批内偏移重新错峰。
+
+- **PostPagination**
+  - 提供上一页/下一页导航，作为无 JS 与键盘可达的兜底。
+  - 当 `totalPages <= 1` 时不渲染，避免多余控件。
+
+```mermaid
+flowchart TD
+AStart(["PostList 渲染"]) --> RenderGrid["渲染首屏 posts"]
+RenderGrid --> HasInfinite{"是否传入 infinite？"}
+HasInfinite --> |否| ShowPagination["可选 PostPagination"]
+HasInfinite --> |是| SetupSentinel["挂载 IntersectionObserver 哨兵"]
+SetupSentinel --> SentinelVisible{"哨兵进入视口？"}
+SentinelVisible --> |是| LoadMore["loadMore 请求下一页"]
+LoadMore --> Dedup["去重增量数据"]
+Dedup --> Append["追加到网格"]
+Append --> UpdateMeta["更新 totalPages / loadedPage"]
+UpdateMeta --> SentinelVisible
+SentinelVisible --> |否| Idle["idle 状态"]
+Idle --> SentinelVisible
+ShowPagination --> AEnd(["结束"])
+```
+
+**图表来源**
+- [post-list.tsx:108-170](file://apps/web/components/post/post-list.tsx#L108-L170)
+- [post-card.tsx:58-86](file://apps/web/components/post/post-card.tsx#L58-L86)
+- [post-pagination.tsx:15-63](file://apps/web/components/post/post-pagination.tsx#L15-L63)
+
+**章节来源**
+- [post-card.tsx:33-171](file://apps/web/components/post/post-card.tsx#L33-L171)
+- [post-list.tsx:61-262](file://apps/web/components/post/post-list.tsx#L61-L262)
+- [post-pagination.tsx:15-63](file://apps/web/components/post/post-pagination.tsx#L15-L63)
+
 ## 依赖关系分析
 文章模块依赖多个内部服务与工具：
 - **SpacesService**：空间可读性校验。
@@ -324,6 +392,7 @@ CascadeShares --> DEnd(["返回 204"])
 - **Slug 工具**：slug 规范化、转写与冲突探测。
 - **PostMapper**：数据库记录到 DTO 的统一映射。
 - **PrismaService**：数据库访问与事务管理。
+- **前端组件**：`PostList` 依赖 `PostCard` 与 `@maple/shared` 的 `api` 客户端，`PostPagination` 提供兜底导航。
 
 ```mermaid
 classDiagram
@@ -360,6 +429,14 @@ class SearchIndexService
 class SlugUtil
 class PostMapper
 class PrismaService
+class PostList {
++infinite
++loadMore()
+}
+class PostCard {
++imageUrl()
+}
+class PostPagination
 PostsController --> PostsService : "调用"
 PostsService --> SpacesService : "空间校验"
 PostsService --> PostAccessService : "可见性控制"
@@ -367,6 +444,9 @@ PostsService --> SearchIndexService : "索引刷新"
 PostsService --> SlugUtil : "slug 生成"
 PostsService --> PostMapper : "DTO 映射"
 PostsService --> PrismaService : "数据库访问"
+PostList --> PostCard : "渲染"
+PostList --> api : "获取分页数据"
+PostList --> PostPagination : "兜底导航"
 ```
 
 **图表来源**
@@ -374,10 +454,16 @@ PostsService --> PrismaService : "数据库访问"
 - [posts.service.ts:64-71](file://apps/api/src/modules/posts/posts.service.ts#L64-L71)
 - [post.mapper.ts:12-46](file://apps/api/src/modules/posts/post.mapper.ts#L12-L46)
 - [slug.util.ts:18-82](file://apps/api/src/common/slug/slug.util.ts#L18-L82)
+- [post-list.tsx:61-262](file://apps/web/components/post/post-list.tsx#L61-L262)
+- [post-card.tsx:33-171](file://apps/web/components/post/post-card.tsx#L33-L171)
+- [post-pagination.tsx:15-63](file://apps/web/components/post/post-pagination.tsx#L15-L63)
 
 **章节来源**
 - [posts.controller.ts:37-130](file://apps/api/src/modules/posts/posts.controller.ts#L37-L130)
 - [posts.service.ts:64-71](file://apps/api/src/modules/posts/posts.service.ts#L64-L71)
+- [post-list.tsx:61-262](file://apps/web/components/post/post-list.tsx#L61-L262)
+- [post-card.tsx:33-171](file://apps/web/components/post/post-card.tsx#L33-L171)
+- [post-pagination.tsx:15-63](file://apps/web/components/post/post-pagination.tsx#L15-L63)
 
 ## 性能与一致性
 - **事务一致性**：创建与更新中的文章主记录与标签关联在同一事务中完成，避免中间态。
@@ -385,11 +471,13 @@ PostsService --> PrismaService : "数据库访问"
 - **索引刷新**：所有写操作后刷新搜索索引，保证检索结果与数据一致。
 - **查询优化**：列表查询使用事务并行 count 与 findMany，减少往返次数。
 - **相邻文章并行查询**：详情中 prev/next 并行查询，降低延迟。
+- **前端无限滚动优化**：哨兵预取 320px，避免触底空档；增量数据去重；AbortController 取消旧请求；空页直接收尾，避免无效轮询。
 
 **章节来源**
 - [posts.service.ts:100-121](file://apps/api/src/modules/posts/posts.service.ts#L100-L121)
 - [posts.service.ts:132-138](file://apps/api/src/modules/posts/posts.service.ts#L132-L138)
 - [posts.service.ts:337-390](file://apps/api/src/modules/posts/posts.service.ts#L337-L390)
+- [post-list.tsx:108-170](file://apps/web/components/post/post-list.tsx#L108-L170)
 
 ## API 接口规范
 
@@ -519,6 +607,26 @@ PostsService --> PrismaService : "数据库访问"
 - [posts.ts:102-109](file://packages/shared/src/posts.ts#L102-L109)
 - [posts.service.ts:337-390](file://apps/api/src/modules/posts/posts.service.ts#L337-L390)
 
+### 列表分页与无限滚动
+- **方法**：GET
+- **路径**：`/spaces/:spaceSlug/posts`
+- **查询参数**：
+  - `page`：页码，从 1 开始
+  - `pageSize`：每页条数，与前端 `PostList.infinite.pageSize` 保持一致
+  - 其他筛选参数如 `tagSlug`、`author` 等由页面决定
+- **成功响应**：`Paginated<PostListItemDto>`
+  - `items`：文章列表
+  - `totalPages`：总页数
+  - `page`：当前页
+- **前端行为**：
+  - `PostList` 在哨兵进入视口时请求下一页，增量数据去重后追加。
+  - 错误时显示重试按钮，用户手动触发 `loadMore`。
+  - 空页时直接收尾，不再观察哨兵。
+
+**章节来源**
+- [post-list.tsx:108-170](file://apps/web/components/post/post-list.tsx#L108-L170)
+- [post-list.tsx:23-33](file://apps/web/components/post/post-list.tsx#L23-L33)
+
 ## 故障排查指南
 - **正文被清空**：检查是否误用带默认值的更新 schema，确认 PATCH 语义由 `selectProvidedFields` 保障。
 - **slug 冲突**：查看 `allocateSlug` 日志，确认是否触发 `-2`、`-3` 后缀或随机回退。
@@ -527,11 +635,17 @@ PostsService --> PrismaService : "数据库访问"
 - **封面图无效**：确认 `assertCoverImage` 是否返回 400，检查封面图是否存在。
 - **自动保存冲突**：检查客户端是否正确传递 `updatedAt`，服务端返回 409 时携带最新时间戳。
 - **可见性切换失败**：确认文章状态是否为 `published`，草稿不允许切换可见性。
+- **前端卡片比例异常**：检查 `PostCard` 封面图容器是否仍为 `aspect-[2/1]`，无封面占位是否同步。
+- **无限滚动重复渲染**：检查 `PostList` 增量去重逻辑是否生效，确认 `Set` 基于 `post.id`。
+- **无限滚动卡在第一页**：确认哨兵 `rootMargin` 为 320px，且 observer 随 `loadedPage` 重建。
+- **错误后无法重试**：确认 `PostList` 错误状态下的重试按钮绑定了 `loadMore`。
 
 **章节来源**
 - [posts.service.ts:185-257](file://apps/api/src/modules/posts/posts.service.ts#L185-L257)
 - [posts.service.ts:265-282](file://apps/api/src/modules/posts/posts.service.ts#L265-L282)
 - [posts.service.ts:337-390](file://apps/api/src/modules/posts/posts.service.ts#L337-L390)
+- [post-card.tsx:58-86](file://apps/web/components/post/post-card.tsx#L58-L86)
+- [post-list.tsx:108-170](file://apps/web/components/post/post-list.tsx#L108-L170)
 
 ## 结论与最佳实践
 - **始终使用 PATCH 语义**：更新接口应只提交需要修改的字段，避免 schema 默认值污染。
@@ -541,3 +655,7 @@ PostsService --> PrismaService : "数据库访问"
 - **事务包裹写操作**：文章主记录与标签关联应在同一事务中完成。
 - **索引刷新后置**：所有写操作完成后刷新搜索索引，保证检索一致性。
 - **可见性控制统一入口**：所有查询都应通过 `PostAccessService.whereFor` 与 `assertReadable` 控制。
+- **前端卡片保持 2:1 比例**：封面图与占位容器统一使用 `aspect-[2/1]`，保证网格对齐。
+- **无限滚动去重与取消**：增量数据基于 `post.id` 去重，换页或卸载时取消在途请求。
+- **哨兵预取提升体验**：设置 320px 哨兵边距，避免触底空档。
+- **分页兜底可用**：`PostPagination` 作为无 JS 与键盘可达的兜底，应与无限滚动并存。

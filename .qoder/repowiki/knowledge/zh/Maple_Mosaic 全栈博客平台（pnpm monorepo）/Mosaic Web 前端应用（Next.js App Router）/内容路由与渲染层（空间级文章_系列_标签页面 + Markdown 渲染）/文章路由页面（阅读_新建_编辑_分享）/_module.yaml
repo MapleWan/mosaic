@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: web_app/content_routes/posts_routes
+title: 文章路由页面（阅读/新建/编辑/分享）
+scope:
+    - apps/web/app/[space]/posts/
+source_files: []
+depends_on: []
+related_to:
+    - path: api/content_posts_series_tags
