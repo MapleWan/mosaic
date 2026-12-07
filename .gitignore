@@ -34,3 +34,4 @@ test-results/
 
 # 编辑器 / 系统
 .DS_Store
+.qoder
