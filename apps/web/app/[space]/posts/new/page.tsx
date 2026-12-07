@@ -30,7 +30,7 @@ export default async function NewPostPage({ params }: NewPostPageProps) {
   const access = await requireEditAccess(`/${spaceSlug}/posts/new`);
   if (!access.ok) {
     return (
-      <div className="mx-auto w-full max-w-6xl px-4 py-16 sm:px-6">
+      <div className="mx-auto w-full max-w-page px-4 py-16 sm:px-6">
         <PageError
           error={access.error}
           title="写作页暂时打不开"
@@ -50,7 +50,7 @@ export default async function NewPostPage({ params }: NewPostPageProps) {
   if (!spaceResult.ok) {
     if (spaceResult.error.isNotFound) notFound();
     return (
-      <div className="mx-auto w-full max-w-6xl px-4 py-16 sm:px-6">
+      <div className="mx-auto w-full max-w-page px-4 py-16 sm:px-6">
         <PageError
           error={spaceResult.error}
           title="空间打不开"
@@ -62,7 +62,7 @@ export default async function NewPostPage({ params }: NewPostPageProps) {
 
   if (!seriesResult.ok) {
     return (
-      <div className="mx-auto w-full max-w-6xl px-4 py-16 sm:px-6">
+      <div className="mx-auto w-full max-w-page px-4 py-16 sm:px-6">
         <PageError
           error={seriesResult.error}
           title="系列列表取不到"

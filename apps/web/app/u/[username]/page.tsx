@@ -72,7 +72,7 @@ export default async function ProfilePage({ params, searchParams }: ProfilePageP
   if (!profileResult.ok) {
     if (profileResult.error.isNotFound) notFound();
     return (
-      <div className="mx-auto w-full max-w-6xl px-4 py-16 sm:px-6">
+      <div className="mx-auto w-full max-w-page px-4 py-16 sm:px-6">
         <PageError
           error={profileResult.error}
           title="个人主页暂时打不开"
@@ -99,7 +99,7 @@ export default async function ProfilePage({ params, searchParams }: ProfilePageP
   };
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 py-10 sm:px-6 sm:py-14">
+    <div className="mx-auto w-full max-w-page px-4 py-10 sm:px-6 sm:py-14">
       <header
         className="glass-panel motion-reveal flex flex-col gap-6 p-6 sm:flex-row sm:items-start sm:p-8"
         style={{ "--motion-delay": "40ms" } as CSSProperties}

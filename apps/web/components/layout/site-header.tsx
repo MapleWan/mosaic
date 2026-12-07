@@ -20,6 +20,7 @@ import {
 import { toast } from "sonner";
 
 import { MosaicMark } from "@/components/brand/mosaic-mark";
+import { imageUrl } from "@/components/post/post-card";
 import { SearchCommand, OPEN_SEARCH_EVENT } from "@/components/search/search-command";
 import { ThemeControls } from "@/components/theme/theme-controls";
 import { Button } from "@/components/ui/button";
@@ -271,9 +272,20 @@ function AccountArea({ viewer }: { viewer: Viewer }) {
         <button
           type="button"
           aria-label={`账户菜单：${viewer.user?.username ?? "我的账户"}`}
-          className="grid size-9 place-items-center rounded-full border border-border/70 bg-card/70 text-sm font-medium text-foreground transition-colors hover:border-primary/40 hover:bg-card focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
+          className="grid size-9 place-items-center overflow-hidden rounded-full border border-border/70 bg-card/70 text-sm font-medium text-foreground transition-colors hover:border-primary/40 hover:bg-card focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
         >
-          {initial}
+          {viewer.user?.avatarImageId ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={imageUrl(viewer.user.avatarImageId)}
+              alt=""
+              width={36}
+              height={36}
+              className="size-full object-cover"
+            />
+          ) : (
+            initial
+          )}
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
@@ -499,7 +511,7 @@ export function SiteHeader({ viewer, spaces, siteName = "Mosaic" }: SiteHeaderPr
         "supports-[backdrop-filter]:bg-background/60",
       )}
     >
-      <div className="mx-auto flex h-16 w-full max-w-6xl items-center gap-2 px-4 sm:px-6">
+      <div className="mx-auto flex h-16 w-full max-w-page items-center gap-2 px-4 sm:px-6">
         <Brand siteName={siteName} />
 
         {/* 登录后的导航组：我的空间（切换）与我的主页（公开首页）并列一级入口 */}

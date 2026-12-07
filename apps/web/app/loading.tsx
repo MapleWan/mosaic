@@ -1,13 +1,13 @@
 import { PageHeaderSkeleton, PostGridSkeleton } from "@/components/layout/page-skeleton";
 import { Skeleton } from "@/components/ui/skeleton";
 
-/** 首页 feed 加载态：容器与 app/page.tsx 一致（max-w-6xl），header + 三列卡片网格 */
+/** 首页 feed 加载态：容器与 app/page.tsx 一致（max-w-page），header + 三列卡片网格 */
 export default function Loading() {
   return (
     <div
       role="status"
       aria-label="加载中"
-      className="mx-auto w-full max-w-6xl px-4 py-10 sm:px-6 sm:py-14"
+      className="mx-auto w-full max-w-page px-4 pb-10 pt-6 sm:px-6 sm:pb-14 sm:pt-8"
     >
       <header className="border-b border-border/60 pb-8">
         <PageHeaderSkeleton titleWidth="w-40" lines={1} />

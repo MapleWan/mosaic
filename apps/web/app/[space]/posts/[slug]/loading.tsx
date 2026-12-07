@@ -7,11 +7,11 @@ export default function Loading() {
     <div
       role="status"
       aria-label="加载中"
-      className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8"
+      className="mx-auto w-full max-w-page px-4 pb-8 pt-4 sm:px-6 sm:pb-10 sm:pt-5"
     >
       <Skeleton className="h-4 w-28" />
 
-      <div className="mt-7 flex flex-col gap-3 sm:mt-8" aria-hidden>
+      <div className="mt-4 flex flex-col gap-3 sm:mt-6" aria-hidden>
         <Skeleton className="h-10 w-3/4 max-w-2xl" />
         <Skeleton className="h-10 w-1/2 max-w-xl" />
       </div>

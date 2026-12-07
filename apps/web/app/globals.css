@@ -59,6 +59,11 @@
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
+
+  /* 全站统一内容容器宽度（顶栏 / 各页 / footer / loading 共用）：
+     宽屏下让顶栏与正文铺得更开、同时保持上下左缘对齐；调宽窄只改这一行。
+     与编辑器外壳 max-w-[86rem] 同一套宽度语言。用 max-w-page 引用。 */
+  --container-page: 86rem;
 }
 
 /* ------------------------------------------------------------------ *

@@ -39,7 +39,7 @@ export default async function ImagesPage() {
   const spaces = spacesResult.ok ? spacesResult.data : [];
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 py-10 sm:px-6 sm:py-12">
+    <div className="mx-auto w-full max-w-page px-4 py-10 sm:px-6 sm:py-12">
       <header className="glass-panel mb-6 flex flex-col gap-5 p-6 sm:flex-row sm:items-end sm:justify-between sm:p-8">
         <div className="min-w-0">
           <p className="flex items-center gap-2 font-mono text-[0.65rem] tracking-[0.24em] text-muted-foreground uppercase">

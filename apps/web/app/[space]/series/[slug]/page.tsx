@@ -55,7 +55,7 @@ export default async function SeriesPage({ params }: SeriesPageProps) {
   if (!detailResult.ok) {
     if (detailResult.error.isNotFound) notFound();
     return (
-      <div className="mx-auto w-full max-w-6xl px-4 py-16 sm:px-6">
+      <div className="mx-auto w-full max-w-page px-4 py-16 sm:px-6">
         <PageError
           error={detailResult.error}
           title="系列打不开"

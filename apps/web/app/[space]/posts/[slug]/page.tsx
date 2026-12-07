@@ -101,7 +101,7 @@ export default async function PostPage({ params, searchParams }: PostPageProps) 
   if (!postResult.ok) {
     if (postResult.error.isNotFound) notFound();
     return (
-      <div className="mx-auto w-full max-w-6xl px-4 py-16 sm:px-6">
+      <div className="mx-auto w-full max-w-page px-4 py-16 sm:px-6">
         <PageError
           error={postResult.error}
           title="文章打不开"
@@ -127,13 +127,13 @@ export default async function PostPage({ params, searchParams }: PostPageProps) 
   );
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
+    <div className="mx-auto w-full max-w-page px-4 pb-8 pt-4 sm:px-6 sm:pb-10 sm:pt-5">
       <article>
         <header className="motion-reveal" style={{ "--motion-delay": "60ms" } as CSSProperties}>
           <div className="flex items-center justify-between gap-3">
             <Link
               href={backHref}
-              className="group/back inline-flex min-w-0 items-center gap-1.5 rounded-full py-1 pr-2 text-sm text-muted-foreground transition-colors duration-[var(--motion-quick)] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              className="group/back inline-flex min-w-0 items-center gap-1.5 rounded-full py-1 pr-2 text-[0.82rem] font-medium tracking-wide text-muted-foreground transition-colors duration-[var(--motion-quick)] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             >
               <ArrowLeftIcon
                 className="size-4 shrink-0 transition-transform duration-[var(--motion-standard)] ease-[var(--ease-maple)] group-hover/back:-translate-x-0.5"
@@ -156,7 +156,7 @@ export default async function PostPage({ params, searchParams }: PostPageProps) 
             )}
           </div>
 
-          <h1 className="mt-7 max-w-3xl font-serif text-[2rem] leading-[1.18] font-semibold tracking-tight text-balance sm:mt-8 sm:text-[2.5rem]">
+          <h1 className="mt-4 max-w-3xl font-serif text-[2rem] leading-[1.18] font-semibold tracking-tight text-balance sm:mt-6 sm:text-[2.5rem]">
             {post.title}
           </h1>
 

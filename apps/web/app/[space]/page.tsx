@@ -66,7 +66,7 @@ export default async function SpacePage({ params, searchParams }: SpacePageProps
   if (!spaceResult.ok) {
     if (spaceResult.error.isNotFound) notFound();
     return (
-      <div className="mx-auto w-full max-w-6xl px-4 py-16 sm:px-6">
+      <div className="mx-auto w-full max-w-page px-4 py-16 sm:px-6">
         <PageError error={spaceResult.error} title="空间打不开" retryHref={`/${spaceSlug}`} />
       </div>
     );
@@ -75,7 +75,7 @@ export default async function SpacePage({ params, searchParams }: SpacePageProps
   if (!postsResult.ok) {
     if (postsResult.error.isNotFound) notFound();
     return (
-      <div className="mx-auto w-full max-w-6xl px-4 py-16 sm:px-6">
+      <div className="mx-auto w-full max-w-page px-4 py-16 sm:px-6">
         <PageError error={postsResult.error} title="文章列表取不到" retryHref={`/${spaceSlug}`} />
       </div>
     );
@@ -103,7 +103,7 @@ export default async function SpacePage({ params, searchParams }: SpacePageProps
   };
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 py-10 sm:px-6 sm:py-14">
+    <div className="mx-auto w-full max-w-page px-4 pb-10 pt-6 sm:px-6 sm:pb-14 sm:pt-8">
       <header className="motion-reveal border-b border-border/60 pb-8" style={{ "--motion-delay": "40ms" } as CSSProperties}>
         <div className="flex flex-wrap items-center gap-2.5">
           <h1 className="font-serif text-[1.8rem] leading-tight font-semibold tracking-tight text-balance sm:text-[2.15rem]">

@@ -69,7 +69,7 @@ export default async function TagPage({ params, searchParams }: TagPageProps) {
   if (!spaceResult.ok) {
     if (spaceResult.error.isNotFound) notFound();
     return (
-      <div className="mx-auto w-full max-w-6xl px-4 py-16 sm:px-6">
+      <div className="mx-auto w-full max-w-page px-4 py-16 sm:px-6">
         <PageError error={spaceResult.error} title="空间打不开" retryHref={`/${spaceSlug}`} />
       </div>
     );
@@ -83,7 +83,7 @@ export default async function TagPage({ params, searchParams }: TagPageProps) {
   if (!postsResult.ok) {
     if (postsResult.error.isNotFound || (tagsResult.ok && tagInfo === undefined)) notFound();
     return (
-      <div className="mx-auto w-full max-w-6xl px-4 py-16 sm:px-6">
+      <div className="mx-auto w-full max-w-page px-4 py-16 sm:px-6">
         <PageError
           error={postsResult.error}
           title="标签文章取不到"
@@ -108,7 +108,7 @@ export default async function TagPage({ params, searchParams }: TagPageProps) {
   };
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 py-10 sm:px-6 sm:py-14">
+    <div className="mx-auto w-full max-w-page px-4 py-10 sm:px-6 sm:py-14">
       <Link
         href={`/${spaceSlug}`}
         className="inline-flex items-center gap-1 rounded-sm text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"

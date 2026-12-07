@@ -46,7 +46,7 @@ export default async function HomePage({ searchParams }: HomePageProps) {
 
   if (!feedResult.ok) {
     return (
-      <div className="mx-auto w-full max-w-6xl px-4 py-16 sm:px-6">
+      <div className="mx-auto w-full max-w-page px-4 py-16 sm:px-6">
         <PageError
           error={feedResult.error}
           title="首页暂时打不开"
@@ -71,7 +71,7 @@ export default async function HomePage({ searchParams }: HomePageProps) {
   };
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 py-10 sm:px-6 sm:py-14">
+    <div className="mx-auto w-full max-w-page px-4 pb-10 pt-6 sm:px-6 sm:pb-14 sm:pt-8">
       <header className="motion-reveal border-b border-border/60 pb-8">
         <h1 className="font-serif text-[1.8rem] leading-tight font-semibold tracking-tight text-balance sm:text-[2.15rem]">
           最新动态

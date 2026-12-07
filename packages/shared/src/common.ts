@@ -86,6 +86,8 @@ export const ViewerUserSchema = z.object({
   username: z.string(),
   /** 展示名：未设置时前端回退 username */
   displayName: z.string().optional(),
+  /** 头像图片 id：顶栏等处以 imageUrl(id) 渲染，未设置时前端回退首字母 */
+  avatarImageId: z.string().nullable().optional(),
 });
 export type ViewerUserDto = z.infer<typeof ViewerUserSchema>;
 

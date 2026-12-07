@@ -29,7 +29,7 @@ export default async function EditPostPage({ params }: EditPostPageProps) {
   const viewer = await requireEditAccess(`/${spaceSlug}/posts/${slug}/edit`);
   if (!viewer.ok) {
     return (
-      <div className="mx-auto w-full max-w-6xl px-4 py-16 sm:px-6">
+      <div className="mx-auto w-full max-w-page px-4 py-16 sm:px-6">
         <PageError
           error={viewer.error}
           title="编辑页暂时打不开"
@@ -50,7 +50,7 @@ export default async function EditPostPage({ params }: EditPostPageProps) {
   if (!spaceResult.ok) {
     if (spaceResult.error.isNotFound) notFound();
     return (
-      <div className="mx-auto w-full max-w-6xl px-4 py-16 sm:px-6">
+      <div className="mx-auto w-full max-w-page px-4 py-16 sm:px-6">
         <PageError
           error={spaceResult.error}
           title="空间打不开"
@@ -64,7 +64,7 @@ export default async function EditPostPage({ params }: EditPostPageProps) {
   if (!postResult.ok) {
     if (postResult.error.isNotFound) notFound();
     return (
-      <div className="mx-auto w-full max-w-6xl px-4 py-16 sm:px-6">
+      <div className="mx-auto w-full max-w-page px-4 py-16 sm:px-6">
         <PageError
           error={postResult.error}
           title="文章打不开"
@@ -76,7 +76,7 @@ export default async function EditPostPage({ params }: EditPostPageProps) {
 
   if (!seriesResult.ok) {
     return (
-      <div className="mx-auto w-full max-w-6xl px-4 py-16 sm:px-6">
+      <div className="mx-auto w-full max-w-page px-4 py-16 sm:px-6">
         <PageError
           error={seriesResult.error}
           title="系列列表取不到"

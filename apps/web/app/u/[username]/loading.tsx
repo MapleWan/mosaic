@@ -7,7 +7,7 @@ export default function Loading() {
     <div
       role="status"
       aria-label="加载中"
-      className="mx-auto w-full max-w-6xl px-4 py-10 sm:px-6 sm:py-14"
+      className="mx-auto w-full max-w-page px-4 py-10 sm:px-6 sm:py-14"
     >
       <header className="glass-panel flex flex-col gap-6 p-6 sm:flex-row sm:items-start sm:p-8">
         <Skeleton className="size-24 shrink-0 rounded-full" />

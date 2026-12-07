@@ -18,7 +18,7 @@ export interface ResolvedSession {
   sessionId: string;
   userId: string;
   expiresAt: Date;
-  user: { id: string; username: string; displayName: string };
+  user: { id: string; username: string; displayName: string; avatarImageId: string | null };
   /** 本次解析是否触发了滑动续期（调用方需要重发 Cookie，否则浏览器仍按旧期限过期） */
   renewed: boolean;
 }
@@ -63,7 +63,7 @@ export class SessionService {
         id: true,
         userId: true,
         expiresAt: true,
-        user: { select: { id: true, username: true, displayName: true, disabledAt: true } },
+        user: { select: { id: true, username: true, displayName: true, avatarImageId: true, disabledAt: true } },
       },
     });
 

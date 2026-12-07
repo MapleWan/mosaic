@@ -8,6 +8,7 @@ export function authenticatedViewer(user: {
   id: string;
   username: string;
   displayName?: string;
+  avatarImageId?: string | null;
 }): Viewer {
   return {
     authenticated: true,
@@ -15,6 +16,7 @@ export function authenticatedViewer(user: {
       id: user.id,
       username: user.username,
       ...(user.displayName ? { displayName: user.displayName } : {}),
+      ...(user.avatarImageId ? { avatarImageId: user.avatarImageId } : {}),
     },
     canEdit: true,
   };
