@@ -8,28 +8,16 @@
  * - kraft 主题下 body 字体由 --font-body 自动切成衬线，无需额外分支。
  */
 
+/* 编辑区融入外层“纸张”卡片：自身不再画边框/底色，边界与聚焦反馈由 paper 容器统一负责 */
 .md-editor {
-  --md-editor-pad-inline: clamp(1rem, 4vw, 2.25rem);
   position: relative;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background-color: var(--card);
-  transition:
-    border-color var(--motion-standard) var(--ease-maple),
-    box-shadow var(--motion-standard) var(--ease-maple);
 }
 
-/* 写作中给编辑区一个明确的“聚焦了”反馈 */
-.md-editor:focus-within {
-  border-color: color-mix(in oklch, var(--primary) 45%, var(--border));
-  box-shadow: 0 0 0 3px color-mix(in oklch, var(--primary) 12%, transparent);
-}
-
-/* ProseMirror 根：容器负责 46rem，正文自身不再限宽 */
+/* ProseMirror 根：容器负责书写列宽度与左右内边距，正文自身不再限宽 / 加内联 padding */
 .md-editor .ProseMirror {
   max-width: none;
   min-height: 55vh;
-  padding: 1.25rem var(--md-editor-pad-inline) calc(38vh + 4rem);
+  padding: 0.5rem 0 calc(28vh + 3rem);
   outline: none;
   caret-color: var(--primary);
 }

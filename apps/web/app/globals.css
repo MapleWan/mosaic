@@ -679,6 +679,15 @@ html.dark body::after {
     box-shadow: none;
   }
 
+  /* 编辑器统一书写面：不用白卡也不用实色底，直接半透明透出页面氛围。
+     关键：半透明必须在 srgb 空间跟 transparent 混（srgb 预乘不改变色相，只降 alpha）；
+     绝不能在 oklch 里跟 transparent 混（transparent 色相为 0/偏红，会把 --muted 拽向暖黄）。 */
+  .editor-surface {
+    border-radius: var(--radius-xl);
+    border: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+    background-color: color-mix(in srgb, var(--muted) 55%, transparent);
+  }
+
   @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
     .glass-panel {
       background-color: var(--glass-bg);

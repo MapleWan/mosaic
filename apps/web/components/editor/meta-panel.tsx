@@ -135,7 +135,6 @@ export function MetaPanel(props: MetaPanelProps) {
   const isDraft = status === "draft";
   const isPublished = status === "published";
   const isPrivate = meta.visibility === "private";
-  const titleId = `${idPrefix}-title`;
   const slugId = `${idPrefix}-slug`;
   const summaryId = `${idPrefix}-summary`;
   const coverId = `${idPrefix}-cover`;
@@ -153,8 +152,9 @@ export function MetaPanel(props: MetaPanelProps) {
 
   return (
     <div className="space-y-5">
-      {/* ------------------------------- 状态 ------------------------------- */}
-      <section className="glass-panel space-y-3 p-3.5" aria-label="文章状态">
+      {/* ------------------------------- 发布 ------------------------------- */}
+      <section className="editor-surface space-y-3 p-3.5" aria-label="发布">
+        <h3 className="text-xs font-semibold tracking-wide text-muted-foreground">发布</h3>
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge variant={isDraft ? "outline" : "secondary"} className="font-normal">
             {isDraft ? "草稿" : "已发布"}
@@ -186,10 +186,8 @@ export function MetaPanel(props: MetaPanelProps) {
             </div>
           )}
         </dl>
-      </section>
 
-      {/* ------------------------------- 操作 ------------------------------- */}
-      <section className="space-y-2" aria-label="保存与发布">
+        <div className="space-y-2 border-t border-border/60 pt-3">
         <div className="flex flex-wrap gap-1.5">
           <Button
             type="button"
@@ -311,28 +309,12 @@ export function MetaPanel(props: MetaPanelProps) {
             </AlertDialogContent>
           </AlertDialog>
         )}
+        </div>
       </section>
 
-      {/* ------------------------------- 标题 ------------------------------- */}
-      <section className="space-y-3 border-t border-border pt-4">
-        <div className="space-y-1.5">
-          <Label htmlFor={titleId}>标题</Label>
-          <Input
-            id={titleId}
-            value={meta.title}
-            maxLength={200}
-            placeholder="给文章起个标题"
-            disabled={busy}
-            aria-invalid={fieldErrors.title ? true : undefined}
-            aria-describedby={fieldErrors.title ? `${titleId}-error` : undefined}
-            onChange={(event) => onMetaChange({ title: event.target.value })}
-          />
-          {fieldErrors.title && (
-            <p id={`${titleId}-error`} className="text-xs text-destructive" role="alert">
-              {fieldErrors.title}
-            </p>
-          )}
-        </div>
+      {/* ----------------------------- 文章信息 ----------------------------- */}
+      <section className="editor-surface space-y-3.5 p-3.5" aria-label="文章信息">
+        <h3 className="text-xs font-semibold tracking-wide text-muted-foreground">文章信息</h3>
 
         <div className="space-y-1.5">
           <Label htmlFor={slugId}>URL 别名</Label>
@@ -393,6 +375,11 @@ export function MetaPanel(props: MetaPanelProps) {
             labelId={coverId}
           />
         </div>
+      </section>
+
+      {/* -------------------------- 分类与可见性 -------------------------- */}
+      <section className="editor-surface space-y-3.5 p-3.5" aria-label="分类与可见性">
+        <h3 className="text-xs font-semibold tracking-wide text-muted-foreground">分类与可见性</h3>
 
         <div className="grid grid-cols-[minmax(0,1fr)_5.5rem] gap-2">
           <div className="space-y-1.5">

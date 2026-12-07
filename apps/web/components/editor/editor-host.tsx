@@ -1472,49 +1472,48 @@ export function EditorHost({ mode, space, tags, series, post }: EditorHostProps)
       )}
 
       <div className="mx-auto flex w-full max-w-[86rem] items-start gap-6 px-3 sm:px-5">
-        <main className="mx-auto w-full min-w-0 max-w-[46rem] flex-1">
-          <div className="pt-4 pb-2 sm:pt-6">
-            <label htmlFor="post-title-input" className="sr-only">
-              文章标题
-            </label>
-            <textarea
-              id="post-title-input"
-              rows={1}
-              value={meta.title}
-              maxLength={200}
-              placeholder="无标题文章"
-              aria-invalid={fieldErrors.title ? true : undefined}
-              onChange={(event) => handleMetaChange({ title: event.target.value })}
-              className="w-full resize-none rounded-[var(--radius-lg)] border border-border/70 bg-card px-4 py-3 font-serif text-2xl leading-tight font-semibold tracking-tight outline-none transition-colors duration-[var(--motion-quick)] [field-sizing:content] placeholder:text-muted-foreground/60 focus-visible:border-primary/50 focus-visible:ring-2 focus-visible:ring-ring/30 aria-invalid:border-destructive/60 sm:text-3xl"
-            />
-            {fieldErrors.title && (
-              <p className="mt-1 text-xs text-destructive" role="alert">
-                {fieldErrors.title}
-              </p>
-            )}
-            <p className="mt-1 text-[0.7rem] text-muted-foreground sm:hidden">
-              {status === "draft" ? "草稿" : "已发布"} ·{" "}
-              {meta.visibility === "private" ? "私密" : "公开"} · {wordCount} 字
-            </p>
-          </div>
-
-          <div className="pb-10">
-            <div className={preview ? "hidden" : "block"}>
-              <MilkdownEditor
-                initialMarkdown={post?.contentMd ?? ""}
-                spaceId={space.id}
-                ariaLabel="Markdown 正文编辑器"
-                onChange={handleContentChange}
-                onReady={handleEditorReady}
-                onUploadingChange={setUploading}
+        <main className="mx-auto w-full min-w-0 max-w-[54rem] flex-1">
+          <div className="pb-10 pt-6 sm:pt-8">
+            {/* 一张连续的“纸”：标题与正文同处一个书写面，避免标题浮在纸外、正文单独成框的割裂感 */}
+            <div className="editor-surface px-5 py-6 transition-colors duration-[var(--motion-standard)] ease-[var(--ease-maple)] focus-within:border-primary/40 sm:px-8 sm:py-8">
+              <label htmlFor="post-title-input" className="sr-only">
+                文章标题
+              </label>
+              <textarea
+                id="post-title-input"
+                rows={1}
+                value={meta.title}
+                maxLength={200}
+                placeholder="无标题文章"
+                aria-invalid={fieldErrors.title ? true : undefined}
+                onChange={(event) => handleMetaChange({ title: event.target.value })}
+                className="w-full resize-none border-0 bg-transparent p-0 font-serif text-[1.75rem] leading-tight font-semibold tracking-tight outline-none [field-sizing:content] placeholder:text-muted-foreground/45 aria-invalid:text-destructive sm:text-[2.25rem]"
               />
-            </div>
+              {fieldErrors.title && (
+                <p className="mt-1 text-xs text-destructive" role="alert">
+                  {fieldErrors.title}
+                </p>
+              )}
+              <p className="mt-1 text-[0.7rem] text-muted-foreground sm:hidden">
+                {status === "draft" ? "草稿" : "已发布"} ·{" "}
+                {meta.visibility === "private" ? "私密" : "公开"} · {wordCount} 字
+              </p>
 
-            {preview && (
-              <div className="pt-4">
-                <MarkdownPreview content={contentMd} />
+              <div className="mt-5">
+                <div className={preview ? "hidden" : "block"}>
+                  <MilkdownEditor
+                    initialMarkdown={post?.contentMd ?? ""}
+                    spaceId={space.id}
+                    ariaLabel="Markdown 正文编辑器"
+                    onChange={handleContentChange}
+                    onReady={handleEditorReady}
+                    onUploadingChange={setUploading}
+                  />
+                </div>
+
+                {preview && <MarkdownPreview content={contentMd} />}
               </div>
-            )}
+            </div>
           </div>
         </main>
 

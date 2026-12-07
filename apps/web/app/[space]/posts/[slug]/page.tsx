@@ -166,7 +166,7 @@ export default async function PostPage({ params, searchParams }: PostPageProps) 
               <>
                 <Link
                   href={`/u/${post.authorUsername}`}
-                  className="inline-flex items-center gap-1 rounded-full bg-muted/80 px-2 py-0.5 font-medium text-foreground/90 transition-colors duration-[var(--motion-quick)] hover:bg-primary/10 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  className="inline-flex items-center gap-1 rounded-full border border-border/60 px-2 py-0.5 text-foreground/85 transition-colors duration-[var(--motion-quick)] hover:border-primary/40 hover:bg-primary/5 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 >
                   <UserRoundIcon className="size-3 shrink-0 opacity-70" aria-hidden />
                   <span className="max-w-36 truncate">{post.authorDisplayName?.trim() || post.authorUsername}</span>
