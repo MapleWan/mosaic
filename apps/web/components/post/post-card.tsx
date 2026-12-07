@@ -56,7 +56,7 @@ export function PostCard({
       )}
     >
       {post.coverImage ? (
-        <div className="relative aspect-[16/9] overflow-hidden border-b border-border/60 bg-muted">
+        <div className="relative aspect-[2/1] overflow-hidden border-b border-border/60 bg-muted">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={imageUrl(post.coverImage.id)}
@@ -72,20 +72,20 @@ export function PostCard({
         /* 无封面时的默认占位：保持同比例，让网格里的卡片高度一致 */
         <div
           aria-hidden
-          className="relative aspect-[16/9] overflow-hidden border-b border-border/60"
+          className="relative aspect-[2/1] overflow-hidden border-b border-border/60"
           style={{
             background: `linear-gradient(${105 + coverTone(post.id) * 30}deg, color-mix(in srgb, var(--primary) 12%, transparent) 0%, color-mix(in srgb, var(--accent) 28%, transparent) 100%)`,
           }}
         >
           <span className="absolute inset-0 flex items-center justify-center">
-            <span className="font-serif text-[2.6rem] leading-none font-semibold text-foreground/12 select-none transition-transform duration-500 ease-[var(--ease-maple)] group-hover/post-card:scale-105">
+            <span className="font-serif text-[2.1rem] leading-none font-semibold text-foreground/12 select-none transition-transform duration-500 ease-[var(--ease-maple)] group-hover/post-card:scale-105">
               {initial}
             </span>
           </span>
         </div>
       )}
 
-      <div className="flex min-w-0 flex-1 flex-col gap-2 p-5">
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5 p-4">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
           {/* 首页聚合 feed 才返回作者；z-20 让链接浮在整卡热区之上可点；胶囊底色强化可点暗示 */}
           {showSpace && post.authorUsername && (
@@ -133,7 +133,7 @@ export function PostCard({
           )}
         </div>
 
-        <Heading className="line-clamp-2 font-serif text-[1.12rem] leading-snug font-semibold tracking-tight text-balance">
+        <Heading className="line-clamp-2 font-serif text-[1.02rem] leading-snug font-semibold tracking-tight text-balance">
           <Link
             href={href}
             className="rounded-sm decoration-primary/40 decoration-2 underline-offset-[6px] transition-colors after:absolute after:inset-0 after:z-10 after:content-[''] group-hover/post-card:text-primary group-hover/post-card:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
@@ -142,12 +142,12 @@ export function PostCard({
           </Link>
         </Heading>
 
-        <p className="line-clamp-2 text-sm leading-relaxed text-muted-foreground">
+        <p className="line-clamp-2 text-[0.8rem] leading-snug text-muted-foreground">
           {post.summary?.trim() || "暂无摘要 —— 点开读正文。"}
         </p>
 
         {/* 底部元信息行永远渲染并预留高度（min-h-5），有无标签的卡片底部对齐、等高；标签用轻量 hashtag 文字而非胶囊 */}
-        <div className="mt-auto flex min-h-5 flex-wrap items-center gap-x-2.5 gap-y-1 pt-3 text-xs text-muted-foreground">
+        <div className="mt-auto flex min-h-5 flex-wrap items-center gap-x-2.5 gap-y-1 pt-2.5 text-xs text-muted-foreground">
           {post.series && (
             <span className="inline-flex max-w-full items-center gap-1">
               <LibraryIcon className="size-3 shrink-0 opacity-60" aria-hidden />

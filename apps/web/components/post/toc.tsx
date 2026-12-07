@@ -52,6 +52,37 @@ function useActiveHeading(items: TocItem[]): string {
   return active;
 }
 
+/** 阅读进度：页面滚动百分比（0–1），用于目录顶部的进度条 */
+function useReadingProgress(): number {
+  const [progress, setProgress] = React.useState(0);
+
+  React.useEffect(() => {
+    let frame = 0;
+
+    const update = () => {
+      frame = 0;
+      const scrollable = document.documentElement.scrollHeight - window.innerHeight;
+      setProgress(scrollable > 0 ? Math.min(1, Math.max(0, window.scrollY / scrollable)) : 0);
+    };
+
+    const onScroll = () => {
+      if (frame === 0) frame = window.requestAnimationFrame(update);
+    };
+
+    update();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+
+    return () => {
+      if (frame !== 0) window.cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+    };
+  }, []);
+
+  return progress;
+}
+
 function TocLinks({
   items,
   active,
@@ -94,22 +125,39 @@ type TocProps = {
   title?: string;
 };
 
-/** 桌面端：粘性玻璃目录 */
+/**
+ * 桌面端：悬浮目录卡。
+ * 悬浮由外层容器负责（sticky + 自适应高度），本组件只负责卡片本体：
+ * 更实的玻璃底 + 顶部阅读进度条，滚动时与正文明显分离。
+ */
 export function Toc({ items, className, title = "本页目录" }: TocProps) {
   const active = useActiveHeading(items);
+  const progress = useReadingProgress();
 
   if (items.length === 0) return null;
 
   return (
-    <nav aria-label="本页目录" className={cn("sticky top-24", className)}>
-      <div className="glass-panel bg-card/55 p-4">
-        <p className="mb-2 flex items-center gap-2 font-mono text-[0.65rem] tracking-[0.22em] text-muted-foreground uppercase">
-          <ListTreeIcon aria-hidden className="size-3.5" />
-          {title}
-        </p>
-        <div className="max-h-[min(60vh,28rem)] overflow-y-auto pe-1">
-          <TocLinks items={items} active={active} />
-        </div>
+    <nav
+      aria-label="本页目录"
+      /* toc-panel 自带通透玻璃底 + 模糊 + 阴影，
+         这里不能再叠 bg-* 与 shadow-*：utilities 层会盖掉 components 层的玻璃配方。 */
+      className={cn("toc-panel overflow-hidden p-4", className)}
+    >
+      <p className="mb-2 flex items-center gap-2 font-mono text-[0.65rem] tracking-[0.22em] text-muted-foreground uppercase">
+        <ListTreeIcon aria-hidden className="size-3.5" />
+        {title}
+      </p>
+
+      {/* 阅读进度：一条贴在标题下方的细线 */}
+      <div className="mb-3 h-px w-full overflow-hidden rounded-full bg-border/60">
+        <div
+          className="h-full rounded-full bg-primary transition-[width] duration-150 ease-[var(--ease-maple)]"
+          style={{ width: `${Math.round(progress * 100)}%` }}
+        />
+      </div>
+
+      <div className="toc-scroll max-h-[min(60vh,28rem)] overflow-y-auto pe-1">
+        <TocLinks items={items} active={active} />
       </div>
     </nav>
   );

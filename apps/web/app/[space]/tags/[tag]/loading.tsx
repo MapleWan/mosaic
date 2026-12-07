@@ -18,7 +18,7 @@ export default function Loading() {
       </header>
 
       <section className="mt-8">
-        <PostGridSkeleton columns={2} count={4} />
+        <PostGridSkeleton columns={3} count={6} />
       </section>
     </div>
   );

@@ -259,6 +259,13 @@ export default async function ProfilePage({ params, searchParams }: ProfilePageP
                 posts={posts}
                 showSpace
                 columns={3}
+                infinite={{
+                  path: "/feed",
+                  query: { author: username },
+                  pageSize: PAGE_SIZE,
+                  page,
+                  totalPages,
+                }}
                 emptyTitle="还没有公开文章"
                 emptyDescription={
                   <Link href="/" className="underline decoration-primary/40 underline-offset-4">

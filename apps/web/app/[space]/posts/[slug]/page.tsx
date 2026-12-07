@@ -129,7 +129,9 @@ export default async function PostPage({ params, searchParams }: PostPageProps) 
   return (
     <div className="mx-auto w-full max-w-page px-4 pb-8 pt-4 sm:px-6 sm:pb-10 sm:pt-5">
       <article>
-        <header className="motion-reveal" style={{ "--motion-delay": "60ms" } as CSSProperties}>
+        {/* 文章操作条：返回链接 + owner 操作，随正文滚动悬浮在顶栏下方。
+           玻璃配方与顶栏 SiteHeader 完全一致，两条叠起来读作同一块玻璃面 */}
+        <div className="sticky top-16 z-30 -mx-4 border-b border-border/60 bg-background/70 px-4 py-2 backdrop-blur-xl backdrop-saturate-150 supports-[backdrop-filter]:bg-background/60 sm:-mx-6 sm:px-6">
           <div className="flex items-center justify-between gap-3">
             <Link
               href={backHref}
@@ -155,8 +157,10 @@ export default async function PostPage({ params, searchParams }: PostPageProps) 
               />
             )}
           </div>
+        </div>
 
-          <h1 className="mt-4 max-w-3xl font-serif text-[2rem] leading-[1.18] font-semibold tracking-tight text-balance sm:mt-6 sm:text-[2.5rem]">
+        <header className="motion-reveal" style={{ "--motion-delay": "60ms" } as CSSProperties}>
+          <h1 className="mt-3 max-w-3xl font-serif text-[2rem] leading-[1.18] font-semibold tracking-tight text-balance sm:mt-6 sm:text-[2.5rem]">
             {post.title}
           </h1>
 
@@ -257,13 +261,17 @@ export default async function PostPage({ params, searchParams }: PostPageProps) 
         <div
           className={cn(
             "mt-8 grid grid-cols-1 gap-10",
-            hasToc && "lg:grid-cols-[minmax(0,1fr)_17rem]",
+            /* 有目录时：正文 + 目录组成两栏。
+               正文列自适应（内部由 .prose-wide 限宽 54rem），目录列固定，
+               悬浮在容器右缘（与顶栏右缘对齐）。 */
+            hasToc &&
+              "lg:grid-cols-[minmax(0,1fr)_15rem] xl:grid-cols-[minmax(0,1fr)_17rem] xl:gap-10",
           )}
         >
           <div className="min-w-0">
             <TocMobile items={toc} className="mb-6 lg:hidden" />
 
-            <MarkdownRenderer content={post.contentMd} />
+            <MarkdownRenderer content={post.contentMd} className="prose-wide" />
 
             {(post.prev || post.next) && (
               <nav
@@ -315,7 +323,8 @@ export default async function PostPage({ params, searchParams }: PostPageProps) 
           </div>
 
           {hasToc && (
-            <aside className="hidden lg:block" aria-label="文章目录侧栏">
+            /* 悬浮目录：self-start 让侧栏不被拉伸，否则 sticky 失效 */
+            <aside className="hidden lg:sticky lg:top-32 lg:block lg:self-start" aria-label="文章目录侧栏">
               <Toc items={toc} />
             </aside>
           )}

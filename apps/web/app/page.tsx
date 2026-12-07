@@ -95,6 +95,7 @@ export default async function HomePage({ searchParams }: HomePageProps) {
             showSpace
             hrefSuffix="?from=home"
             columns={3}
+            infinite={{ path: "/feed", pageSize: PAGE_SIZE, page, totalPages }}
             emptyTitle="还没有公开内容"
             emptyDescription="大家还没有发布公开文章。登录后可以从自己的空间开始写第一篇。"
             emptyAction={

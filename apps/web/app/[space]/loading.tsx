@@ -24,7 +24,7 @@ export default function Loading() {
             <Skeleton className="h-5 w-24" />
             <Skeleton className="h-3 w-16" />
           </div>
-          <PostGridSkeleton columns={2} count={4} />
+          <PostGridSkeleton columns={3} count={6} />
         </section>
 
         <aside className="flex min-w-0 flex-col gap-6" aria-hidden>

@@ -161,6 +161,13 @@ export default async function SpacePage({ params, searchParams }: SpacePageProps
             <PostList
               posts={posts}
               showMarkers={showMarkers}
+              columns={3}
+              infinite={{
+                path: `/spaces/${encodeURIComponent(spaceSlug)}/posts`,
+                pageSize: PAGE_SIZE,
+                page,
+                totalPages,
+              }}
               emptyTitle={showMarkers ? "这个空间还没有文章" : "还没有公开文章"}
               emptyDescription={
                 showMarkers

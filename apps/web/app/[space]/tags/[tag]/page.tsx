@@ -137,6 +137,14 @@ export default async function TagPage({ params, searchParams }: TagPageProps) {
           <PostList
             posts={posts}
             showMarkers={showMarkers}
+            columns={3}
+            infinite={{
+              path: `/spaces/${encodeURIComponent(spaceSlug)}/posts`,
+              query: { tagSlug: tag },
+              pageSize: PAGE_SIZE,
+              page,
+              totalPages,
+            }}
             emptyTitle="这个标签下还没有文章"
             emptyDescription={showMarkers ? "给文章打上这个标签后就会出现在这里。" : "换个标签看看，或回到空间浏览最新文章。"}
             emptyAction={
