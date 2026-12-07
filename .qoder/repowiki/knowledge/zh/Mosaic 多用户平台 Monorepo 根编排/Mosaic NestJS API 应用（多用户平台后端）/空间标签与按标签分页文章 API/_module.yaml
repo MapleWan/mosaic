@@ -1,8 +1,0 @@
-schema_version: 1
-module_path: api/tags_module
-title: 空间标签与按标签分页文章 API
-scope:
-    - apps/api/src/modules/tags/
-source_files: []
-depends_on: []
-related_to: []

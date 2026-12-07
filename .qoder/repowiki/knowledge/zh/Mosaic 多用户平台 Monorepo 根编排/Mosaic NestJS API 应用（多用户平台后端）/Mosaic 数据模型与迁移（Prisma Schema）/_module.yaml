@@ -1,9 +1,0 @@
-schema_version: 1
-module_path: api/database_schema
-title: Mosaic 数据模型与迁移（Prisma Schema）
-scope:
-    - apps/api/prisma/
-source_files: []
-depends_on: []
-related_to:
-    - path: infra
