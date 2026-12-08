@@ -26,12 +26,16 @@
       "全站路由切换",
       "首页 / 空间页 / 标签页 / 用户主页（翻页与筛选）",
       "搜索页",
-      "站点首次进入 / 登录成功回首页"
+      "站点首次进入 / 登录成功回首页",
+      "每日记录总览页 /journal（时间轴）"
     ],
     "target_elements": [
       "顶部导航进度条",
       "局部刷新内容 dim",
-      "品牌角标一次性拼合"
+      "品牌角标一次性拼合",
+      "时间轴行内编辑行展开",
+      "时间轴「现在」指示线",
+      "时间轴待办卡片与勾选反馈"
     ]
   },
   "element_specs": [
@@ -76,19 +80,64 @@
       "disney_principles": ["Follow Through（各块错峰落位）", "Staging（一次性聚焦品牌标记）"],
       "constraint_guard": "总时长 600ms、stagger 6×60=300ms(<500ms)，一次性不循环，符合 motion-apply.md『不加无限循环』约束",
       "trigger": "仅首次进入或显式大转场（如登录成功）；普通路由切换不触发，避免重复打扰"
+    },
+    {
+      "id": "timeline-row-in",
+      "name": "时间轴行内编辑行展开",
+      "mount": "components/journal/day-timeline.tsx（.timeline-row-in：编辑行与新增行）",
+      "emotional_intent": "『我已经打开了这一条』的确认感，不打断时间轴阅读节奏",
+      "primary": { "property": "transform + opacity", "description": "编辑行从上方 4px 处滑入并淡入；位移极小，不产生跳动" },
+      "secondary": { "property": "opacity", "description": "输入框自带聚焦边框反馈，形成第二层确认" },
+      "ambient": null,
+      "duration_ms": { "expand": 200 },
+      "easing": "cubic-bezier(0.22,1,0.36,1)，overshoot 0%（Premium）",
+      "disney_principles": ["Anticipation（行首 4px 预留暗示上方展开）", "Slow In/Out（起步快、落位轻）"],
+      "performance_note": "仅 transform + opacity；animation-fill-mode 用 backwards，动画结束后不残留 transform，避免吃掉后续 hover 位移",
+      "constraint_guard": "只在交互后新出现的元素上使用；列表本身不逐条入场，避免 router.refresh() 重渲时整列重播动画",
+      "trigger": "点击待办卡片的编辑图标，或点击「添加待办」展开输入行"
+    },
+    {
+      "id": "timeline-now-marker",
+      "name": "时间轴「现在」指示线",
+      "mount": "components/journal/day-timeline.tsx（.timeline-now / .timeline-now-line）",
+      "emotional_intent": "『今天已经走到这里』的空间定位感，不制造紧迫感",
+      "primary": { "property": "transform: scaleX", "description": "横线从左向右展开（transform-origin: left），像时间被拉开" },
+      "secondary": { "property": "opacity", "description": "整行标记（含主色圆点与时刻胶囊）同步淡入" },
+      "ambient": null,
+      "duration_ms": { "line": 250, "fade": 200 },
+      "easing": "cubic-bezier(0.22,1,0.36,1)",
+      "disney_principles": ["Staging（一眼看到当前进度位置）", "Slow In/Out（展开不突兀）"],
+      "performance_note": "仅 transform + opacity；线条不循环、不呼吸，避免持续吸引注意力",
+      "constraint_guard": "仅当天视图出现；位置由「最后一条开始时刻不晚于现在」推导，插在相邻两条之间",
+      "trigger": "总览页选中今天时，客户端挂载后计算 Asia/Shanghai 当前时刻并插入标记"
+    },
+    {
+      "id": "timeline-todo-card",
+      "name": "时间轴待办卡片与勾选反馈",
+      "mount": "components/journal/day-timeline.tsx（.group/todo-card 容器 + .motion-check 勾选图标）",
+      "emotional_intent": "『这件事落定了』的确定感；卡片浮起提示可操作但不诱导点击",
+      "primary": { "property": "transform", "description": "悬停时卡片上浮 2px（复用 .hover-lift），精確指针设备才启用" },
+      "secondary": { "property": "transform: scale + opacity", "description": "勾选完成时圆点从 0.6 弹到 1 并淡入（motion-check-in 曲线）" },
+      "ambient": { "property": "border-color + background-color", "description": "悬停时描边与底色略提亮，说明这一行可以点开；离开后复位" },
+      "duration_ms": { "hover": 250, "check": 200 },
+      "easing": "cubic-bezier(0.22,1,0.36,1)",
+      "disney_principles": ["Secondary Action（勾选反馈比卡片浮起晚 50ms 落定）", "Slow In/Out（浮起与回落均非线性）"],
+      "performance_note": "transform + opacity 为主，底色/描边为颜色过渡；不使用阴影堆叠",
+      "constraint_guard": "条目列表不做逐条入场 stagger（刷新会重播）；已完成条目靠静态弱化（opacity 60%）表达，不依赖动画",
+      "trigger": "指针悬停 / 键盘聚焦；点击勾选按钮完成 toggle"
     }
   ],
   "choreography": {
     "stagger_budget_ms": 300,
-    "note": "仅品牌角标 6 块拼合使用错峰；①②为全局单元素动效，无 stagger。三者不并发抢焦点：进度条(全局) + dim(局部) 联动，角标仅首屏独占。",
+    "note": "仅品牌角标 6 块拼合使用错峰；①②为全局单元素动效，无 stagger。时间轴的三个元素均为单次触发、无并发错峰：现在线（250ms）先落，编辑行（200ms）与勾选反馈（200ms）在用户主动操作后各自独立触发，不抢焦点。",
     "layer_map": {
-      "primary": "进度条 scaleX / 角标拼合",
-      "secondary": "内容 dim + 线头光点 / 角标整体缩放",
-      "ambient": "角标落位后 glow 消退"
+      "primary": "进度条 scaleX / 角标拼合 / 现在线 scaleX",
+      "secondary": "内容 dim + 线头光点 / 角标整体缩放 / 卡片浮起",
+      "ambient": "角标落位后 glow 消退 / 卡片悬停提亮"
     }
   },
   "reduced_motion_fallback": {
-    "strategy": "prefers-reduced-motion: reduce 下：①进度条移除 scaleX 推进动画，降级为 pending 期静态 2px 线整体淡入、完成淡出（保留 opacity）；②内容 dim 移除过渡时长，改为瞬时降透明（保留功能性 pointer-events 禁用）；③品牌角标跳过拼合，直接呈现成品，零位移零动画。所有 stagger delay 清零。"
+    "strategy": "prefers-reduced-motion: reduce 下：①进度条移除 scaleX 推进动画，降级为 pending 期静态 2px 线整体淡入、完成淡出（保留 opacity）；②内容 dim 移除过渡时长，改为瞬时降透明（保留功能性 pointer-events 禁用）；③品牌角标跳过拼合，直接呈现成品，零位移零动画；④时间轴行内编辑行与新增行直接出现（无滑入）；⑤「现在」指示线直接展开到位（无 scaleX），标记与时刻胶囊仍保留（位置信息属于内容而非装饰）；⑥勾选反馈保留圆点切换，不做弹跳。所有 stagger delay 清零。"
   },
   "compliance": {
     "continuous_animation": false,

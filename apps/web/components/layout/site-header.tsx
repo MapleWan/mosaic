@@ -12,6 +12,7 @@ import {
   LayoutGridIcon,
   LogOutIcon,
   MenuIcon,
+  NotebookPenIcon,
   PenLineIcon,
   SearchIcon,
   SettingsIcon,
@@ -341,6 +342,12 @@ function AccountArea({ viewer }: { viewer: Viewer }) {
             </Link>
           </DropdownMenuItem>
           <DropdownMenuItem asChild>
+            <Link href="/journal" className="gap-2">
+              <NotebookPenIcon className="size-4" aria-hidden />
+              每日记录
+            </Link>
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild>
             <Link href="/settings" className="gap-2">
               <SettingsIcon className="size-4" aria-hidden />
               设置
@@ -497,6 +504,12 @@ function MobileNav({
                 </Button>
               )}
               {/* 「我的主页」已升为抽屉顶部一级入口，脚部不再重复 */}
+              <Button asChild variant="ghost" className="w-full justify-center gap-2">
+                <Link href="/journal" onClick={close}>
+                  <NotebookPenIcon className="size-4" aria-hidden />
+                  每日记录
+                </Link>
+              </Button>
               <Button asChild variant="ghost" className="w-full justify-center gap-2">
                 <Link href="/settings" onClick={close}>
                   <SettingsIcon className="size-4" aria-hidden />

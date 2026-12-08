@@ -11,6 +11,10 @@
  *   字段与 apps/api 的响应保持一致。
  */
 import type {
+  DailyTemplateDto,
+  DailyTodoTemplateDto,
+  JournalDayDto,
+  JournalTodayDto,
   Paginated,
   PostDetailDto,
   PostListItemDto,
@@ -220,4 +224,26 @@ export function getSharedPost(token: string): Promise<SharedPostDto> {
 /** 注册页展示前预校验邀请链接是否有效（无效也返回 200 + valid:false） */
 export function getInviteInfo(token: string): Promise<InviteInfoDto> {
   return apiGet<InviteInfoDto>(`/invite/info?token=${encodeURIComponent(token)}`);
+}
+
+/* ------------------------------- 每日记录 ------------------------------- */
+
+/** 工作台首屏：今天 + 统计（today 由服务端按 Asia/Shanghai 给出，前端不自算时区） */
+export function getJournalToday(): Promise<JournalTodayDto> {
+  return apiGet<JournalTodayDto>("/journal/today");
+}
+
+/** 某一天的记录（时间轴按天回看）；当天还没写过任何东西时 entry 为 null */
+export function getJournalDay(day: string): Promise<JournalDayDto> {
+  return apiGet<JournalDayDto>(`/journal/days/${encodeURIComponent(day)}`);
+}
+
+/** 自己的每日模板清单（默认模板排最前） */
+export function getJournalTemplates(): Promise<DailyTemplateDto[]> {
+  return apiGet<DailyTemplateDto[]>("/journal/templates");
+}
+
+/** 自己的每日待办模板清单（默认模板排最前） */
+export function getJournalTodoTemplates(): Promise<DailyTodoTemplateDto[]> {
+  return apiGet<DailyTodoTemplateDto[]>("/journal/todo-templates");
 }

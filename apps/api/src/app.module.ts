@@ -24,6 +24,7 @@ import { ShareModule } from './modules/share/share.module.js';
 import { ImportModule } from './modules/import/import.module.js';
 import { InvitationsModule } from './modules/invitations/invitations.module.js';
 import { ProfileModule } from './modules/profile/profile.module.js';
+import { JournalModule } from './modules/journal/journal.module.js';
 import { AdminModule } from './modules/admin/admin.module.js';
 
 @Module({
@@ -62,6 +63,8 @@ import { AdminModule } from './modules/admin/admin.module.js';
     // P5：多用户——邀请注册 + 个人资料（feed 路由在 PostsModule 内）
     InvitationsModule,
     ProfileModule,
+    // P7：每日记录工作台（按用户隔离的私密域，不挂空间）
+    JournalModule,
     // P6：独立管理后台 API（/admin/*）
     AdminModule,
   ],

@@ -43,6 +43,10 @@ model User {
   spaces        Space[]
   images        Image[]
   usedInvitations Invitation[]
+  dailyEntries   DailyEntry[]
+  todoItems      TodoItem[]
+  dailyTemplates DailyTemplate[]
+  dailyTodoTemplates DailyTodoTemplate[]
 
   avatarImageId String? @map("avatar_image_id")
   avatarImage   Image?  @relation("UserAvatar", fields: [avatarImageId], references: [id], onDelete: SetNull)
@@ -267,4 +271,84 @@ model SiteSetting {
   avatarImage Image? @relation("SiteAvatar", fields: [avatarImageId], references: [id], onDelete: SetNull)
 
   @@map("site_settings")
+}
+
+/// 每日记录：每个用户每个自然日一行（时间线上的一个节点）
+model DailyEntry {
+  id          String    @id @default(cuid())
+  userId      String    @map("user_id")
+  /// 自然日（Asia/Shanghai 口径），与 userId 组成唯一键
+  day         DateTime  @db.Date
+  contentMd   String    @default("") @map("content_md")
+  checkedIn   Boolean   @default(false) @map("checked_in")
+  checkedInAt DateTime? @map("checked_in_at")
+  /// 套用过哪个模板（仅溯源用）；模板删除后置空
+  templateId  String?   @map("template_id")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  user     User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  template DailyTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  todos    TodoItem[]
+
+  @@unique([userId, day])
+  @@map("daily_entries")
+}
+
+/// 待办：挂在某一天的记录下；userId 冗余一份，便于按用户直接做隔离查询
+model TodoItem {
+  id        String    @id @default(cuid())
+  userId    String    @map("user_id")
+  entryId   String    @map("entry_id")
+  text      String
+  done      Boolean   @default(false)
+  doneAt    DateTime? @map("done_at")
+  sortOrder Int       @default(0) @map("sort_order")
+  /// 当天内的开始时刻 HH:mm（可选；不跳天，所以只存时刻）
+  startTime String?   @map("start_time")
+  /// 当天内的结束时刻 HH:mm（可选；可以只填开始时刻）
+  endTime   String?   @map("end_time")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  user  User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  entry DailyEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+
+  @@index([userId, done])
+  @@index([entryId])
+  @@map("todo_items")
+}
+
+/// 每日模板：每用户各自管理；isDefault 用于新建当日记录时预填正文
+model DailyTemplate {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  name      String
+  contentMd String   @default("") @map("content_md")
+  isDefault Boolean  @default(false) @map("is_default")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user    User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  entries DailyEntry[]
+
+  @@index([userId])
+  @@map("daily_templates")
+}
+
+/// 每日待办模板：每用户可建多份（如「工作日」「周末」），items 是固定待办文本数组
+model DailyTodoTemplate {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  name      String
+  /// 固定待办条目（{ text, startTime?, endTime? }[]），顺序即套用顺序；只存条目不带完成状态
+  items     Json     @default("[]")
+  isDefault Boolean  @default(false) @map("is_default")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("daily_todo_templates")
 }

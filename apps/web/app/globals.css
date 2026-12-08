@@ -1033,6 +1033,60 @@ html.dark body::after {
   .prose-maple.prose-wide {
     max-width: 54rem;
   }
+  
+  /* 每日记录的工作日志卡片内正文：比阅读页紧凑。
+       阅读页的 .prose-maple 是给整页正文设计的（1.0625rem / 行高 1.8 / 二级标题带分隔线），
+       塞进卡片里会显得松散，这里整体收紧一档。
+       同样用双类名提高特异性，压过 typography 插件自身的字号与间距。 */
+  .prose-maple.prose-journal {
+    max-width: none;
+    font-size: 0.95rem;
+    line-height: 1.75;
+  }
+  
+  .prose-maple.prose-journal :where(p, li, dd) {
+    line-height: 1.75;
+  }
+  
+  .prose-maple.prose-journal :where(h1, h2, h3, h4) {
+    margin-top: 1.5em;
+    margin-bottom: 0.45em;
+    font-size: 1.05em;
+  }
+  
+  .prose-maple.prose-journal :where(h1) {
+    font-size: 1.25em;
+  }
+  
+  .prose-maple.prose-journal :where(h2) {
+    font-size: 1.12em;
+    padding-bottom: 0;
+    border-bottom: none;
+  }
+  
+  .prose-maple.prose-journal :where(h1, h2, h3, h4):first-child {
+    margin-top: 0;
+  }
+  
+  .prose-maple.prose-journal :where(h1, h2, h3, h4) > .anchor {
+    inset-inline-start: -0.9em;
+  }
+  
+  .prose-maple.prose-journal :where(ul, ol) {
+    padding-left: 1.3em;
+  }
+  
+  .prose-maple.prose-journal :where(li)::marker {
+    color: var(--muted-foreground);
+  }
+  
+  .prose-maple.prose-journal :where(hr) {
+    margin-block: 1.6em;
+  }
+  
+  .prose-maple.prose-journal :where(blockquote) {
+    padding: 0.7em 0.95em;
+  }
 
   .prose-maple :where(h1, h2, h3, h4) {
     font-family: var(--font-title);
@@ -1465,6 +1519,56 @@ html.dark body::after {
 
 [aria-current="page"] > svg {
   animation: motion-check-in 260ms var(--ease-maple) backwards;
+}
+
+/* 8.7 每日记录时间轴：行内展开与「现在」标记的一次性入场 ---------------- */
+/* 只在交互后新出现的元素上用（行内编辑行、新增行、「现在」线），
+   避免 router.refresh() 重渲时整列表重播入场动画。 */
+@keyframes motion-timeline-row-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.timeline-row-in {
+  animation: motion-timeline-row-in var(--motion-standard) var(--ease-maple) backwards;
+}
+
+@keyframes motion-timeline-now-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes motion-timeline-now-line {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.timeline-now {
+  animation: motion-timeline-now-fade var(--motion-standard) var(--ease-maple) backwards;
+}
+
+.timeline-now-line {
+  transform-origin: left center;
+  animation: motion-timeline-now-line var(--motion-slow) var(--ease-maple) backwards;
+}
+
+/* 勾选完成：圆点轻弹一下（复用 check-in 的缩放曲线） */
+.motion-check {
+  animation: motion-check-in var(--motion-standard) var(--ease-maple) backwards;
 }
 
 /* 8.6 品牌角标：首屏逐块拼合，一次性不循环（backwards 填充，结束后回普通样式，不锁 hover 位移） */
