@@ -1,8 +1,0 @@
-schema_version: 1
-module_path: api/database_schema
-title: Prisma 数据模型与数据库迁移
-scope:
-    - apps/api/prisma/
-source_files: []
-depends_on: []
-related_to: []

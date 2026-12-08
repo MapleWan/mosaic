@@ -3,304 +3,178 @@ schema_version: 1
 locale: zh-CN
 branch: main
 nodes_managed: true
-exported_at: "2026-12-08T11:07:23Z"
+exported_at: "2026-12-08T11:41:15Z"
 modules:
     "":
-        dir_name: Maple_Mosaic 全栈博客平台（pnpm monorepo）
-        title: Maple/Mosaic 全栈博客平台（pnpm monorepo）
-        scope:
-            - README.md
-            - .editorconfig
-            - .gitignore
-            - .dockerignore
-            - package.json
-            - pnpm-workspace.yaml
-            - pnpm-lock.yaml
-            - tsconfig.base.json
-            - docker-compose.yml
+        dir_name: Maple 博客平台（Next.js + NestJS + Vue Admin 多应用 Monorepo）
+        title: Maple 博客平台（Next.js + NestJS + Vue Admin 多应用 Monorepo）
+        scope: []
         source_files: []
         children:
-            - admin_app
             - api
-            - infra
-            - shared_sdk
-            - web_app
+            - shared
+            - web
         depends_on: []
         related_to: []
-    admin_app:
-        dir_name: 管理后台前端应用（Vue3 SPA）
-        title: 管理后台前端应用（Vue3 SPA）
-        scope:
-            - apps/admin/
-        source_files: []
-        children: []
-        depends_on: []
-        related_to:
-            - path: api
     api:
-        dir_name: Maple NestJS API 应用
-        title: Maple NestJS API 应用
+        dir_name: api
+        title: api
         scope:
             - apps/api/
         source_files: []
-        children:
-            - api/auth_and_admin
-            - api/common_infrastructure
-            - api/content_posts_series_tags
-            - api/database_schema
-            - api/images_import_share
-            - api/search_settings
-            - api/spaces_invitations_profile
-        depends_on: []
-        related_to:
-            - path: admin_app
-            - path: web_app/shared_libs
-    api/auth_and_admin:
-        dir_name: 站点与后台认证鉴权模块
-        title: 站点与后台认证鉴权模块
-        scope:
-            - apps/api/src/modules/auth/
-            - apps/api/src/modules/admin/
-            - apps/api/src/common/auth/
-            - apps/api/src/common/admin-auth/
-        source_files: []
         children: []
         depends_on: []
         related_to:
-            - path: web_app/auth_and_invite
-    api/common_infrastructure:
-        dir_name: API 公共基础设施层
-        title: API 公共基础设施层
-        scope:
-            - apps/api/src/common/
-        source_files: []
-        children: []
-        depends_on: []
-        related_to:
-            - path: shared_sdk
-    api/content_posts_series_tags:
-        dir_name: 文章、系列与标签内容管理 API
-        title: 文章、系列与标签内容管理 API
-        scope:
-            - apps/api/src/modules/posts/
-            - apps/api/src/modules/series/
-            - apps/api/src/modules/tags/
-        source_files: []
-        children: []
-        depends_on: []
-        related_to:
-            - path: web_app/content_routes/posts_routes
-            - path: web_app/content_routes/series_tags_routes
-    api/database_schema:
-        dir_name: Prisma 数据模型与数据库迁移
-        title: Prisma 数据模型与数据库迁移
-        scope:
-            - apps/api/prisma/
-        source_files: []
-        children: []
-        depends_on: []
-        related_to: []
-    api/images_import_share:
-        dir_name: 图片上传、Markdown 导入与分享链接
-        title: 图片上传、Markdown 导入与分享链接
-        scope:
-            - apps/api/src/modules/images/
-            - apps/api/src/modules/import/
-            - apps/api/src/modules/share/
-        source_files: []
-        children: []
-        depends_on: []
-        related_to:
-            - path: web_app/images_feature
-            - path: web_app/share_feature
-    api/search_settings:
-        dir_name: 搜索与站点设置模块
-        title: 搜索与站点设置模块
-        scope:
-            - apps/api/src/modules/search/
-            - apps/api/src/modules/settings/
-        source_files: []
-        children: []
-        depends_on: []
-        related_to:
-            - path: web_app/search_feature
-    api/spaces_invitations_profile:
-        dir_name: 空间、邀请注册与用户资料 API 模块
-        title: 空间、邀请注册与用户资料 API 模块
-        scope:
-            - apps/api/src/modules/spaces/
-            - apps/api/src/modules/invitations/
-            - apps/api/src/modules/profile/
-        source_files: []
-        children: []
-        depends_on: []
-        related_to:
-            - path: web_app/settings_feature
-    infra:
-        dir_name: 基础设施与部署运维脚本
-        title: 基础设施与部署运维脚本
-        scope:
-            - deploy/
-            - docker/
-            - scripts/
-        source_files: []
-        children: []
-        depends_on: []
-        related_to: []
-    shared_sdk:
-        dir_name: 前后端共享契约 SDK (@maple_shared)
-        title: 前后端共享契约 SDK (@maple/shared)
+            - path: shared
+            - path: web/app_routes
+            - path: web/lib
+    shared:
+        dir_name: '@maple_shared 契约包（Zod Schema 与类型共享）'
+        title: '@maple/shared 契约包（Zod Schema 与类型共享）'
         scope:
             - packages/shared/
         source_files: []
         children: []
         depends_on: []
         related_to:
-            - path: api/common_infrastructure
-            - path: web_app/shared_libs
-    web_app:
-        dir_name: Mosaic Web 前端应用（Next.js App Router）
-        title: Mosaic Web 前端应用（Next.js App Router）
+            - path: api
+            - path: web/lib
+    web:
+        dir_name: Maple Web 前端应用（Next.js App Router）
+        title: Maple Web 前端应用（Next.js App Router）
         scope:
             - apps/web/
         source_files: []
         children:
-            - web_app/auth_and_invite
-            - web_app/content_routes
-            - web_app/images_feature
-            - web_app/layout_theme_ui
-            - web_app/search_feature
-            - web_app/settings_feature
-            - web_app/share_feature
-            - web_app/shared_libs
+            - web/app_routes
+            - web/components
+            - web/lib
         depends_on: []
         related_to: []
-    web_app/auth_and_invite:
-        dir_name: 登录与邀请注册页面
-        title: 登录与邀请注册页面
+    web/app_routes:
+        dir_name: Web 应用路由与每日记录工作台
+        title: Web 应用路由与每日记录工作台
         scope:
-            - apps/web/app/login/
-            - apps/web/app/invite/
-            - apps/web/components/auth/
+            - apps/web/app/
         source_files: []
         children: []
         depends_on: []
         related_to:
-            - path: api/auth_and_admin
-    web_app/content_routes:
-        dir_name: 内容路由与渲染层（空间级文章_系列_标签页面 + Markdown 渲染）
-        title: 内容路由与渲染层（空间级文章/系列/标签页面 + Markdown 渲染）
+            - path: api
+    web/components:
+        dir_name: Web 前端组件库（业务与基础 UI）
+        title: Web 前端组件库（业务与基础 UI）
         scope:
-            - apps/web/app/[space]/
-            - apps/web/components/post/
-            - apps/web/components/markdown/
+            - apps/web/components/
         source_files: []
         children:
-            - web_app/content_routes/markdown_renderer
-            - web_app/content_routes/post_components
-            - web_app/content_routes/posts_routes
-            - web_app/content_routes/series_tags_routes
+            - web/components/auth_brand_social
+            - web/components/editor
+            - web/components/images
+            - web/components/journal
+            - web/components/layout
+            - web/components/markdown
+            - web/components/post
+            - web/components/settings
+            - web/components/theme_ui
         depends_on: []
         related_to: []
-    web_app/content_routes/markdown_renderer:
-        dir_name: Markdown 内容渲染器
-        title: Markdown 内容渲染器
+    web/components/auth_brand_social:
+        dir_name: 认证表单、品牌标识与社交图标组件
+        title: 认证表单、品牌标识与社交图标组件
         scope:
-            - apps/web/components/markdown/
+            - apps/web/components/auth/
+            - apps/web/components/brand/
+            - apps/web/components/social/
         source_files: []
         children: []
         depends_on: []
         related_to:
-            - path: web_app/content_routes/post_components
-    web_app/content_routes/post_components:
-        dir_name: 文章列表与阅读辅助组件
-        title: 文章列表与阅读辅助组件
+            - path: web/lib
+    web/components/editor:
+        dir_name: Markdown 写作编辑器（Milkdown + 自动保存）
+        title: Markdown 写作编辑器（Milkdown + 自动保存）
         scope:
-            - apps/web/components/post/
+            - apps/web/components/editor/
         source_files: []
         children: []
         depends_on: []
         related_to:
-            - path: web_app/content_routes/markdown_renderer
-    web_app/content_routes/posts_routes:
-        dir_name: 文章路由页面（阅读_新建_编辑_分享）
-        title: 文章路由页面（阅读/新建/编辑/分享）
+            - path: web/components/images
+            - path: web/components/markdown
+    web/components/images:
+        dir_name: 图片库与上传组件
+        title: 图片库与上传组件
         scope:
-            - apps/web/app/[space]/posts/
-        source_files: []
-        children: []
-        depends_on: []
-        related_to:
-            - path: api/content_posts_series_tags
-    web_app/content_routes/series_tags_routes:
-        dir_name: 系列与标签路由页面
-        title: 系列与标签路由页面
-        scope:
-            - apps/web/app/[space]/series/
-            - apps/web/app/[space]/tags/
-        source_files: []
-        children: []
-        depends_on: []
-        related_to:
-            - path: api/content_posts_series_tags
-    web_app/images_feature:
-        dir_name: 图片库页面与组件
-        title: 图片库页面与组件
-        scope:
-            - apps/web/app/images/
             - apps/web/components/images/
         source_files: []
         children: []
         depends_on: []
         related_to:
-            - path: api/images_import_share
-    web_app/layout_theme_ui:
-        dir_name: 站点布局、主题与基础 UI 组件层
-        title: 站点布局、主题与基础 UI 组件层
+            - path: web/components/editor
+    web/components/journal:
+        dir_name: 每日记录工作台（Journal）前端组件
+        title: 每日记录工作台（Journal）前端组件
+        scope:
+            - apps/web/components/journal/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    web/components/layout:
+        dir_name: 站点布局与全局导航组件
+        title: 站点布局与全局导航组件
         scope:
             - apps/web/components/layout/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: web/lib
+    web/components/markdown:
+        dir_name: Markdown 正文渲染与代码_图表块组件
+        title: Markdown 正文渲染与代码/图表块组件
+        scope:
+            - apps/web/components/markdown/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: web/components/editor
+            - path: web/components/post
+    web/components/post:
+        dir_name: 文章列表与阅读辅助组件集
+        title: 文章列表与阅读辅助组件集
+        scope:
+            - apps/web/components/post/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: web/components/markdown
+    web/components/settings:
+        dir_name: 用户设置中心（个人资料_空间_系列_导入）
+        title: 用户设置中心（个人资料/空间/系列/导入）
+        scope:
+            - apps/web/components/settings/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: web/lib
+    web/components/theme_ui:
+        dir_name: 主题系统与基础 UI 组件库
+        title: 主题系统与基础 UI 组件库
+        scope:
             - apps/web/components/theme/
             - apps/web/components/ui/
         source_files: []
         children: []
         depends_on: []
         related_to: []
-    web_app/search_feature:
-        dir_name: 全站搜索功能（搜索页与命令面板）
-        title: 全站搜索功能（搜索页与命令面板）
-        scope:
-            - apps/web/app/search/
-            - apps/web/components/search/
-        source_files: []
-        children: []
-        depends_on: []
-        related_to:
-            - path: api/search_settings
-    web_app/settings_feature:
-        dir_name: 用户设置中心（个人资料_空间_系列_导入）
-        title: 用户设置中心（个人资料/空间/系列/导入）
-        scope:
-            - apps/web/app/settings/
-            - apps/web/components/settings/
-        source_files: []
-        children: []
-        depends_on: []
-        related_to:
-            - path: api/spaces_invitations_profile
-    web_app/share_feature:
-        dir_name: 文章分享阅读与链接管理
-        title: 文章分享阅读与链接管理
-        scope:
-            - apps/web/app/s/
-            - apps/web/components/share/
-        source_files: []
-        children: []
-        depends_on: []
-        related_to:
-            - path: api/images_import_share
-    web_app/shared_libs:
-        dir_name: Web 应用共享工具库（格式化、SEO、主题、Rehype 插件与 API 客户端）
-        title: Web 应用共享工具库（格式化、SEO、主题、Rehype 插件与 API 客户端）
+    web/lib:
+        dir_name: Web 前端通用工具与 API 客户端
+        title: Web 前端通用工具与 API 客户端
         scope:
             - apps/web/lib/
         source_files: []
@@ -308,4 +182,7 @@ modules:
         depends_on: []
         related_to:
             - path: api
-            - path: shared_sdk
+            - path: shared
+            - path: web/components/auth_brand_social
+            - path: web/components/layout
+            - path: web/components/settings
