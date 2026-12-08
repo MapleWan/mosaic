@@ -28,6 +28,13 @@ enum PostStatus {
   published
 }
 
+/// 首页默认打开的页面：site = 社区动态 feed，space = 我的默认空间，journal = 每日记录
+enum HomeView {
+  site
+  space
+  journal
+}
+
 /// 站点用户：通过管理员邀请链接注册，拥有自己的空间；无注册入口
 model User {
   id            String    @id @default(cuid())
@@ -50,6 +57,12 @@ model User {
 
   avatarImageId String? @map("avatar_image_id")
   avatarImage   Image?  @relation("UserAvatar", fields: [avatarImageId], references: [id], onDelete: SetNull)
+
+  /// 默认空间：首页视图选 space 时打开它；空间被删除则自动置空
+  defaultSpaceId String? @map("default_space_id")
+  defaultSpace   Space?  @relation("UserDefaultSpace", fields: [defaultSpaceId], references: [id], onDelete: SetNull)
+  /// 首页默认打开的页面
+  homeView       HomeView @default(site) @map("home_view")
 
   @@map("users")
 }
@@ -134,6 +147,8 @@ model Space {
   tags   Tag[]
   series Series[]
   images Image[]
+  /// 把该空间设为默认空间的用户
+  defaultForUsers User[] @relation("UserDefaultSpace")
 
   @@index([ownerId])
   @@map("spaces")

@@ -1,12 +1,19 @@
 import type { Metadata } from "next";
 import type { CSSProperties } from "react";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 
 import { PendingDim } from "@/components/layout/nav-progress";
 import { PageError } from "@/components/layout/page-error";
 import { PostList } from "@/components/post/post-list";
 import { PostPagination } from "@/components/post/post-pagination";
-import { attempt, getFeed, getSiteSettingsSafe } from "@/lib/api/public";
+import {
+  attempt,
+  getFeed,
+  getProfileSafe,
+  getSiteSettingsSafe,
+  getSpacesSafe,
+} from "@/lib/api/public";
 import { formatNumber } from "@/lib/format";
 import { FALLBACK_SITE_NAME, pageMetadata } from "@/lib/seo";
 
@@ -39,6 +46,20 @@ export async function generateMetadata(): Promise<Metadata> {
 
 /** 首页：所有人的公开文章聚合 feed（匿名与登录口径一致） */
 export default async function HomePage({ searchParams }: HomePageProps) {
+  // 首页默认页面（个人资料里的偏好）：登录用户可能直接进入默认空间或每日记录；
+  // 匿名访问、偏好未设置或资料接口不可用时，都留在社区 feed。
+  const profile = await getProfileSafe();
+  if (profile?.homeView === "journal") {
+    redirect("/journal");
+  }
+  if (profile?.homeView === "space") {
+    const target =
+      profile.defaultSpace ?? (await getSpacesSafe()).find((space) => space.canManage);
+    if (target) {
+      redirect(`/${target.slug}`);
+    }
+  }
+
   const { page: pageParam } = await searchParams;
   const page = readPage(pageParam);
 

@@ -34,6 +34,8 @@ import type {
   Viewer,
 } from "@maple/shared";
 
+import { cache } from "react";
+
 import { ApiError, apiGet } from "./server";
 
 /** 匿名身份：API 不可达时的兜底，保证页面至少能渲染公开骨架 */
@@ -79,9 +81,13 @@ export function getViewer(): Promise<Viewer> {
   return apiGet<Viewer>("/auth/me");
 }
 
-export function getViewerSafe(): Promise<Viewer> {
+/**
+ * 当前身份（失败降级为匿名）。
+ * 用 React cache 包一层：同一次 RSC 渲染里 layout 与页面共用同一次请求，不额外打 API。
+ */
+export const getViewerSafe = cache(async (): Promise<Viewer> => {
   return fallback(getViewer(), ANONYMOUS_VIEWER);
-}
+});
 
 export function getSiteSettings(): Promise<SiteSettingsDto> {
   return apiGet<SiteSettingsDto>("/settings");
@@ -111,9 +117,10 @@ export function getSpaces(): Promise<SpaceDto[]> {
   return apiGet<SpaceDto[]>("/spaces");
 }
 
-export function getSpacesSafe(): Promise<SpaceDto[]> {
+/** 空间列表（失败降级为空）；同样用 cache 去重，避免 layout 与页面重复请求 */
+export const getSpacesSafe = cache(async (): Promise<SpaceDto[]> => {
   return fallback(getSpaces(), []);
-}
+});
 
 export function getSpace(slug: string): Promise<SpaceDto> {
   return apiGet<SpaceDto>(`/spaces/${encodeURIComponent(slug)}`);
@@ -179,6 +186,20 @@ export function getFeed(params: FeedParams = {}): Promise<Paginated<PostListItem
 export function getProfile(): Promise<ProfileDto> {
   return apiGet<ProfileDto>("/profile");
 }
+
+/**
+ * 自己的资料（需登录）：未登录、接口不可用时返回 null。
+ * 首页据此按「首页默认页面」偏好重定向，失败时宁可留在社区 feed。
+ */
+export const getProfileSafe = cache(async (): Promise<ProfileDto | null> => {
+  const viewer = await getViewerSafe();
+  if (!viewer.authenticated) return null;
+  try {
+    return await getProfile();
+  } catch {
+    return null;
+  }
+});
 
 /** 公开个人主页（匿名可访问；不存在 / 已禁用一律 404） */
 export function getPublicProfile(username: string): Promise<PublicProfileDto> {

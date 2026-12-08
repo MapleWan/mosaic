@@ -22,6 +22,19 @@ const PROFILE_SELECT = {
   aboutMd: true,
   avatarImageId: true,
   socialLinks: true,
+  defaultSpaceId: true,
+  homeView: true,
+  defaultSpace: { select: { id: true, slug: true, name: true } },
+} as const;
+
+/** 公开主页不暴露默认空间与首页视图等私有偏好 */
+const PUBLIC_PROFILE_SELECT = {
+  username: true,
+  displayName: true,
+  bio: true,
+  aboutMd: true,
+  avatarImageId: true,
+  socialLinks: true,
 } as const;
 
 type ProfileRecord = Prisma.UserGetPayload<{ select: typeof PROFILE_SELECT }>;
@@ -66,6 +79,29 @@ export class ProfileService {
       await this.assertOwnImage(patch.avatarImageId, viewer);
       data.avatarImageId = patch.avatarImageId;
     }
+    if (patch.defaultSpaceId !== undefined) {
+      if (patch.defaultSpaceId === null) {
+        // null 是「有意取消默认」，直接放行
+        data.defaultSpaceId = null;
+      } else {
+        // 默认空间只能指向自己拥有的空间，防越权把他人空间设为默认
+        const space = await this.prisma.space.findFirst({
+          where: { id: patch.defaultSpaceId, ownerId: viewer.user!.id },
+          select: { id: true },
+        });
+        if (!space) {
+          throw new BadRequestException({
+            statusCode: 400,
+            code: ErrorCode.VALIDATION_ERROR,
+            message: '默认空间必须是你自己拥有的空间',
+          });
+        }
+        data.defaultSpaceId = space.id;
+      }
+    }
+    if (patch.homeView !== undefined) {
+      data.homeView = patch.homeView;
+    }
 
     const user = await this.prisma.user.update({
       where: { id: viewer.user!.id },
@@ -79,7 +115,7 @@ export class ProfileService {
   async publicProfile(username: string, viewer: Viewer): Promise<PublicProfileDto> {
     const user = await this.prisma.user.findUnique({
       where: { username },
-      select: { id: true, ...PROFILE_SELECT, createdAt: true, disabledAt: true },
+      select: { id: true, ...PUBLIC_PROFILE_SELECT, createdAt: true, disabledAt: true },
     });
     // 禁用用户对外等同于不存在
     if (!user || user.disabledAt) {
@@ -105,7 +141,12 @@ export class ProfileService {
     const countBySpaceId = new Map(counts.map((row) => [row.spaceId, row._count._all]));
 
     return {
-      ...this.toProfileDto(user),
+      username: user.username,
+      displayName: user.displayName,
+      bio: user.bio,
+      aboutMd: user.aboutMd,
+      avatarImageId: user.avatarImageId,
+      socialLinks: parseSocialLinks(user.socialLinks),
       createdAt: user.createdAt.toISOString(),
       spaces: spaces.map((space) =>
         toSpaceDto(space, viewer, { postCount: countBySpaceId.get(space.id) ?? 0 }),
@@ -121,6 +162,8 @@ export class ProfileService {
       aboutMd: user.aboutMd,
       avatarImageId: user.avatarImageId,
       socialLinks: parseSocialLinks(user.socialLinks),
+      defaultSpace: user.defaultSpace,
+      homeView: user.homeView,
     };
   }
 

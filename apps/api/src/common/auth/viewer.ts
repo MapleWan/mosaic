@@ -9,6 +9,7 @@ export function authenticatedViewer(user: {
   username: string;
   displayName?: string;
   avatarImageId?: string | null;
+  defaultSpaceId?: string | null;
 }): Viewer {
   return {
     authenticated: true,
@@ -17,6 +18,7 @@ export function authenticatedViewer(user: {
       username: user.username,
       ...(user.displayName ? { displayName: user.displayName } : {}),
       ...(user.avatarImageId ? { avatarImageId: user.avatarImageId } : {}),
+      ...(user.defaultSpaceId ? { defaultSpaceId: user.defaultSpaceId } : {}),
     },
     canEdit: true,
   };

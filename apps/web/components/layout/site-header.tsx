@@ -75,10 +75,12 @@ function Brand({ siteName = "Mosaic" }: { siteName?: string }) {
 function SpaceList({
   spaces,
   currentSpaceId,
+  defaultSpaceId,
   onNavigate,
 }: {
   spaces: SpaceDto[];
   currentSpaceId?: string;
+  defaultSpaceId?: string | null;
   onNavigate?: () => void;
 }) {
   if (spaces.length === 0) {
@@ -109,6 +111,11 @@ function SpaceList({
               <LayoutGridIcon className="size-3.5" />
             </span>
             <span className="min-w-0 flex-1 truncate">{space.name}</span>
+            {space.id === defaultSpaceId && (
+              <span className="shrink-0 rounded-full bg-primary/12 px-1.5 py-0.5 text-[0.6rem] text-primary">
+                默认
+              </span>
+            )}
             {space.id === currentSpaceId && <CheckIcon className="size-3.5 shrink-0" aria-hidden />}
             {/* 与桌面端 SpacesMenu 同口径：公开中性色、私密琥珀色醒目标注 */}
             <span
@@ -128,7 +135,15 @@ function SpaceList({
   );
 }
 
-function SpacesMenu({ spaces, currentSpace }: { spaces: SpaceDto[]; currentSpace?: SpaceDto }) {
+function SpacesMenu({
+  spaces,
+  currentSpace,
+  defaultSpaceId,
+}: {
+  spaces: SpaceDto[];
+  currentSpace?: SpaceDto;
+  defaultSpaceId?: string | null;
+}) {
   // 只展示我拥有的空间（canManage）；别人的公共空间不进切换列表，
   // 匿名访客则在 SiteHeader 层直接不渲染本入口。
   return (
@@ -170,6 +185,12 @@ function SpacesMenu({ spaces, currentSpace }: { spaces: SpaceDto[]; currentSpace
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="flex items-center gap-1.5">
                     <span className="truncate text-sm font-medium">{space.name}</span>
+                    {/* 默认空间：首页默认打开的那一个 */}
+                    {space.id === defaultSpaceId && (
+                      <span className="shrink-0 rounded-full bg-primary/12 px-1.5 py-0.5 text-[0.6rem] text-primary">
+                        默认
+                      </span>
+                    )}
                     {/* 公开 / 私密标记：私密用琥珀色与文章卡私密徽标同调 */}
                     <span
                       className={cn(
@@ -342,12 +363,6 @@ function AccountArea({ viewer }: { viewer: Viewer }) {
             </Link>
           </DropdownMenuItem>
           <DropdownMenuItem asChild>
-            <Link href="/journal" className="gap-2">
-              <NotebookPenIcon className="size-4" aria-hidden />
-              每日记录
-            </Link>
-          </DropdownMenuItem>
-          <DropdownMenuItem asChild>
             <Link href="/settings" className="gap-2">
               <SettingsIcon className="size-4" aria-hidden />
               设置
@@ -471,7 +486,12 @@ function MobileNav({
               <p className="px-1 text-[0.65rem] uppercase tracking-[0.18em] text-muted-foreground">
                 我的空间
               </p>
-              <SpaceList spaces={mySpaces} currentSpaceId={currentSpace?.id} onNavigate={close} />
+              <SpaceList
+                spaces={mySpaces}
+                currentSpaceId={currentSpace?.id}
+                defaultSpaceId={viewer.user?.defaultSpaceId}
+                onNavigate={close}
+              />
             </div>
           )}
 
@@ -563,10 +583,14 @@ export function SiteHeader({ viewer, spaces, siteName = "Mosaic" }: SiteHeaderPr
       <div className="mx-auto flex h-16 w-full max-w-page items-center gap-2 px-4 sm:px-6">
         <Brand siteName={siteName} />
 
-        {/* 登录后的导航组：我的空间（切换）与我的主页（公开首页）并列一级入口 */}
+        {/* 登录后的导航组：我的空间（切换）、我的主页与每日记录并列一级入口 */}
         {viewer.authenticated && (
           <div className="ml-2 hidden items-center gap-1 md:flex">
-            <SpacesMenu spaces={mySpaces} currentSpace={myCurrentSpace} />
+            <SpacesMenu
+              spaces={mySpaces}
+              currentSpace={myCurrentSpace}
+              defaultSpaceId={viewer.user?.defaultSpaceId}
+            />
             {viewer.user && (
               <Button
                 asChild
@@ -585,6 +609,23 @@ export function SiteHeader({ viewer, spaces, siteName = "Mosaic" }: SiteHeaderPr
                 </Link>
               </Button>
             )}
+            {/* 每日记录紧跟「我的主页」，作为一级入口直接可达 */}
+            <Button
+              asChild
+              variant="ghost"
+              size="sm"
+              aria-label="每日记录"
+              className={cn(
+                "gap-1.5 rounded-full text-muted-foreground hover:text-foreground",
+                (pathname === "/journal" || pathname.startsWith("/journal/")) &&
+                  "bg-accent font-medium text-foreground",
+              )}
+            >
+              <Link href="/journal">
+                <NotebookPenIcon className="size-4 shrink-0" aria-hidden />
+                每日记录
+              </Link>
+            </Button>
           </div>
         )}
 

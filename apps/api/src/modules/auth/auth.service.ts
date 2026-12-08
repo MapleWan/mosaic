@@ -47,6 +47,7 @@ export class AuthService {
         username: true,
         displayName: true,
         avatarImageId: true,
+        defaultSpaceId: true,
         passwordHash: true,
         disabledAt: true,
       },

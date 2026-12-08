@@ -8,7 +8,7 @@ import { ProfileForm } from "@/components/settings/profile-form";
 import { SettingsHeader } from "@/components/settings/settings-header";
 import { Button } from "@/components/ui/button";
 import { requireUser } from "@/lib/api/admin";
-import { attempt, getProfile } from "@/lib/api/public";
+import { attempt, getProfile, getSpaces } from "@/lib/api/public";
 
 export const metadata: Metadata = {
   title: "个人资料",
@@ -43,6 +43,10 @@ export default async function SettingsPage() {
 
   const profile = profileResult.data;
 
+  // 默认空间只能选自己拥有的空间；空间列表拉取失败时降级为空列表，不阻断资料编辑
+  const spacesResult = await attempt(getSpaces());
+  const mySpaces = spacesResult.ok ? spacesResult.data.filter((space) => space.canManage) : [];
+
   return (
     <>
       <SettingsHeader
@@ -60,7 +64,7 @@ export default async function SettingsPage() {
       />
 
       <div className="space-y-6">
-        <ProfileForm profile={profile} />
+        <ProfileForm profile={profile} spaces={mySpaces} />
         <PasswordForm />
       </div>
 

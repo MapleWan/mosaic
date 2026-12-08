@@ -88,6 +88,8 @@ export const ViewerUserSchema = z.object({
   displayName: z.string().optional(),
   /** 头像图片 id：顶栏等处以 imageUrl(id) 渲染，未设置时前端回退首字母 */
   avatarImageId: z.string().nullable().optional(),
+  /** 默认空间 id：顶栏空间菜单据此标注「默认」 */
+  defaultSpaceId: z.string().nullable().optional(),
 });
 export type ViewerUserDto = z.infer<typeof ViewerUserSchema>;
 

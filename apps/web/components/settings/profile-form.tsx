@@ -4,7 +4,10 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertCircleIcon,
+  GlobeIcon,
+  LayoutGridIcon,
   Loader2Icon,
+  NotebookPenIcon,
   PlusIcon,
   RotateCcwIcon,
   SaveIcon,
@@ -28,11 +31,14 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { toErrorMessage } from "@/lib/api/client";
 import { updateProfile } from "@/lib/api/profile";
+import { cn } from "@/lib/utils";
 import {
   checkSocialLinkUrl,
+  type HomeView,
   type ProfileDto,
   type SocialLinkIcon,
   type SocialLinkUrlIssue,
+  type SpaceDto,
 } from "@maple/shared";
 
 type SocialRow = { key: string; url: string; icon: SocialLinkIcon };
@@ -43,7 +49,20 @@ type FormState = {
   aboutMd: string;
   avatarImageId: string | null;
   socials: SocialRow[];
+  defaultSpaceId: string | null;
+  homeView: HomeView;
 };
+
+/** 首页默认打开的页面：与后端 HomeView 枚举一一对应 */
+const HOME_VIEW_OPTIONS: {
+  value: HomeView;
+  label: string;
+  icon: typeof GlobeIcon;
+}[] = [
+  { value: "site", label: "网站主页", icon: GlobeIcon },
+  { value: "space", label: "我的默认空间", icon: LayoutGridIcon },
+  { value: "journal", label: "每日记录", icon: NotebookPenIcon },
+];
 
 let socialSeq = 0;
 function rowKey(): string {
@@ -62,6 +81,8 @@ function toForm(profile: ProfileDto): FormState {
       url: link.url,
       icon: link.icon ?? "auto",
     })),
+    defaultSpaceId: profile.defaultSpace?.id ?? null,
+    homeView: profile.homeView ?? "site",
   };
 }
 
@@ -71,6 +92,8 @@ function comparable(form: FormState): string {
     bio: form.bio.trim(),
     aboutMd: form.aboutMd,
     avatarImageId: form.avatarImageId ?? null,
+    defaultSpaceId: form.defaultSpaceId ?? null,
+    homeView: form.homeView,
     socials: form.socials
       .filter((row) => row.url.trim())
       .map((row) => ({ url: row.url.trim(), icon: row.icon })),
@@ -86,13 +109,15 @@ const SOCIAL_URL_ERRORS: Record<SocialLinkUrlIssue, string> = {
 
 type ProfileFormProps = {
   profile: ProfileDto;
+  /** 自己拥有的空间：用于挑选默认空间 */
+  spaces: SpaceDto[];
 };
 
 /**
  * 个人资料表单：显示名 / 简介 / 关于页 Markdown / 头像 / 社交链接。
  * 用户名是登录凭据不可在此修改；站点级设置已移入管理后台。
  */
-export function ProfileForm({ profile }: ProfileFormProps) {
+export function ProfileForm({ profile, spaces }: ProfileFormProps) {
   const router = useRouter();
   const id = React.useId();
   const [form, setForm] = React.useState<FormState>(() => toForm(profile));
@@ -143,6 +168,14 @@ export function ProfileForm({ profile }: ProfileFormProps) {
     patch({ socials: form.socials.filter((row) => row.key !== key) });
   }
 
+  /** 首页选项的补充说明：跟随当前默认空间变化 */
+  function homeViewHint(value: HomeView): string {
+    if (value === "site") return "社区里所有人的公开文章";
+    if (value === "journal") return "今天的工作日志与待办";
+    const target = spaces.find((space) => space.id === form.defaultSpaceId);
+    return target ? `打开「${target.name}」` : "打开你排序最前的空间";
+  }
+
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canSave) return;
@@ -156,6 +189,8 @@ export function ProfileForm({ profile }: ProfileFormProps) {
         bio: form.bio.trim(),
         aboutMd: form.aboutMd,
         avatarImageId: form.avatarImageId,
+        defaultSpaceId: form.defaultSpaceId,
+        homeView: form.homeView,
         socialLinks: form.socials
           .filter((row) => row.url.trim())
           .map((row) => ({
@@ -230,6 +265,80 @@ export function ProfileForm({ profile }: ProfileFormProps) {
           <p className="text-xs text-muted-foreground">
             {bioTooLong ?? `${form.bio.length}/300`}
           </p>
+        </div>
+      </div>
+
+      <div className="grid gap-4 border-t border-border/60 pt-4 sm:grid-cols-2">
+        <div className="space-y-1.5">
+          <Label htmlFor={`${id}-defaultSpace`}>默认空间</Label>
+          <Select
+            value={form.defaultSpaceId ?? "none"}
+            onValueChange={(value) => patch({ defaultSpaceId: value === "none" ? null : value })}
+          >
+            <SelectTrigger id={`${id}-defaultSpace`} className="w-full">
+              <SelectValue placeholder="不设置" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">不设置</SelectItem>
+              {spaces.map((space) => (
+                <SelectItem key={space.id} value={space.id}>
+                  {space.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="text-xs text-muted-foreground">
+            {spaces.length === 0
+              ? "你还没有空间，可先在「设置 / 空间管理」里创建。"
+              : "首页选择「我的默认空间」时，打开的就是它。"}
+          </p>
+        </div>
+
+        <div className="space-y-1.5">
+          <p className="text-sm font-medium">首页默认打开的页面</p>
+          <p className="text-xs text-muted-foreground">登录后访问站点根路径时，默认进入这里。</p>
+          <div
+            role="radiogroup"
+            aria-label="首页默认打开的页面"
+            className="mt-1.5 grid gap-1.5"
+          >
+            {HOME_VIEW_OPTIONS.map((option) => {
+              const Icon = option.icon;
+              const active = form.homeView === option.value;
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => patch({ homeView: option.value })}
+                  className={cn(
+                    "flex items-center gap-2.5 rounded-[var(--radius-md)] border px-3 py-2 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                    active
+                      ? "border-primary/50 bg-primary/10"
+                      : "border-border/70 hover:bg-accent/40",
+                  )}
+                >
+                  <Icon
+                    className={cn("size-4 shrink-0 text-muted-foreground", active && "text-primary")}
+                    aria-hidden
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-medium">{option.label}</span>
+                    <span className="block text-xs text-muted-foreground">
+                      {homeViewHint(option.value)}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          {form.homeView === "space" && !form.defaultSpaceId && (
+            <p className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-300">
+              <AlertCircleIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+              还没设置默认空间，打开首页时会进入你排序最前的那个空间。
+            </p>
+          )}
         </div>
       </div>
 
