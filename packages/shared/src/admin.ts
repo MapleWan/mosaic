@@ -27,6 +27,15 @@ export const AdminChangePasswordInputSchema = z.object({
 });
 export type AdminChangePasswordInput = z.infer<typeof AdminChangePasswordInputSchema>;
 
+/**
+ * 管理员重置站点用户密码：与「改密」不同，不校验旧密码，
+ * 管理员直接指定新密码（用于用户忘记密码 / 首次交付）。
+ */
+export const AdminResetUserPasswordInputSchema = z.object({
+  newPassword: z.string().min(8, '新密码至少 8 位').max(200, '新密码最长 200 位'),
+});
+export type AdminResetUserPasswordInput = z.infer<typeof AdminResetUserPasswordInputSchema>;
+
 /** 站点用户列表查询（GET /admin/users）：分页 + 可选用户名/昵称模糊搜索 */
 export const AdminUserListQuerySchema = z.object({
   page: z.coerce.number().int().min(1).max(1000).default(1),

@@ -139,6 +139,9 @@ export const usersApi = {
     request<Paginated<AdminUserListItemDto>>('GET', `/admin/users${qs(params)}`),
   disable: (id: string) => request<AdminUserListItemDto>('PATCH', `/admin/users/${id}/disable`),
   enable: (id: string) => request<AdminUserListItemDto>('PATCH', `/admin/users/${id}/enable`),
+  /** 重置密码：管理员直接指定新密码，服务端会清空该用户全部会话 */
+  resetPassword: (id: string, newPassword: string) =>
+    request<{ ok: true }>('PATCH', `/admin/users/${id}/password`, { newPassword }),
   remove: (id: string) => request<void>('DELETE', `/admin/users/${id}`),
 };
 

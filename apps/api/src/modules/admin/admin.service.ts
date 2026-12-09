@@ -3,8 +3,10 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { hash as hashPassword } from '@node-rs/argon2';
 import {
   ErrorCode,
+  type AdminResetUserPasswordInput,
   type AdminStatsDto,
   type AdminUserListItemDto,
   type AdminUserListQuery,
@@ -91,6 +93,22 @@ export class AdminService {
       await this.prisma.session.deleteMany({ where: { userId: id } });
     }
     return this.getUserItem(id);
+  }
+
+  /**
+   * 重置站点用户密码：管理员直接指定新密码，不校验旧密码。
+   * 重置后立即清空该用户全部会话——密码已被换掉，旧登录态不应继续有效。
+   */
+  async resetUserPassword(id: string, input: AdminResetUserPasswordInput): Promise<void> {
+    await this.requireUser(id);
+
+    const passwordHash = await hashPassword(input.newPassword, {
+      memoryCost: 19_456,
+      timeCost: 2,
+      parallelism: 1,
+    });
+    await this.prisma.user.update({ where: { id }, data: { passwordHash } });
+    await this.prisma.session.deleteMany({ where: { userId: id } });
   }
 
   /**

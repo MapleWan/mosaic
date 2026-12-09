@@ -1,4 +1,5 @@
 import {
+  Body,
   Controller,
   Delete,
   Get,
@@ -9,7 +10,9 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import {
+  AdminResetUserPasswordInputSchema,
   AdminUserListQuerySchema,
+  type AdminResetUserPasswordInput,
   type AdminUserListItemDto,
   type AdminUserListQuery,
   type Paginated,
@@ -42,6 +45,21 @@ export class AdminUsersController {
   @HttpCode(200)
   enable(@Param('id') id: string): Promise<AdminUserListItemDto> {
     return this.admin.setUserDisabled(id, false);
+  }
+
+  /**
+   * 重置站点用户密码：管理员指定新密码，无需旧密码。
+   * 重置成功后该用户的全部会话立即失效。
+   */
+  @Patch(':id/password')
+  @HttpCode(200)
+  async resetPassword(
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(AdminResetUserPasswordInputSchema))
+    input: AdminResetUserPasswordInput,
+  ): Promise<{ ok: true }> {
+    await this.admin.resetUserPassword(id, input);
+    return { ok: true };
   }
 
   /** 名下仍有空间 / 图片时 409，不做级联删除 */

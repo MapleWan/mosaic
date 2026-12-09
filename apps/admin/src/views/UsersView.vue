@@ -1,13 +1,17 @@
 <script setup lang="ts">
 /**
- * 站点用户管理：分页列表 + 搜索，禁用 / 启用 / 删除。
+ * 站点用户管理：分页列表 + 搜索，禁用 / 启用 / 删除 / 重置密码。
  * 删除有内容的用户会被 API 拒绝（409），提示先处理内容。
  */
 import { onMounted, ref } from 'vue';
 import type { AdminUserListItemDto, Paginated } from '@maple/shared';
+import { AdminResetUserPasswordInputSchema } from '@maple/shared';
 import { usersApi } from '../api/client';
 import { formatDateTime } from '../utils/format';
+import { copyToClipboard } from '../utils/clipboard';
+import { generateRandomPassword } from '../utils/password';
 import Pager from '../components/Pager.vue';
+import Modal from '../components/Modal.vue';
 
 const PAGE_SIZE = 20;
 
@@ -17,6 +21,14 @@ const page = ref(1);
 const loading = ref(false);
 const error = ref<string | null>(null);
 const busyId = ref<string | null>(null);
+
+// ---------- 重置密码弹窗 ----------
+const resetTarget = ref<AdminUserListItemDto | null>(null);
+const newPassword = ref('');
+const resetError = ref<string | null>(null);
+const resetDone = ref<string | null>(null);
+const resetSubmitting = ref(false);
+const copied = ref(false);
 
 async function load(): Promise<void> {
   loading.value = true;
@@ -82,6 +94,57 @@ async function remove(user: AdminUserListItemDto): Promise<void> {
   }
 }
 
+function openReset(user: AdminUserListItemDto): void {
+  resetTarget.value = user;
+  newPassword.value = '';
+  resetError.value = null;
+  resetDone.value = null;
+  copied.value = false;
+}
+
+function closeReset(): void {
+  resetTarget.value = null;
+  newPassword.value = '';
+  resetError.value = null;
+  resetDone.value = null;
+  copied.value = false;
+}
+
+function fillRandomPassword(): void {
+  try {
+    newPassword.value = generateRandomPassword();
+    copied.value = false;
+  } catch (err) {
+    resetError.value = (err as { message?: string }).message ?? '随机密码生成失败，请手动输入';
+  }
+}
+
+async function copyPassword(): Promise<void> {
+  copied.value = await copyToClipboard(newPassword.value);
+}
+
+async function submitReset(): Promise<void> {
+  const target = resetTarget.value;
+  if (!target) return;
+
+  resetError.value = null;
+  const parsed = AdminResetUserPasswordInputSchema.safeParse({ newPassword: newPassword.value });
+  if (!parsed.success) {
+    resetError.value = parsed.error.issues[0]?.message ?? '新密码不合法';
+    return;
+  }
+
+  resetSubmitting.value = true;
+  try {
+    await usersApi.resetPassword(target.id, parsed.data.newPassword);
+    resetDone.value = '密码已重置，该用户所有设备的登录状态已全部失效';
+  } catch (err) {
+    resetError.value = (err as { message?: string }).message ?? '重置失败';
+  } finally {
+    resetSubmitting.value = false;
+  }
+}
+
 onMounted(load);
 </script>
 
@@ -137,6 +200,14 @@ onMounted(load);
                 {{ isDisabled(user) ? '启用' : '禁用' }}
               </button>
               <button
+                class="btn btn-secondary btn-sm action-gap"
+                type="button"
+                :disabled="busyId === user.id"
+                @click="openReset(user)"
+              >
+                重置密码
+              </button>
+              <button
                 class="btn btn-danger btn-sm action-gap"
                 type="button"
                 :disabled="busyId === user.id"
@@ -156,11 +227,70 @@ onMounted(load);
         @update="onPage"
       />
     </template>
+
+    <Modal
+      v-if="resetTarget"
+      :title="`重置「${resetTarget.displayName || resetTarget.username}」的密码`"
+      @close="closeReset"
+    >
+      <p class="muted reset-hint">
+        新密码立即生效，该用户所有设备的登录状态会全部失效，需用新密码重新登录。<br />
+        请把新密码告知用户；用户登录后可在「设置 → 个人资料」里改成只有自己知道的密码。
+      </p>
+      <div v-if="resetError" class="alert alert-error">{{ resetError }}</div>
+      <div v-if="resetDone" class="alert alert-success">{{ resetDone }}</div>
+
+      <div class="field">
+        <label for="reset-pw">新密码（至少 8 位）</label>
+        <input
+          id="reset-pw"
+          v-model="newPassword"
+          type="text"
+          autocomplete="off"
+          maxlength="200"
+          :disabled="resetDone !== null"
+        />
+      </div>
+
+      <div class="toolbar reset-toolbar">
+        <button class="btn btn-secondary btn-sm" type="button" @click="fillRandomPassword">
+          随机生成
+        </button>
+        <button
+          class="btn btn-secondary btn-sm"
+          type="button"
+          :disabled="!newPassword"
+          @click="copyPassword"
+        >
+          {{ copied ? '已复制' : '复制密码' }}
+        </button>
+      </div>
+
+      <template #footer>
+        <button class="btn btn-secondary" type="button" @click="closeReset">关闭</button>
+        <button
+          class="btn"
+          type="button"
+          :disabled="resetSubmitting || resetDone !== null"
+          @click="submitReset"
+        >
+          {{ resetSubmitting ? '提交中…' : '确认重置' }}
+        </button>
+      </template>
+    </Modal>
   </section>
 </template>
 
 <style scoped>
 .action-gap {
   margin-left: 6px;
+}
+
+.reset-hint {
+  margin: 0 0 12px;
+}
+
+.reset-toolbar {
+  margin-bottom: 0;
 }
 </style>
