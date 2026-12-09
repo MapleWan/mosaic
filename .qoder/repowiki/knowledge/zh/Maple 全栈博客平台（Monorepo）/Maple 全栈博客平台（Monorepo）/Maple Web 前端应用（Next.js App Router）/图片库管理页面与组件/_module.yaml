@@ -1,0 +1,10 @@
+schema_version: 1
+module_path: maple/web_frontend/images_library
+title: 图片库管理页面与组件
+scope:
+    - apps/web/app/images/
+    - apps/web/components/images/
+source_files: []
+depends_on: []
+related_to:
+    - path: maple/api_backend/images

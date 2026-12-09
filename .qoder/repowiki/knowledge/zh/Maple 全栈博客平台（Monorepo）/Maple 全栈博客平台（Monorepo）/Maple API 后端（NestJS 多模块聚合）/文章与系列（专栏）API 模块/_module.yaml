@@ -1,0 +1,11 @@
+schema_version: 1
+module_path: maple/api_backend/posts_series
+title: 文章与系列（专栏）API 模块
+scope:
+    - apps/api/src/modules/posts/
+    - apps/api/src/modules/series/
+source_files: []
+depends_on: []
+related_to:
+    - path: maple/admin_frontend
+    - path: maple/web_frontend/posts_content

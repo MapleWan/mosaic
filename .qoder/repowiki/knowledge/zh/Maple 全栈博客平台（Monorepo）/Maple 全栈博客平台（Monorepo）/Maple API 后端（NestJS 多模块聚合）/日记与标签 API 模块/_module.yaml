@@ -1,0 +1,10 @@
+schema_version: 1
+module_path: maple/api_backend/journal_tags
+title: 日记与标签 API 模块
+scope:
+    - apps/api/src/modules/journal/
+    - apps/api/src/modules/tags/
+source_files: []
+depends_on: []
+related_to:
+    - path: maple/web_frontend/journal_management

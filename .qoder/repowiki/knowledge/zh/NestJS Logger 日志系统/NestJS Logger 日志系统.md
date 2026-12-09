@@ -11,52 +11,71 @@ source_files:
     - apps/api/src/modules/images/s3.service.ts
     - apps/api/src/modules/images/images.service.ts
     - apps/api/src/modules/import/import.service.ts
-    - apps/api/package.json
+    - apps/api/src/modules/invitations/invitations.service.ts
+    - apps/api/src/modules/search/search-index.service.ts
+    - apps/api/src/modules/share/share.service.ts
+    - apps/api/src/common/throttle/throttle-guard.integration.spec.ts
 ---
 
 ## 1. 使用的框架与工具
 
-后端 API（`apps/api`）使用 **NestJS 内置的 `@nestjs/common` 提供的 `Logger`** 作为唯一日志输出手段，未引入 Winston、Pino、Bunyan、log4js、Morgan 等第三方日志库。`package.json` 的 dependencies 中仅包含 `@nestjs/common`、`@nestjs/core`、`@nestjs/config`、`@nestjs/platform-express`、`@nestjs/throttler`，无日志相关依赖。
-
-前端（`apps/web` Next.js、`apps/admin` Vue3）未发现任何日志代码；grep 搜索 `console.log/error/warn/info/debug` 在 `apps/api/src/**/*.ts` 和 `apps/admin/src/**/*.ts` 均返回 0 匹配，说明业务层不直接调用 `console.*`。
+- 后端（`apps/api`）使用 **NestJS 内置的 `@nestjs/common` 提供的 `Logger`**，未引入第三方日志库（如 winston、pino、log4js、bunyan）。在 `package.json` 的依赖中不存在任何日志相关包。
+- 前端（`apps/web` Next.js、`apps/admin` Vue3）未发现专门的日志模块；代码中未见集中式 logger 初始化或结构化日志输出。
 
 ## 2. 关键文件
 
-- `apps/api/src/main.ts`：应用启动入口，通过 `new Logger('Bootstrap')` 输出启动信息（端口、trust proxy、限流策略）。
-- `apps/api/src/common/filters/all-exceptions.filter.ts`：全局异常过滤器，使用 `new Logger(AllExceptionsFilter.name)` 记录未处理异常及其堆栈。
-- `apps/api/src/common/prisma/prisma.service.ts`：Prisma 连接服务，使用 `new Logger(PrismaService.name)` 打印连接成功日志。
-- `apps/api/src/modules/images/s3.service.ts`：对象存储初始化，使用 `new Logger(S3Service.name)` 记录 S3 配置缺失、bucket 创建等事件。
-- `apps/api/src/modules/images/images.service.ts`：图片上传/删除流程，使用 `new Logger(ImagesService.name)` 记录 warn/error。
-- `apps/api/src/modules/import/import.service.ts`：导入流程，使用 `new Logger(ImportService.name)` 记录失败项。
+- `apps/api/src/main.ts`：应用启动入口，通过 `new Logger('Bootstrap')` 输出启动信息（端口、trust proxy 状态、全局限流配置）。
+- `apps/api/src/common/filters/all-exceptions.filter.ts`：全局异常过滤器，内部持有 `private readonly logger = new Logger(AllExceptionsFilter.name)`，用于记录未处理异常的堆栈。
+- `apps/api/src/common/prisma/prisma.service.ts`：Prisma 连接后通过 `this.logger.log('Prisma 已连接 PostgreSQL')` 输出连接就绪信息。
+- `apps/api/src/modules/images/s3.service.ts`：对象存储初始化/创建 bucket 时输出 `logger.log` / `logger.error`。
+- `apps/api/src/modules/import/import.service.ts`、`modules/invitations/invitations.service.ts`、`modules/search/search-index.service.ts`、`modules/share/share.service.ts`、`modules/images/images.service.ts`：各业务 service 内均按类名实例化 `Logger` 并调用 `log/warn/error`。
 
 ## 3. 架构与约定
 
-### 3.1 实例化方式
-每个需要日志的类通过 `private readonly logger = new Logger(<ClassName>.name)` 创建独立实例，class name 作为 context 前缀（如 `Bootstrap`、`AllExceptionsFilter`、`PrismaService`、`S3Service`、`ImagesService`、`ImportService`），便于区分来源。
+### 3.1 每个类持有一个 Logger 实例
 
-### 3.2 日志级别
-仅使用 NestJS Logger 的 `log()` / `warn()` / `error()` 三个方法：
-- `log()`：启动信息、连接就绪、bucket 创建等常规事件。
-- `warn()`：可恢复的警告（如导入失败项、S3 配置不完整但降级运行）。
-- `error()`：不可恢复的错误（未处理异常、S3 初始化失败）。
-未见 `debug()` 或自定义 level 的使用。
+所有日志点都遵循同一模式：在类的私有字段上声明
 
-### 3.3 结构化字段
-日志消息以**人类可读字符串**为主，未使用结构化 JSON 字段。部分日志内嵌键值对形式的文本片段（如 `bucket=${this.bucket}`、`请求体超过上限`），但并非结构化数据格式。
+```ts
+private readonly logger = new Logger(SomeClass.name);
+```
 
-### 3.4 错误日志与响应分离
-`all-exceptions.filter.ts` 将异常堆栈写入日志（`this.logger.error(..., stack)`），而 HTTP 响应只返回脱敏后的 `{ statusCode, code, message, details? }` 结构，注释明确“堆栈只写日志，绝不返回给客户端”。这是日志与响应输出的关键边界。
+然后在该类的方法中调用 `this.logger.log(...)` / `this.logger.warn(...)` / `this.logger.error(...)`。这样每条日志的 context 前缀自动带上类名（如 `ImagesService`、`S3Service`、`AllExceptionsFilter`），便于按来源过滤。
 
-### 3.5 无全局配置
-`main.ts` 中未调用 `Logger.setGlobalInstance()` 或 `setGlobalLogLevels()`，也未配置自定义 transport、格式化器或输出目标。因此所有日志默认输出到标准 stderr/stdout，由容器运行时（Docker）收集。
+### 3.2 日志级别的使用约定
+
+| 级别 | 用途 | 示例位置 |
+| --- | --- | --- |
+| `logger.log` | 正常业务流程事件：服务启动、数据库/对象存储就绪、邀请注册成功、bucket 创建完成等 | `main.ts`、`prisma.service.ts`、`s3.service.ts`、`invitations.service.ts` |
+| `logger.warn` | 可恢复/降级场景：导入失败、搜索耗时超阈值、分享 token 冲突重试、并发冲突重试 | `import.service.ts`、`search.service.ts`、`share.service.ts` |
+| `logger.error` | 不可恢复错误：S3 配置缺失、未处理异常（含 stack）、索引构建失败 | `s3.service.ts`、`all-exceptions.filter.ts`、`search-index.service.ts` |
+
+### 3.3 日志内容结构
+
+日志为**纯字符串模板**，无 JSON 结构化字段。消息体通常以中文描述 + 关键变量拼接，例如：
+
+- `Mosaic API 已启动：http://localhost:${port}/api`
+- `对象存储就绪：bucket=${this.bucket}`
+- `未处理异常 ${request?.method ?? '?'} ${request?.url ?? '?'}`
+- `搜索耗时 ${tookMs}ms 超过 300ms 目标：q=${q.slice(0, 50)}`
+
+`error` 调用有时把 `stack` 作为第二个参数传入（`this.logger.error(msg, stack)`），由 NestJS Logger 渲染为堆栈输出。
+
+### 3.4 测试中对 Logger 的抑制
+
+集成测试通过 `createNestApplication({ logger: false })` 关闭默认 logger，避免测试输出污染断言（见 `throttle-guard.integration.spec.ts` 第 83 行）。
+
+### 3.5 前端侧
+
+`apps/web` 与 `apps/admin` 未发现统一的 logger 封装；前端 UI 层未体现结构化日志输出逻辑。
 
 ## 4. 约定与约束
 
-- **不使用 `console.*`**：业务代码统一通过 `Logger` 实例输出，grep 结果确认 `apps/api/src` 下无 `console.log/error/warn/info/debug` 调用。
-- **context 使用 class name**：所有 `new Logger(...)` 传入 `XxxService.name` / `XxxController.name` / `'Bootstrap'`，形成稳定的上下文标识。
-- **异常堆栈不落响应**：`all-exceptions.filter.ts` 第 115-119 行将 `exception.stack` 传给 `logger.error`，响应体仅含 `statusCode/code/message/details`。
-- **无 log level 开关**：未启用 `NODE_ENV` 或环境变量控制日志级别，生产与开发行为一致。
-- **无外部 sink**：未集成文件、ELK、Sentry、CloudWatch 等 sink，日志仅输出到进程 stdout/stderr。
-- **前端无服务端日志**：`apps/web` 与 `apps/admin` 未发现日志代码，日志关注点集中在 NestJS API 侧。
+- **仅使用 NestJS 内置 `Logger`**：仓库未引入任何第三方日志库，所有日志输出均来自 `@nestjs/common` 的 `Logger`。
+- **每个类一个 Logger 实例**：日志上下文通过类名注入，而非全局单例或函数参数传递。
+- **日志内容为人类可读字符串**：未使用结构化 JSON 字段（如 timestamp、level、traceId 等），也未实现自定义 formatter 或 sink。
+- **错误堆栈只写日志不返回客户端**：`all-exceptions.filter.ts` 注释明确说明“未知异常 → 500 INTERNAL_ERROR，堆栈只写日志，绝不返回给客户端”，`catch` 分支中通过 `this.logger.error(...)` 记录堆栈。
+- **生产环境不信任代理**：`main.ts` 中 `TRUST_PROXY` 为空即 `false`，日志会打印出该安全决策（`trust proxy 未启用：忽略 X-Forwarded-For…`）。
+- **测试中显式关闭 logger**：`createNestApplication({ logger: false })` 是测试中的固定写法，避免默认 logger 干扰测试结果。
 
-综上，该仓库的日志系统是 NestJS 内置 `Logger` 的轻量用法：按类实例化、用 class name 做 context、仅 log/warn/error 三级、纯文本消息、无结构化字段、无全局配置、无外部 sink，异常堆栈与 HTTP 响应严格分离。
+综上，本仓库的日志系统是**轻量级、基于 NestJS 内置 Logger 的类级日志**，没有跨进程/跨服务的链路追踪、没有结构化字段、也没有外部 sink 路由。

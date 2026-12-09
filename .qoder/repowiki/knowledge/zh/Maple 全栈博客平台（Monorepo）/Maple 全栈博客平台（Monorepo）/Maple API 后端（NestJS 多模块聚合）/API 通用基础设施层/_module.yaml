@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: maple/api_backend/common_infrastructure
+title: API 通用基础设施层
+scope:
+    - apps/api/src/common/
+    - apps/api/prisma/
+source_files: []
+depends_on: []
+related_to: []

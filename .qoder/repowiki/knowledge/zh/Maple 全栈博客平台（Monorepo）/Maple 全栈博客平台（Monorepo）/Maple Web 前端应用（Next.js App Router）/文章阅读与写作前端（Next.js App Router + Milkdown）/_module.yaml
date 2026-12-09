@@ -1,0 +1,11 @@
+schema_version: 1
+module_path: maple/web_frontend/posts_content
+title: 文章阅读与写作前端（Next.js App Router + Milkdown）
+scope:
+    - apps/web/app/[space]/
+    - apps/web/components/post/
+    - apps/web/components/editor/
+source_files: []
+depends_on: []
+related_to:
+    - path: maple/api_backend/posts_series

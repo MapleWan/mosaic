@@ -1,0 +1,10 @@
+schema_version: 1
+module_path: maple/web_frontend/journal_management
+title: 每日记录（Journal）前端模块
+scope:
+    - apps/web/app/journal/
+    - apps/web/components/journal/
+source_files: []
+depends_on: []
+related_to:
+    - path: maple/api_backend/journal_tags

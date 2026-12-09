@@ -3,13 +3,287 @@ schema_version: 1
 locale: zh-CN
 branch: main
 nodes_managed: true
-exported_at: "2026-12-09T01:32:44Z"
+exported_at: "2026-12-09T02:07:50Z"
 modules:
     "":
-        dir_name: Mosaic 全栈项目根（pnpm monorepo：Next.js 站点 + NestJS API + Vue3 管理后台 + Prisma 数据层）
-        title: Mosaic 全栈项目根（pnpm monorepo：Next.js 站点 + NestJS API + Vue3 管理后台 + Prisma 数据层）
+        dir_name: Maple 全栈博客平台（Monorepo）
+        title: Maple 全栈博客平台（Monorepo）
         scope: []
+        source_files: []
+        children:
+            - maple
+        depends_on: []
+        related_to: []
+    maple:
+        dir_name: Maple 全栈博客平台（Monorepo）
+        title: Maple 全栈博客平台（Monorepo）
+        scope:
+            - .
+            - apps/
+            - packages/
+            - scripts/
+            - deploy/
+            - docker/
+            - docs/
+        source_files: []
+        children:
+            - maple/admin_frontend
+            - maple/api_backend
+            - maple/infra_and_scripts
+            - maple/shared_packages
+            - maple/web_frontend
+        depends_on: []
+        related_to: []
+    maple/admin_frontend:
+        dir_name: Maple 管理后台前端（Vue3 + Vite SPA）
+        title: Maple 管理后台前端（Vue3 + Vite SPA）
+        scope:
+            - apps/admin/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: maple/api_backend/auth_admin
+            - path: maple/api_backend/images
+            - path: maple/api_backend/posts_series
+            - path: maple/api_backend/settings_profile
+            - path: maple/api_backend/spaces_invitations
+            - path: maple/shared_packages
+            - path: maple/web_frontend
+    maple/api_backend:
+        dir_name: Maple API 后端（NestJS 多模块聚合）
+        title: Maple API 后端（NestJS 多模块聚合）
+        scope:
+            - apps/api/
+        source_files: []
+        children:
+            - maple/api_backend/auth_admin
+            - maple/api_backend/common_infrastructure
+            - maple/api_backend/images
+            - maple/api_backend/journal_tags
+            - maple/api_backend/posts_series
+            - maple/api_backend/settings_profile
+            - maple/api_backend/share_search_import
+            - maple/api_backend/spaces_invitations
+        depends_on: []
+        related_to:
+            - path: maple/infra_and_scripts
+            - path: maple/web_frontend
+    maple/api_backend/auth_admin:
+        dir_name: 站点与后台认证及管理员内容管理
+        title: 站点与后台认证及管理员内容管理
+        scope:
+            - apps/api/src/modules/auth/
+            - apps/api/src/modules/admin/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: maple/admin_frontend
+    maple/api_backend/common_infrastructure:
+        dir_name: API 通用基础设施层
+        title: API 通用基础设施层
+        scope:
+            - apps/api/src/common/
+            - apps/api/prisma/
         source_files: []
         children: []
         depends_on: []
         related_to: []
+    maple/api_backend/images:
+        dir_name: 图片资源服务模块（上传_代理_可见性）
+        title: 图片资源服务模块（上传/代理/可见性）
+        scope:
+            - apps/api/src/modules/images/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: maple/admin_frontend
+            - path: maple/web_frontend/images_library
+    maple/api_backend/journal_tags:
+        dir_name: 日记与标签 API 模块
+        title: 日记与标签 API 模块
+        scope:
+            - apps/api/src/modules/journal/
+            - apps/api/src/modules/tags/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: maple/web_frontend/journal_management
+    maple/api_backend/posts_series:
+        dir_name: 文章与系列（专栏）API 模块
+        title: 文章与系列（专栏）API 模块
+        scope:
+            - apps/api/src/modules/posts/
+            - apps/api/src/modules/series/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: maple/admin_frontend
+            - path: maple/web_frontend/posts_content
+    maple/api_backend/settings_profile:
+        dir_name: 站点设置与用户资料管理
+        title: 站点设置与用户资料管理
+        scope:
+            - apps/api/src/modules/settings/
+            - apps/api/src/modules/profile/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: maple/admin_frontend
+            - path: maple/web_frontend/settings_management
+    maple/api_backend/share_search_import:
+        dir_name: 分享、搜索与 Markdown 导入模块
+        title: 分享、搜索与 Markdown 导入模块
+        scope:
+            - apps/api/src/modules/share/
+            - apps/api/src/modules/search/
+            - apps/api/src/modules/import/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: maple/infra_and_scripts
+            - path: maple/web_frontend/search_auth_layout
+            - path: maple/web_frontend/share_public
+    maple/api_backend/spaces_invitations:
+        dir_name: 空间与邀请注册 API
+        title: 空间与邀请注册 API
+        scope:
+            - apps/api/src/modules/spaces/
+            - apps/api/src/modules/invitations/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: maple/admin_frontend
+    maple/infra_and_scripts:
+        dir_name: 部署运维脚本与基础设施镜像
+        title: 部署运维脚本与基础设施镜像
+        scope:
+            - scripts/
+            - deploy/
+            - docker/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: maple/api_backend
+            - path: maple/api_backend/share_search_import
+    maple/shared_packages:
+        dir_name: 前后端共享契约包 (@maple_shared)
+        title: 前后端共享契约包 (@maple/shared)
+        scope:
+            - packages/shared/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: maple/admin_frontend
+            - path: maple/web_frontend/shared_libs
+    maple/web_frontend:
+        dir_name: Maple Web 前端应用（Next.js App Router）
+        title: Maple Web 前端应用（Next.js App Router）
+        scope:
+            - apps/web/
+        source_files: []
+        children:
+            - maple/web_frontend/images_library
+            - maple/web_frontend/journal_management
+            - maple/web_frontend/posts_content
+            - maple/web_frontend/search_auth_layout
+            - maple/web_frontend/settings_management
+            - maple/web_frontend/share_public
+            - maple/web_frontend/shared_libs
+        depends_on: []
+        related_to:
+            - path: maple/admin_frontend
+            - path: maple/api_backend
+    maple/web_frontend/images_library:
+        dir_name: 图片库管理页面与组件
+        title: 图片库管理页面与组件
+        scope:
+            - apps/web/app/images/
+            - apps/web/components/images/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: maple/api_backend/images
+    maple/web_frontend/journal_management:
+        dir_name: 每日记录（Journal）前端模块
+        title: 每日记录（Journal）前端模块
+        scope:
+            - apps/web/app/journal/
+            - apps/web/components/journal/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: maple/api_backend/journal_tags
+    maple/web_frontend/posts_content:
+        dir_name: 文章阅读与写作前端（Next.js App Router + Milkdown）
+        title: 文章阅读与写作前端（Next.js App Router + Milkdown）
+        scope:
+            - apps/web/app/[space]/
+            - apps/web/components/post/
+            - apps/web/components/editor/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: maple/api_backend/posts_series
+    maple/web_frontend/search_auth_layout:
+        dir_name: Web 前端基础 UI、布局与主题系统
+        title: Web 前端基础 UI、布局与主题系统
+        scope:
+            - apps/web/app/search/
+            - apps/web/components/auth/
+            - apps/web/components/layout/
+            - apps/web/components/theme/
+            - apps/web/components/ui/
+            - apps/web/components/markdown/
+            - apps/web/components/social/
+            - apps/web/components/brand/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: maple/api_backend/share_search_import
+    maple/web_frontend/settings_management:
+        dir_name: 用户设置与站点内容管理前端
+        title: 用户设置与站点内容管理前端
+        scope:
+            - apps/web/app/settings/
+            - apps/web/components/settings/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: maple/api_backend/settings_profile
+    maple/web_frontend/share_public:
+        dir_name: 文章分享与邀请注册公开页面
+        title: 文章分享与邀请注册公开页面
+        scope:
+            - apps/web/app/s/
+            - apps/web/app/invite/
+            - apps/web/components/share/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: maple/api_backend/share_search_import
+    maple/web_frontend/shared_libs:
+        dir_name: Web 前端共享工具库
+        title: Web 前端共享工具库
+        scope:
+            - apps/web/lib/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: maple/shared_packages

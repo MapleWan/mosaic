@@ -1,0 +1,16 @@
+schema_version: 1
+module_path: maple/web_frontend/search_auth_layout
+title: Web 前端基础 UI、布局与主题系统
+scope:
+    - apps/web/app/search/
+    - apps/web/components/auth/
+    - apps/web/components/layout/
+    - apps/web/components/theme/
+    - apps/web/components/ui/
+    - apps/web/components/markdown/
+    - apps/web/components/social/
+    - apps/web/components/brand/
+source_files: []
+depends_on: []
+related_to:
+    - path: maple/api_backend/share_search_import

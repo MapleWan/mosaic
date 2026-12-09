@@ -1,0 +1,15 @@
+schema_version: 1
+module_path: maple/admin_frontend
+title: Maple 管理后台前端（Vue3 + Vite SPA）
+scope:
+    - apps/admin/
+source_files: []
+depends_on: []
+related_to:
+    - path: maple/api_backend/auth_admin
+    - path: maple/api_backend/images
+    - path: maple/api_backend/posts_series
+    - path: maple/api_backend/settings_profile
+    - path: maple/api_backend/spaces_invitations
+    - path: maple/shared_packages
+    - path: maple/web_frontend

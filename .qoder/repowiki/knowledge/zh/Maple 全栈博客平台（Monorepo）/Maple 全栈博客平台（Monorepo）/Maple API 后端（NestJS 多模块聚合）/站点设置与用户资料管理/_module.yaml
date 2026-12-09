@@ -1,0 +1,11 @@
+schema_version: 1
+module_path: maple/api_backend/settings_profile
+title: 站点设置与用户资料管理
+scope:
+    - apps/api/src/modules/settings/
+    - apps/api/src/modules/profile/
+source_files: []
+depends_on: []
+related_to:
+    - path: maple/admin_frontend
+    - path: maple/web_frontend/settings_management
