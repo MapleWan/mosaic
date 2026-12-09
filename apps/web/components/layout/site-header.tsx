@@ -45,6 +45,7 @@ import {
 } from "@/components/ui/sheet";
 import { Separator } from "@/components/ui/separator";
 import { signOut as requestSignOut } from "@/lib/api/auth";
+import { SITE_HOME_HREF } from "@/lib/site-home";
 import { cn } from "@/lib/utils";
 import type { SpaceDto, Viewer } from "@maple/shared";
 
@@ -456,9 +457,10 @@ function MobileNav({
             搜索文章…
           </Button>
 
-          {/* 与桌面端同口径：站点主页（社区 feed）与我的空间是两个并列入口 */}
+          {/* 与桌面端同口径：站点主页（社区 feed）与我的空间是两个并列入口。
+             必须带 ?view=site：根路径会按「首页默认打开的页面」重定向到默认空间 / 每日记录 */}
           <Button asChild variant="ghost" className="justify-start gap-2 rounded-full">
-            <Link href="/" onClick={close}>
+            <Link href={SITE_HOME_HREF} onClick={close}>
               <HomeIcon className="size-4" aria-hidden />
               站点主页
             </Link>
@@ -580,9 +582,26 @@ export function SiteHeader({ viewer, spaces, siteName = "Mosaic" }: SiteHeaderPr
       <div className="mx-auto flex h-16 w-full max-w-page items-center gap-2 px-4 sm:px-6">
         <Brand siteName={siteName} />
 
-        {/* 登录后的导航组：我的空间（切换）、我的主页与每日记录并列一级入口 */}
+        {/* 登录后的导航组：站点主页、我的空间（切换）、我的主页与每日记录并列一级入口 */}
         {viewer.authenticated && (
           <div className="ml-2 hidden items-center gap-1 md:flex">
+            {/* 站点主页必须带 ?view=site：根路径会按「首页默认打开的页面」重定向，
+               不带参数的话这个入口会被弹回用户自己的空间 */}
+            <Button
+              asChild
+              variant="ghost"
+              size="sm"
+              aria-label="站点主页"
+              className={cn(
+                "gap-1.5 rounded-full text-muted-foreground hover:text-foreground",
+                pathname === "/" && "bg-accent font-medium text-foreground",
+              )}
+            >
+              <Link href={SITE_HOME_HREF}>
+                <HomeIcon className="size-4 shrink-0" aria-hidden />
+                站点主页
+              </Link>
+            </Button>
             <SpacesMenu
               spaces={mySpaces}
               currentSpace={myCurrentSpace}

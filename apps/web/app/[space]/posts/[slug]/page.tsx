@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { attempt, getPost, getSiteSettingsSafe, getSpace, getTags } from "@/lib/api/public";
 import { formatDate, formatReadingTime } from "@/lib/format";
 import { absoluteUrl, pageMetadata } from "@/lib/seo";
+import { SITE_HOME_HREF } from "@/lib/site-home";
 import { extractToc, readingTime } from "@/lib/toc";
 import { cn } from "@/lib/utils";
 
@@ -88,7 +89,8 @@ export default async function PostPage({ params, searchParams }: PostPageProps) 
   // 直接进入 / 搜索 / 空间页进来时无参数，保持「返回空间」原语义。
   const { from: fromParam } = await searchParams;
   const fromHome = (Array.isArray(fromParam) ? fromParam[0] : fromParam) === "home";
-  const backHref = fromHome ? "/" : `/${spaceSlug}`;
+  // 回站点主页必须带 ?view=site：根路径会按「首页默认打开的页面」重定向到默认空间 / 每日记录
+  const backHref = fromHome ? SITE_HOME_HREF : `/${spaceSlug}`;
   const backSuffix = fromHome ? "?from=home" : "";
 
   const [postResult, spaceResult, tagsResult] = await Promise.all([

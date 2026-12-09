@@ -16,11 +16,12 @@ import {
 } from "@/lib/api/public";
 import { formatNumber } from "@/lib/format";
 import { FALLBACK_SITE_NAME, pageMetadata } from "@/lib/seo";
+import { isSiteHomeView, SITE_HOME_HREF } from "@/lib/site-home";
 
 const PAGE_SIZE = 12;
 
 type HomePageProps = {
-  searchParams: Promise<{ page?: string | string[] }>;
+  searchParams: Promise<{ page?: string | string[]; view?: string | string[] }>;
 };
 
 function readPage(value: string | string[] | undefined): number {
@@ -46,22 +47,27 @@ export async function generateMetadata(): Promise<Metadata> {
 
 /** 首页：所有人的公开文章聚合 feed（匿名与登录口径一致） */
 export default async function HomePage({ searchParams }: HomePageProps) {
+  const { page: pageParam, view: viewParam } = await searchParams;
+  const page = readPage(pageParam);
+  // 显式带 ?view=site 的入口（顶栏「站点主页」等）不按偏好重定向：
+  // 否则把首页设成默认空间 / 每日记录后，社区 feed 就再也进不去了。
+  const forceSiteHome = isSiteHomeView(viewParam);
+
   // 首页默认页面（个人资料里的偏好）：登录用户可能直接进入默认空间或每日记录；
   // 匿名访问、偏好未设置或资料接口不可用时，都留在社区 feed。
-  const profile = await getProfileSafe();
-  if (profile?.homeView === "journal") {
-    redirect("/journal");
-  }
-  if (profile?.homeView === "space") {
-    const target =
-      profile.defaultSpace ?? (await getSpacesSafe()).find((space) => space.canManage);
-    if (target) {
-      redirect(`/${target.slug}`);
+  if (!forceSiteHome) {
+    const profile = await getProfileSafe();
+    if (profile?.homeView === "journal") {
+      redirect("/journal");
+    }
+    if (profile?.homeView === "space") {
+      const target =
+        profile.defaultSpace ?? (await getSpacesSafe()).find((space) => space.canManage);
+      if (target) {
+        redirect(`/${target.slug}`);
+      }
     }
   }
-
-  const { page: pageParam } = await searchParams;
-  const page = readPage(pageParam);
 
   const feedResult = await attempt(getFeed({ page, pageSize: PAGE_SIZE }));
 
@@ -71,7 +77,7 @@ export default async function HomePage({ searchParams }: HomePageProps) {
         <PageError
           error={feedResult.error}
           title="首页暂时打不开"
-          retryHref="/"
+          retryHref={forceSiteHome ? SITE_HOME_HREF : "/"}
           description={
             feedResult.error.code === "NETWORK_ERROR"
               ? "首页需要聚合数据才能渲染。请确认 API 已启动，然后刷新重试。"
@@ -87,6 +93,8 @@ export default async function HomePage({ searchParams }: HomePageProps) {
   const buildHref = (target: number) => {
     const query = new URLSearchParams();
     if (target > 1) query.set("page", String(target));
+    // 翻页必须延续 ?view=site，否则第 2 页起又会被偏好重定向打回空间
+    if (forceSiteHome) query.set("view", "site");
     const qs = query.toString();
     return `/${qs ? `?${qs}` : ""}`;
   };

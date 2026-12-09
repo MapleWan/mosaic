@@ -21,6 +21,7 @@ import {
 } from "@/lib/api/public";
 import { formatNumber } from "@/lib/format";
 import { pageMetadata } from "@/lib/seo";
+import { SITE_HOME_HREF } from "@/lib/site-home";
 import { cn } from "@/lib/utils";
 import { checkSocialLinkUrl } from "@maple/shared";
 
@@ -268,7 +269,7 @@ export default async function ProfilePage({ params, searchParams }: ProfilePageP
                 }}
                 emptyTitle="还没有公开文章"
                 emptyDescription={
-                  <Link href="/" className="underline decoration-primary/40 underline-offset-4">
+                  <Link href={SITE_HOME_HREF} className="underline decoration-primary/40 underline-offset-4">
                     去看看社区里的其他文章
                   </Link>
                 }
