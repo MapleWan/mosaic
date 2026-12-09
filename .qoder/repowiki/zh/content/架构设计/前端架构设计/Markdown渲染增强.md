@@ -11,6 +11,8 @@
 - [rehype-normalize-code-lang.ts](file://apps/web/lib/rehype-normalize-code-lang.ts)
 - [editor-markdown-preview.tsx](file://apps/web/components/editor/markdown-preview.tsx)
 - [settings-markdown-preview.tsx](file://apps/web/components/settings/markdown-preview.tsx)
+- [globals.css](file://apps/web/app/globals.css)
+- [profile-page.tsx](file://apps/web/app/u/[username]/page.tsx)
 </cite>
 
 ## 目录
@@ -54,6 +56,8 @@ Markdown 渲染相关代码集中在 `apps/web` 中，分为「组件层」和�
 | lib 层 | `apps/web/lib/rehype-normalize-code-lang.ts` | 代码语言类名小写归一化 |
 | lib 层 | `apps/web/lib/rehype-mermaid-block.ts` | 把 mermaid 代码块改写为自定义节点 |
 | lib 层 | `apps/web/lib/rehype-normalize-breaks.ts` | 把残留换行标签替换为真实 br 元素 |
+| 样式层 | `apps/web/app/globals.css` | prose-maple 主题、`.prose-wide`、`.prose-full`、`.prose-journal` 等宽度变体 |
+| 页面层 | `apps/web/app/u/[username]/page.tsx` | 个人主页，在「关于我」区块使用 `.prose-full` 铺满显示 |
 
 ```mermaid
 graph TB
@@ -61,6 +65,7 @@ subgraph "Markdown 渲染层"
 Renderer["阅读页渲染器<br/>MarkdownRenderer"]
 EditorPreview["写作页预览<br/>MarkdownPreview"]
 SettingsPreview["设置页预览<br/>SettingsMarkdownPreview"]
+ProfilePage["个人主页<br/>ProfilePage"]
 end
 subgraph "rehype 插件链"
 NormalizeLang["代码语言归一化"]
@@ -77,6 +82,11 @@ ImageHandler["图片处理"]
 TableHandler["表格处理"]
 HeadingHandlers["标题锚点"]
 end
+subgraph "CSS 宽度变体"
+ProseWide[".prose-wide<br/>54rem"]
+ProseFull[".prose-full<br/>none"]
+ProseJournal[".prose-journal<br/>紧凑卡片"]
+end
 Renderer --> NormalizeLang
 Renderer --> MermaidBlockPlugin
 Renderer --> NormalizeBreaks
@@ -92,18 +102,24 @@ SettingsPreview --> MermaidBlockPlugin
 SettingsPreview --> NormalizeBreaks
 SettingsPreview --> Slug
 SettingsPreview --> PrettyCode
-PrettyCode --> CodeBlock
+ProfilePage --> Renderer
+Renderer --> CodeBlock
 MermaidBlockPlugin --> MermaidComponent
 Renderer --> LinkHandler
 Renderer --> ImageHandler
 Renderer --> TableHandler
 Renderer --> HeadingHandlers
+Renderer --> ProseWide
+Renderer --> ProseFull
+Renderer --> ProseJournal
 ```
 
 **图示来源**
 - [markdown-renderer.tsx:1-167](file://apps/web/components/markdown/markdown-renderer.tsx#L1-L167)
 - [editor-markdown-preview.tsx:1-165](file://apps/web/components/editor/markdown-preview.tsx#L1-L165)
 - [settings-markdown-preview.tsx:1-39](file://apps/web/components/settings/markdown-preview.tsx#L1-L39)
+- [profile-page.tsx:283-295](file://apps/web/app/u/[username]/page.tsx#L283-L295)
+- [globals.css:1059-1071](file://apps/web/app/globals.css#L1059-L1071)
 - [rehype-normalize-code-lang.ts:1-61](file://apps/web/lib/rehype-normalize-code-lang.ts#L1-L61)
 - [rehype-mermaid-block.ts:1-57](file://apps/web/lib/rehype-mermaid-block.ts#L1-L57)
 - [rehype-normalize-breaks.ts:1-40](file://apps/web/lib/rehype-normalize-breaks.ts#L1-L40)
@@ -112,6 +128,7 @@ Renderer --> HeadingHandlers
 - [markdown-renderer.tsx:1-167](file://apps/web/components/markdown/markdown-renderer.tsx#L1-L167)
 - [editor-markdown-preview.tsx:1-165](file://apps/web/components/editor/markdown-preview.tsx#L1-L165)
 - [settings-markdown-preview.tsx:1-39](file://apps/web/components/settings/markdown-preview.tsx#L1-L39)
+- [profile-page.tsx:283-295](file://apps/web/app/u/[username]/page.tsx#L283-L295)
 
 ## 核心组件
 
@@ -185,9 +202,19 @@ Mermaid 图表组件承担解析、主题跟随、失败回退与全屏预览四
 **章节来源**
 - [settings-markdown-preview.tsx:1-39](file://apps/web/components/settings/markdown-preview.tsx#L1-L39)
 
+### 个人主页「关于我」布局对齐
+
+个人主页的「关于我」区块由 `ProfilePage` 渲染，调用 `MarkdownRenderer` 展示 `profile.aboutMd`。为了让这段 Markdown 内容与同页的公开空间卡片、文章列表左右对齐，模板传入 `className="prose-full"`，配合全局样式中的 `.prose-maple.prose-full { max-width: none; }`，使正文不再受 `prose-maple` 默认的 `max-width: 44rem` 限制，从而在 `max-w-page = 86rem` 的宽容器中铺满显示。
+
+这一做法与文章详情页使用的 `.prose-wide`（`max-width: 54rem`）形成互补：前者适合单篇长文，后者适合嵌入在更宽页面骨架中的简介段落。两者都通过双类名提高特异性，确保覆盖 Tailwind Typography 插件自身的 `max-width`。
+
+**章节来源**
+- [profile-page.tsx:283-295](file://apps/web/app/u/[username]/page.tsx#L283-L295)
+- [globals.css:1059-1071](file://apps/web/app/globals.css#L1059-L1071)
+
 ## 架构总览
 
-下图展示 Markdown 从字符串到 DOM 的完整流程，以及三处消费端如何共享同一套插件与组件映射。
+下图展示 Markdown 从字符串到 DOM 的完整流程，以及三处消费端如何共享同一套插件与组件映射，同时说明 CSS 宽度变体如何作用于渲染结果。
 
 ```mermaid
 sequenceDiagram
@@ -198,13 +225,15 @@ participant Plugins as "rehype 插件链"
 participant Components as "components 组件表"
 participant Mermaid as "MermaidBlock"
 participant Code as "CodeBlock"
-Content->>Renderer : 传入 content
+participant Styles as "prose-maple 宽度变体"
+Content->>Renderer : 传入 content + className
 Renderer->>Plugins : remarkGfm + 代码语言归一化 + mermaid 改写 + 换行归一化 + slug + 语法高亮
 Plugins-->>Components : 产出 hast 节点
 Components-->>Code : pre 映射到代码块容器
 Components-->>Mermaid : mermaid-block 映射到图表组件
 Components-->>Renderer : a / img / table / h1-h4 映射
-Renderer-->>Content : 输出 HTML
+Renderer-->>Styles : 应用 .prose-maple + .prose-wide/.prose-full/.prose-journal
+Styles-->>Content : 输出 HTML
 Content->>Hooks : 传入 content
 Hooks->>Plugins : 相同插件链
 Hooks-->>Components : 相同组件映射
@@ -215,6 +244,7 @@ Hooks-->>Content : 输出 HTML
 - [markdown-renderer.tsx:140-167](file://apps/web/components/markdown/markdown-renderer.tsx#L140-L167)
 - [editor-markdown-preview.tsx:133-165](file://apps/web/components/editor/markdown-preview.tsx#L133-L165)
 - [rehype-mermaid-block.ts:53-57](file://apps/web/lib/rehype-mermaid-block.ts#L53-L57)
+- [globals.css:1059-1071](file://apps/web/app/globals.css#L1059-L1071)
 
 ## 关键组件详解
 
@@ -319,6 +349,23 @@ Silent --> Idle
 - [markdown-renderer.tsx:45-131](file://apps/web/components/markdown/markdown-renderer.tsx#L45-L131)
 - [editor-markdown-preview.tsx:41-127](file://apps/web/components/editor/markdown-preview.tsx#L41-L127)
 
+### prose-maple 宽度变体
+
+Tailwind Typography 插件会为 `.prose-maple` 注入默认 `max-width: 44rem`，适合编辑器与预览场景。项目在此基础上扩展出三种宽度变体，均通过双类名提升特异性，覆盖插件自身规则：
+
+| 类名组合 | max-width | 适用场景 |
+|---|---|---|
+| `.prose-maple` | `44rem` | 编辑器、设置页预览、嵌入式短文本 |
+| `.prose-maple.prose-wide` | `54rem` | 文章详情页正文 |
+| `.prose-maple.prose-full` | `none` | 个人主页「关于我」等嵌在 `max-w-page = 86rem` 容器中的正文 |
+| `.prose-maple.prose-journal` | `none` | 每日记录工作日志卡片，字号与间距进一步收紧 |
+
+其中 `.prose-full` 是本次更新的重点：它让「关于我」段落与同页的公开空间卡片、文章列表保持左右对齐，不再出现右侧留白。
+
+**章节来源**
+- [globals.css:1059-1071](file://apps/web/app/globals.css#L1059-L1071)
+- [profile-page.tsx:283-295](file://apps/web/app/u/[username]/page.tsx#L283-L295)
+
 ## 依赖关系分析
 
 ```mermaid
@@ -338,6 +385,8 @@ SettingsPreview --> CodeBlock
 SettingsPreview --> RehypeMermaid
 SettingsPreview --> RehypeBreaks
 SettingsPreview --> RehypeLang
+ProfilePage["u/[username]/page.tsx"] --> Renderer
+Renderer --> GlobalStyles["globals.css<br/>.prose-maple/.prose-full"]
 MermaidBlock --> Theme["theme.ts"]
 MermaidBlock --> Dialog["ui/dialog.tsx"]
 MermaidBlock --> Button["ui/button.tsx"]
@@ -348,6 +397,8 @@ MermaidBlock --> Button["ui/button.tsx"]
 - [editor-markdown-preview.tsx:1-165](file://apps/web/components/editor/markdown-preview.tsx#L1-L165)
 - [settings-markdown-preview.tsx:1-39](file://apps/web/components/settings/markdown-preview.tsx#L1-L39)
 - [mermaid-block.tsx:1-275](file://apps/web/components/markdown/mermaid-block.tsx#L1-L275)
+- [profile-page.tsx:283-295](file://apps/web/app/u/[username]/page.tsx#L283-L295)
+- [globals.css:1059-1071](file://apps/web/app/globals.css#L1059-L1071)
 
 ### 耦合与内聚
 
@@ -355,11 +406,13 @@ MermaidBlock --> Button["ui/button.tsx"]
 - **低耦合**：插件只操作 hast 树，不关心 React 组件；组件只消费 hast 节点，不关心解析细节。
 - **共享契约**：`mermaid-block` 作为虚拟节点名称，是 lib 层与组件层的隐式契约。
 - **重复风险**：三处预览/渲染都维护了相同的 pretty-code 配置与 components 表，存在轻微重复。若未来要新增链接策略或图片策略，需要同步三处。
+- **样式扩展点**：`.prose-maple` 及其宽度变体集中定义在 `globals.css`，新增正文宽度需求时只需追加双类名规则，无需改动渲染逻辑。
 
 **章节来源**
 - [markdown-renderer.tsx:1-167](file://apps/web/components/markdown/markdown-renderer.tsx#L1-L167)
 - [editor-markdown-preview.tsx:1-165](file://apps/web/components/editor/markdown-preview.tsx#L1-L165)
 - [settings-markdown-preview.tsx:1-39](file://apps/web/components/settings/markdown-preview.tsx#L1-L39)
+- [globals.css:1059-1071](file://apps/web/app/globals.css#L1059-L1071)
 
 ## 性能与体积考量
 
@@ -386,6 +439,7 @@ Mermaid 体积较大，组件使用模块级延迟加载，只有首次遇到 me
 - 如果站点大量使用 mermaid，可考虑预加载或按路由拆分。
 - 如果预览输入频率很高，可考虑对 mermaid 源码做防抖后再解析。
 - 如果三处组件表长期一致，可抽取公共配置对象，降低重复维护成本。
+- 如果未来新增更多正文宽度变体，可考虑把 `.prose-wide`、`.prose-full`、`.prose-journal` 抽象为统一的 prose 配置，减少散落的 CSS 规则。
 
 [本节为通用性能建议，不直接分析具体文件，故不提供章节来源]
 
@@ -440,14 +494,27 @@ Mermaid 体积较大，组件使用模块级延迟加载，只有首次遇到 me
 **章节来源**
 - [code-block.tsx:30-41](file://apps/web/components/markdown/code-block.tsx#L30-L41)
 
+### 「关于我」正文未铺满
+
+如果个人主页「关于我」段落仍然偏窄，请确认：
+
+- `MarkdownRenderer` 是否传入了 `className="prose-full"`。
+- 全局样式中 `.prose-maple.prose-full` 是否生效，且未被其他更高特异性的规则覆盖。
+- 外层容器是否使用了 `max-w-page`（`86rem`），否则铺满效果不明显。
+
+**章节来源**
+- [profile-page.tsx:283-295](file://apps/web/app/u/[username]/page.tsx#L283-L295)
+- [globals.css:1059-1071](file://apps/web/app/globals.css#L1059-L1071)
+
 ## 结论
 
-这套 Markdown 渲染增强方案以「插件链 + 组件映射」为核心，实现了阅读页、写作页预览、设置页预览三处共享同一渲染行为的目标。其优势在于：
+这套 Markdown 渲染增强方案以「插件链 + 组件映射 + CSS 宽度变体」为核心，实现了阅读页、写作页预览、设置页预览三处共享同一渲染行为的目标，并通过 `.prose-wide`、`.prose-full`、`.prose-journal` 三类变体覆盖不同容器的正文宽度需求。其优势在于：
 
 - 插件职责单一，顺序明确，便于理解与维护。
 - 自定义节点通过 hast 改写与 components 表映射，扩展成本低。
 - Mermaid 按需加载、失败回退源码，兼顾体积与健壮性。
 - 代码块统一提供复制能力，提升可读性。
+- prose-maple 宽度变体集中管理，新增布局需求时无需改动渲染逻辑。
 
 需要注意的风险是：三处渲染器各自维护 pretty-code 配置与 components 表，存在重复。若未来链接策略、图片策略或表格策略发生变化，需要同步更新多处。建议在后续迭代中抽取公共配置对象，进一步降低重复与漂移风险。
 
