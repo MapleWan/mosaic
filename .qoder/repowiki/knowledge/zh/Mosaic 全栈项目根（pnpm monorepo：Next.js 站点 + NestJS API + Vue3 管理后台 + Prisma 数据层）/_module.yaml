@@ -1,0 +1,7 @@
+schema_version: 1
+module_path: ""
+title: Mosaic 全栈项目根（pnpm monorepo：Next.js 站点 + NestJS API + Vue3 管理后台 + Prisma 数据层）
+scope: []
+source_files: []
+depends_on: []
+related_to: []

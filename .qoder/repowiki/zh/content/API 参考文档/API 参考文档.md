@@ -17,6 +17,8 @@
 - [share.controller.ts](file://apps/api/src/modules/share/share.controller.ts)
 - [admin-auth.controller.ts](file://apps/api/src/modules/admin/admin-auth.controller.ts)
 - [admin-settings.controller.ts](file://apps/api/src/modules/admin/admin-settings.controller.ts)
+- [admin-users.controller.ts](file://apps/api/src/modules/admin/admin-users.controller.ts)
+- [admin.service.ts](file://apps/api/src/modules/admin/admin.service.ts)
 - [admin-session.service.ts](file://apps/api/src/common/admin-auth/admin-session.service.ts)
 - [admin-cookies.ts](file://apps/api/src/common/admin-auth/admin-cookies.ts)
 - [admin.ts](file://packages/shared/src/admin.ts)
@@ -25,10 +27,10 @@
 
 ## 更新摘要
 **变更内容**   
-- 新增管理员认证接口章节，记录 `/admin/auth` 下的独立会话登录流程。
-- 新增管理员站点设置接口章节，记录 `/admin/settings` 与 `/admin/about` 的写入端点。
-- 更新站点设置接口说明，明确主站只保留公开读取，写入迁移至管理员端点。
-- 补充管理员会话 Cookie、CSRF 复用机制与安全策略说明。
+- 新增管理员用户密码重置接口说明，记录 `PATCH /admin/users/:id/password` 的权限、请求体与响应语义。
+- 补充 `AdminResetUserPasswordInputSchema` 中 `newPassword` 的长度约束：最少 8 位、最多 200 位。
+- 说明该接口的安全语义：不校验旧密码，重置后目标用户全部会话立即失效。
+- 在管理员用户管理章节中补充该端点与其他用户管理端点的统一描述。
 
 ## 目录
 1. [简介](#简介)
@@ -43,14 +45,15 @@
 10. [搜索接口](#搜索接口)
 11. [站点设置接口](#站点设置接口)
 12. [管理员站点设置接口](#管理员站点设置接口)
-13. [导入接口](#导入接口)
-14. [分享接口](#分享接口)
-15. [限流与安全策略](#限流与安全策略)
-16. [错误码与异常处理](#错误码与异常处理)
-17. [幂等性与事务说明](#幂等性与事务说明)
-18. [版本兼容性与部署要点](#版本兼容性与部署要点)
-19. [故障排查指南](#故障排查指南)
-20. [结论](#结论)
+13. [管理员用户管理接口](#管理员用户管理接口)
+14. [导入接口](#导入接口)
+15. [分享接口](#分享接口)
+16. [限流与安全策略](#限流与安全策略)
+17. [错误码与异常处理](#错误码与异常处理)
+18. [幂等性与事务说明](#幂等性与事务说明)
+19. [版本兼容性与部署要点](#版本兼容性与部署要点)
+20. [故障排查指南](#故障排查指南)
+21. [结论](#结论)
 
 ## 简介
 本 API 参考文档面向调用方，完整记录 Mosaic 写作与发布系统的 RESTful 接口。系统同时承载公开博客与私人写作空间：匿名访客只能访问公开空间中的公开文章；站长登录后解锁私密内容、草稿与编辑能力；私密文章可生成带密码与有效期的独立分享链接。
@@ -507,6 +510,75 @@ Services --> Storage["RustFS S3 存储"]
 - [site.ts:170-188](file://packages/shared/src/site.ts#L170-L188)
 - [admin.ts:97-101](file://packages/shared/src/admin.ts#L97-L101)
 
+## 管理员用户管理接口
+管理员用户管理接口位于 `/api/admin/users`，受 `AdminAuthGuard` 保护，仅管理员会话可访问。该控制器提供用户列表、禁用启用、密码重置与删除能力。
+
+| 方法 | URL | 权限 | 说明 |
+|---|---|---|---|
+| GET | `/api/admin/users` | 需要管理员会话 | 分页列出站点用户，支持按用户名或昵称模糊搜索。 |
+| PATCH | `/api/admin/users/:id/disable` | 需要管理员会话 | 禁用用户；禁用同时清空该用户全部会话。 |
+| PATCH | `/api/admin/users/:id/enable` | 需要管理员会话 | 启用用户。 |
+| PATCH | `/api/admin/users/:id/password` | 需要管理员会话 | 管理员直接指定新密码，不校验旧密码；重置后目标用户全部会话失效。 |
+| DELETE | `/api/admin/users/:id` | 需要管理员会话 | 删除用户；名下仍有空间或图片时返回 409，不做级联删除。 |
+
+### GET `/api/admin/users`
+- 查询参数：
+  - `page`：页码，整数，范围 1 到 1000，默认 1。
+  - `pageSize`：每页数量，整数，范围 1 到 50，默认 20。
+  - `q`：可选的用户名或昵称模糊搜索，去空白后最长 64 字符。
+- 响应：分页对象，元素为 `AdminUserListItemDto`，包含用户 ID、用户名、显示名、创建时间、禁用时间与资源计数。
+
+### PATCH `/api/admin/users/:id/disable`
+- 作用：禁用用户。
+- 权限：需要管理员会话。
+- 行为：将用户标记为禁用，并删除该用户的全部会话，使现有登录态立即失效。
+- 响应：更新后的用户项对象。
+
+### PATCH `/api/admin/users/:id/enable`
+- 作用：启用用户。
+- 权限：需要管理员会话。
+- 行为：清除禁用时间，恢复用户正常登录能力。
+- 响应：更新后的用户项对象。
+
+### PATCH `/api/admin/users/:id/password`
+- 作用：管理员重置站点用户密码。
+- 权限：需要管理员会话。
+- 请求体：
+  - `newPassword`：新密码，字符串，最少 8 位，最多 200 位。
+  - 输入由 `AdminResetUserPasswordInputSchema` 校验，非法时返回 400。
+- 行为：
+  - 不校验旧密码，管理员可直接指定新密码。
+  - 使用服务端哈希算法生成密码哈希。
+  - 更新用户密码后，删除该用户全部会话，使所有设备登录状态立即失效。
+- 响应：`{ ok: true }`。
+- 典型用途：用户忘记密码、首次交付账号、强制下线可疑会话。
+
+```mermaid
+flowchart TD
+Start["管理员发起密码重置"] --> Auth["校验管理员会话"]
+Auth --> Validate["校验 newPassword：8 至 200 位"]
+Validate --> Hash["服务端计算密码哈希"]
+Hash --> Update["更新用户密码哈希"]
+Update --> Invalidate["删除该用户全部会话"]
+Invalidate --> Return["返回 { ok: true }"]
+```
+
+**图表来源**
+- [admin-users.controller.ts:50-63](file://apps/api/src/modules/admin/admin-users.controller.ts#L50-L63)
+- [admin.service.ts:98-112](file://apps/api/src/modules/admin/admin.service.ts#L98-L112)
+- [admin.ts:30-37](file://packages/shared/src/admin.ts#L30-L37)
+
+### DELETE `/api/admin/users/:id`
+- 作用：删除用户。
+- 权限：需要管理员会话。
+- 响应：204 无内容。
+- 错误：用户名下仍有空间或图片时返回 409，不会级联删除资源。
+
+**章节来源**
+- [admin-users.controller.ts:24-71](file://apps/api/src/modules/admin/admin-users.controller.ts#L24-L71)
+- [admin.service.ts:85-112](file://apps/api/src/modules/admin/admin.service.ts#L85-L112)
+- [admin.ts:30-57](file://packages/shared/src/admin.ts#L30-L57)
+
 ## 导入接口
 导入接口支持将 Markdown 文件批量导入为草稿文章。
 
@@ -666,6 +738,8 @@ ShareService-->>Client : "返回分享文章"
 - 删除文章：级联清理分享链接与标签关联。
 - 删除系列：文章外键置空。
 - 删除空间：空间内仍有文章时拒绝删除。
+- 禁用用户：禁用时同步删除该用户全部会话。
+- 重置用户密码：不校验旧密码，重置后立即删除该用户全部会话。
 
 ```mermaid
 flowchart TD
@@ -683,11 +757,13 @@ Commit --> |否| HandleError["返回冲突或错误"]
 - [posts.controller.ts:88-129](file://apps/api/src/modules/posts/posts.controller.ts#L88-L129)
 - [series.controller.ts:73-79](file://apps/api/src/modules/series/series.controller.ts#L73-L79)
 - [spaces.controller.ts:74-80](file://apps/api/src/modules/spaces/spaces.controller.ts#L74-L80)
+- [admin.service.ts:85-112](file://apps/api/src/modules/admin/admin.service.ts#L85-L112)
 
 **章节来源**
 - [posts.controller.ts:88-129](file://apps/api/src/modules/posts/posts.controller.ts#L88-L129)
 - [series.controller.ts:73-79](file://apps/api/src/modules/series/series.controller.ts#L73-L79)
 - [spaces.controller.ts:74-80](file://apps/api/src/modules/spaces/spaces.controller.ts#L74-L80)
+- [admin.service.ts:85-112](file://apps/api/src/modules/admin/admin.service.ts#L85-L112)
 
 ## 版本兼容性与部署要点
 
@@ -695,6 +771,7 @@ Commit --> |否| HandleError["返回冲突或错误"]
 - 共享契约：请求与响应类型由 `packages/shared` 定义，前后端共同维护。
 - 搜索查询长度：本地控制器比共享 schema 更严格，但不改变共享契约上限，避免影响旧调用方。
 - 站点设置：PATCH `/settings` 与共享契约保持一致，额外补充 `aboutMd` 长度上限。
+- 管理员用户密码重置：`AdminResetUserPasswordInputSchema.newPassword` 要求 8 至 200 位，调用方应遵循该约束。
 
 ### 部署要点
 - 端口：
@@ -717,6 +794,7 @@ Commit --> |否| HandleError["返回冲突或错误"]
 - [search.controller.ts:8-16](file://apps/api/src/modules/search/search.controller.ts#L8-L16)
 - [site.controller.ts:13-21](file://apps/api/src/modules/settings/site.controller.ts#L13-L21)
 - [README.md:82-117](file://README.md#L82-L117)
+- [admin.ts:30-37](file://packages/shared/src/admin.ts#L30-L37)
 
 ## 故障排查指南
 
@@ -736,15 +814,21 @@ Commit --> |否| HandleError["返回冲突或错误"]
 - 409 冲突：
   - 原因：公开文章生成分享、草稿切换可见性、空间仍有文章。
   - 解决：调整资源状态后再操作。
+- 400 管理员用户密码重置失败：
+  - 原因：`newPassword` 少于 8 位或多于 200 位。
+  - 解决：按 `AdminResetUserPasswordInputSchema` 调整密码长度。
 
 ### 调试建议
 - 使用健康检查接口确认服务状态。
 - 查看日志中关于 `trust proxy` 与限流的提示。
 - 在容器环境中确认 Cookie 的 `Secure` 属性与浏览器行为差异。
+- 管理员重置用户密码后，目标用户所有设备登录态应立即失效；若仍保持登录，请检查会话清理逻辑与服务端会话存储。
 
 **章节来源**
 - [README.md:65-81](file://README.md#L65-L81)
 - [main.ts:52-59](file://apps/api/src/main.ts#L52-L59)
+- [admin.ts:30-37](file://packages/shared/src/admin.ts#L30-L37)
+- [admin.service.ts:98-112](file://apps/api/src/modules/admin/admin.service.ts#L98-L112)
 
 ## 结论
-本 API 参考文档覆盖了认证、管理员认证、空间、内容、标签、系列、图片、搜索、站点设置、管理员站点设置、导入与分享等核心接口。系统在安全性、限流、可见性与幂等方面提供了完整保障。调用方应遵循共享契约、正确携带 CSRF 与会话 Cookie，并根据限流策略合理设计请求节奏。
+本 API 参考文档覆盖了认证、管理员认证、空间、内容、标签、系列、图片、搜索、站点设置、管理员站点设置、管理员用户管理、导入与分享等核心接口。系统在安全性、限流、可见性与幂等方面提供了完整保障。调用方应遵循共享契约、正确携带 CSRF 与会话 Cookie，并根据限流策略合理设计请求节奏。管理员用户密码重置接口适合在用户忘记密码或需要强制下线时使用，调用时应保证新密码满足 8 至 200 位的长度约束。
