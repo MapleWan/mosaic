@@ -64,6 +64,9 @@ model User {
   /// 首页默认打开的页面
   homeView       HomeView @default(site) @map("home_view")
 
+  /// 管理员重置密码后置 true：用户必须自行设置新密码（前端弹出不可关闭的改密弹窗）
+  mustChangePassword Boolean @default(false) @map("must_change_password")
+
   @@map("users")
 }
 

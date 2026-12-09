@@ -50,6 +50,7 @@ export class AuthService {
         defaultSpaceId: true,
         passwordHash: true,
         disabledAt: true,
+        mustChangePassword: true,
       },
     });
 
@@ -128,7 +129,8 @@ export class AuthService {
 
     await this.prisma.user.update({
       where: { id: user.id },
-      data: { passwordHash },
+      // 改完密码即解除「必须改密」状态（管理员重置后置的标记）
+      data: { passwordHash, mustChangePassword: false },
     });
 
     if (currentSessionId) {

@@ -6,6 +6,7 @@ import { NavProgressProvider, TopProgressBar } from "@/components/layout/nav-pro
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
 import { SkipLink } from "@/components/layout/skip-link";
+import { MustChangePasswordDialog } from "@/components/auth/must-change-password-dialog";
 import { ThemeProvider } from "@/components/theme/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -85,6 +86,8 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
               </main>
               <BackToTop />
               <SiteFooter siteName={siteName} tagline={tagline} viewer={viewer} />
+              {/* 管理员重置密码后：临时密码用户被不可关闭的弹窗强制改密 */}
+              <MustChangePasswordDialog required={viewer.user?.mustChangePassword === true} />
             </TooltipProvider>
           </NavProgressProvider>
           <Toaster position="top-center" closeButton />

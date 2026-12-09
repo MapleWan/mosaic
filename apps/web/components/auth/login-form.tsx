@@ -7,6 +7,7 @@ import { Loader2Icon, LockKeyholeIcon, TriangleAlertIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PasswordInput } from "@/components/ui/password-input";
 import {
   ApiClientError,
   CSRF_HEADER,
@@ -90,10 +91,9 @@ export function LoginForm({ next }: LoginFormProps) {
 
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="login-password">密码</Label>
-        <Input
+        <PasswordInput
           id="login-password"
           name="password"
-          type="password"
           autoComplete="current-password"
           required
           disabled={pending}

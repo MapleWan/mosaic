@@ -63,7 +63,7 @@ export class SessionService {
         id: true,
         userId: true,
         expiresAt: true,
-        user: { select: { id: true, username: true, displayName: true, avatarImageId: true, defaultSpaceId: true, disabledAt: true } },
+        user: { select: { id: true, username: true, displayName: true, avatarImageId: true, defaultSpaceId: true, disabledAt: true, mustChangePassword: true } },
       },
     });
 

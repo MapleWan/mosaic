@@ -6,6 +6,7 @@
 import { ref } from 'vue';
 import { AdminChangePasswordInputSchema } from '@maple/shared';
 import { authApi } from '../api/client';
+import PasswordInput from '../components/PasswordInput.vue';
 import { authState } from '../state/auth';
 
 const currentPassword = ref('');
@@ -57,10 +58,9 @@ async function onSubmit(): Promise<void> {
 
       <div class="field">
         <label for="cur-pw">当前密码</label>
-        <input
+        <PasswordInput
           id="cur-pw"
           v-model="currentPassword"
-          type="password"
           autocomplete="current-password"
           maxlength="200"
           required
@@ -68,10 +68,9 @@ async function onSubmit(): Promise<void> {
       </div>
       <div class="field">
         <label for="new-pw">新密码（至少 8 位）</label>
-        <input
+        <PasswordInput
           id="new-pw"
           v-model="newPassword"
-          type="password"
           autocomplete="new-password"
           maxlength="200"
           required
@@ -79,10 +78,9 @@ async function onSubmit(): Promise<void> {
       </div>
       <div class="field">
         <label for="confirm-pw">确认新密码</label>
-        <input
+        <PasswordInput
           id="confirm-pw"
           v-model="confirmPassword"
-          type="password"
           autocomplete="new-password"
           maxlength="200"
           required

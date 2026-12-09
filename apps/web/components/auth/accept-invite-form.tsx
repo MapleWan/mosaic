@@ -7,6 +7,7 @@ import { Loader2Icon, TriangleAlertIcon, UserPlusIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PasswordInput } from "@/components/ui/password-input";
 import {
   ApiClientError,
   CSRF_HEADER,
@@ -107,10 +108,9 @@ export function AcceptInviteForm({ token }: AcceptInviteFormProps) {
 
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="invite-password">密码</Label>
-        <Input
+        <PasswordInput
           id="invite-password"
           name="password"
-          type="password"
           autoComplete="new-password"
           required
           disabled={pending}
@@ -122,10 +122,9 @@ export function AcceptInviteForm({ token }: AcceptInviteFormProps) {
 
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="invite-confirm">确认密码</Label>
-        <Input
+        <PasswordInput
           id="invite-confirm"
           name="confirm"
-          type="password"
           autoComplete="new-password"
           required
           disabled={pending}

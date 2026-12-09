@@ -5,8 +5,8 @@ import { useRouter } from "next/navigation";
 import { KeyRoundIcon, Loader2Icon, TriangleAlertIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PasswordInput } from "@/components/ui/password-input";
 import {
   ApiClientError,
   CSRF_HEADER,
@@ -64,10 +64,9 @@ export function UnlockForm({ token }: { token: string }) {
     <form onSubmit={onSubmit} className="flex flex-col gap-4" noValidate>
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="share-password">分享密码</Label>
-        <Input
+        <PasswordInput
           id="share-password"
           name="password"
-          type="password"
           autoComplete="current-password"
           required
           disabled={pending}

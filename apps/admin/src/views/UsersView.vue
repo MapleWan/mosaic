@@ -137,7 +137,7 @@ async function submitReset(): Promise<void> {
   resetSubmitting.value = true;
   try {
     await usersApi.resetPassword(target.id, parsed.data.newPassword);
-    resetDone.value = '密码已重置，该用户所有设备的登录状态已全部失效';
+    resetDone.value = '密码已重置，该用户所有设备的登录状态已全部失效；下次登录必须先设置新密码';
   } catch (err) {
     resetError.value = (err as { message?: string }).message ?? '重置失败';
   } finally {
@@ -235,7 +235,8 @@ onMounted(load);
     >
       <p class="muted reset-hint">
         新密码立即生效，该用户所有设备的登录状态会全部失效，需用新密码重新登录。<br />
-        请把新密码告知用户；用户登录后可在「设置 → 个人资料」里改成只有自己知道的密码。
+        请把这个密码当作临时密码告知用户：用户登录后会弹出无法关闭的窗口，
+        必须自行设置一个只有自己知道的新密码才能继续使用。
       </p>
       <div v-if="resetError" class="alert alert-error">{{ resetError }}</div>
       <div v-if="resetDone" class="alert alert-success">{{ resetDone }}</div>

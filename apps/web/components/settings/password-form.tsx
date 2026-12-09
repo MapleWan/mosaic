@@ -5,8 +5,8 @@ import { AlertCircleIcon, KeyRoundIcon, Loader2Icon } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PasswordInput } from "@/components/ui/password-input";
 import { toErrorMessage } from "@/lib/api/client";
 import { changePassword } from "@/lib/api/settings";
 
@@ -94,9 +94,8 @@ export function PasswordForm() {
       <div className="grid gap-4 sm:grid-cols-3">
         <div className="space-y-1.5">
           <Label htmlFor={`${id}-current`}>当前密码</Label>
-          <Input
+          <PasswordInput
             id={`${id}-current`}
-            type="password"
             autoComplete="current-password"
             value={currentPassword}
             onChange={(event) => setCurrentPassword(event.target.value)}
@@ -112,9 +111,8 @@ export function PasswordForm() {
 
         <div className="space-y-1.5">
           <Label htmlFor={`${id}-new`}>新密码</Label>
-          <Input
+          <PasswordInput
             id={`${id}-new`}
-            type="password"
             autoComplete="new-password"
             value={newPassword}
             onChange={(event) => setNewPassword(event.target.value)}
@@ -134,9 +132,8 @@ export function PasswordForm() {
 
         <div className="space-y-1.5">
           <Label htmlFor={`${id}-confirm`}>确认新密码</Label>
-          <Input
+          <PasswordInput
             id={`${id}-confirm`}
-            type="password"
             autoComplete="new-password"
             value={confirmPassword}
             onChange={(event) => setConfirmPassword(event.target.value)}

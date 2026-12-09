@@ -90,6 +90,11 @@ export const ViewerUserSchema = z.object({
   avatarImageId: z.string().nullable().optional(),
   /** 默认空间 id：顶栏空间菜单据此标注「默认」 */
   defaultSpaceId: z.string().nullable().optional(),
+  /**
+   * 管理员重置密码后为 true：用户拿到的是临时密码，
+   * 前端弹出不可关闭的改密弹窗，改完才关闭。
+   */
+  mustChangePassword: z.boolean().optional(),
 });
 export type ViewerUserDto = z.infer<typeof ViewerUserSchema>;
 

@@ -7,6 +7,7 @@ import { ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { AdminLoginInputSchema } from '@maple/shared';
 import { authApi } from '../api/client';
+import PasswordInput from '../components/PasswordInput.vue';
 import { authState } from '../state/auth';
 
 const route = useRoute();
@@ -61,10 +62,9 @@ async function onSubmit(): Promise<void> {
       </div>
       <div class="field">
         <label for="admin-password">密码</label>
-        <input
+        <PasswordInput
           id="admin-password"
           v-model="password"
-          type="password"
           autocomplete="current-password"
           maxlength="200"
           required

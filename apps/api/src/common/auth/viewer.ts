@@ -10,6 +10,7 @@ export function authenticatedViewer(user: {
   displayName?: string;
   avatarImageId?: string | null;
   defaultSpaceId?: string | null;
+  mustChangePassword?: boolean;
 }): Viewer {
   return {
     authenticated: true,
@@ -19,6 +20,7 @@ export function authenticatedViewer(user: {
       ...(user.displayName ? { displayName: user.displayName } : {}),
       ...(user.avatarImageId ? { avatarImageId: user.avatarImageId } : {}),
       ...(user.defaultSpaceId ? { defaultSpaceId: user.defaultSpaceId } : {}),
+      ...(user.mustChangePassword ? { mustChangePassword: true } : {}),
     },
     canEdit: true,
   };

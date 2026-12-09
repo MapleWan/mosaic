@@ -107,7 +107,11 @@ export class AdminService {
       timeCost: 2,
       parallelism: 1,
     });
-    await this.prisma.user.update({ where: { id }, data: { passwordHash } });
+    await this.prisma.user.update({
+      where: { id },
+      // 置「必须改密」标记：用户拿到的是临时密码，登录后必须自行设置新密码
+      data: { passwordHash, mustChangePassword: true },
+    });
     await this.prisma.session.deleteMany({ where: { userId: id } });
   }
 
