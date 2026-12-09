@@ -290,7 +290,7 @@ export default async function ProfilePage({ params, searchParams }: ProfilePageP
           <h2 id="profile-about" className="mb-4 font-serif text-lg font-medium tracking-tight">
             关于我
           </h2>
-          <MarkdownRenderer content={profile.aboutMd} />
+          <MarkdownRenderer content={profile.aboutMd} className="prose-full" />
         </section>
       )}
     </div>

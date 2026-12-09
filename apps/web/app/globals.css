@@ -1062,6 +1062,13 @@ html.dark body::after {
   .prose-maple.prose-wide {
     max-width: 54rem;
   }
+
+  /* 铺满型：个人主页「关于我」这类嵌在宽容器（max-w-page = 86rem）里的正文，
+     需要与同页的公开空间 / 文章列表左右对齐，不留右侧空白。
+     同样用双类名提高特异性，压过 typography 插件自身的 max-width。 */
+  .prose-maple.prose-full {
+    max-width: none;
+  }
   
   /* 每日记录的工作日志卡片内正文：比阅读页紧凑。
        阅读页的 .prose-maple 是给整页正文设计的（1.0625rem / 行高 1.8 / 二级标题带分隔线），
