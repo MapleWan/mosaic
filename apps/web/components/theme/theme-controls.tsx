@@ -59,16 +59,16 @@ export function ThemeControls({ className }: { className?: string }) {
               <DropdownMenuRadioItem
                 key={option.value}
                 value={option.value}
-                className="items-center gap-2.5 py-2"
+                className="items-center gap-2.5 py-1.5"
               >
                 <span
                   aria-hidden
                   className="size-5 shrink-0 rounded-full shadow-[inset_0_1px_0_rgb(255_255_255/0.45),inset_0_-1px_2px_rgb(0_0_0/0.18)]"
                   style={{ backgroundImage: option.swatch }}
                 />
-                <span className="flex min-w-0 flex-col gap-0.5">
-                  <span className="text-sm">{option.label}</span>
-                  <span className="text-xs text-muted-foreground group-focus/dropdown-menu-item:text-accent-foreground/80">
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="truncate text-sm">{option.label}</span>
+                  <span className="line-clamp-2 text-xs leading-snug text-muted-foreground group-focus/dropdown-menu-item:text-accent-foreground/80">
                     {option.hint.split("：")[1]}
                   </span>
                 </span>

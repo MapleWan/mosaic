@@ -160,10 +160,7 @@ function SpacesMenu({
           <ChevronDownIcon className="size-3.5 shrink-0 opacity-60 transition-transform duration-[var(--motion-standard)] ease-[var(--ease-maple)] data-[state=open]:rotate-180" aria-hidden />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="start"
-        className="w-72 border-border/70 bg-popover/85 p-2 backdrop-blur-xl"
-      >
+      <DropdownMenuContent align="start" className="w-72">
         <DropdownMenuLabel className="px-2 pb-1 text-[0.65rem] uppercase tracking-[0.18em] text-muted-foreground">
           我的空间
         </DropdownMenuLabel>
@@ -177,8 +174,8 @@ function SpacesMenu({
               key={space.id}
               asChild
               className={cn(
-                "items-start gap-2 py-2",
-                space.id === currentSpace?.id && "bg-accent",
+                "relative items-start gap-2 py-2",
+                space.id === currentSpace?.id && "bg-accent/60 pr-6",
               )}
             >
               <Link href={`/${space.slug}`} aria-current={space.id === currentSpace?.id ? "page" : undefined}>
@@ -210,7 +207,10 @@ function SpacesMenu({
                   )}
                 </span>
                 {space.id === currentSpace?.id && (
-                  <CheckIcon className="size-4 shrink-0 text-accent-foreground" aria-hidden />
+                  <CheckIcon
+                    className="absolute right-2 top-1/2 size-4 shrink-0 -translate-y-1/2 text-primary"
+                    aria-hidden
+                  />
                 )}
               </Link>
             </DropdownMenuItem>
@@ -334,10 +334,7 @@ function AccountArea({ viewer }: { viewer: Viewer }) {
           />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="end"
-        className="w-56 border-border/70 bg-popover/85 backdrop-blur-xl"
-      >
+      <DropdownMenuContent align="end" className="w-56">
         <DropdownMenuLabel className="flex items-center gap-2.5">
           <UserAvatar user={viewer.user} className="size-9 text-sm" />
           <span className="flex min-w-0 flex-col leading-tight">

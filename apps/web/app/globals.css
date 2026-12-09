@@ -987,6 +987,35 @@ html.dark body::after {
   html[data-theme="kraft"] h3 {
     letter-spacing: 0.008em;
   }
+
+  /* 浮层（下拉 / 弹出面板）在「降低透明度」偏好下关掉毛玻璃：
+     面板底色已接近不透明，留着模糊只会让文字发浑。
+     选择器带 html 前缀是为了压过组件里的 backdrop-blur 工具类。 */
+  @media (prefers-reduced-transparency: reduce) {
+    html [data-slot="select-content"],
+    html [data-slot="dropdown-menu-content"],
+    html [data-slot="dropdown-menu-sub-content"],
+    html [data-slot="popover-content"] {
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+      background-color: var(--popover);
+    }
+  }
+
+  /* 浮层内的滚动条比全站再细一档，贴住面板右缘不抢内容视线 */
+  html [data-slot="select-content"]::-webkit-scrollbar,
+  html [data-slot="dropdown-menu-content"]::-webkit-scrollbar,
+  html [data-slot="popover-content"]::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  html [data-slot="select-content"]::-webkit-scrollbar-thumb,
+  html [data-slot="dropdown-menu-content"]::-webkit-scrollbar-thumb,
+  html [data-slot="popover-content"]::-webkit-scrollbar-thumb {
+    border-width: 2px;
+    background-color: color-mix(in srgb, var(--foreground) 24%, transparent);
+  }
 }
 
 /* ------------------------------------------------------------------ *
