@@ -25,6 +25,7 @@ import { ImportModule } from './modules/import/import.module.js';
 import { InvitationsModule } from './modules/invitations/invitations.module.js';
 import { ProfileModule } from './modules/profile/profile.module.js';
 import { JournalModule } from './modules/journal/journal.module.js';
+import { LlmModule } from './modules/llm/llm.module.js';
 import { AdminModule } from './modules/admin/admin.module.js';
 
 @Module({
@@ -65,6 +66,8 @@ import { AdminModule } from './modules/admin/admin.module.js';
     ProfileModule,
     // P7：每日记录工作台（按用户隔离的私密域，不挂空间）
     JournalModule,
+    // P8：用户级 LLM 模型配置（按用户隔离的凭据域）
+    LlmModule,
     // P6：独立管理后台 API（/admin/*）
     AdminModule,
   ],

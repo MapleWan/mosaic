@@ -225,6 +225,24 @@ DATABASE_URL=postgresql://maple:<password>@localhost:5432/maple?schema=public
 
 > **不要**把 `.env` 提交到 Git。
 
+### 4.3 AI 模型配置（可选）
+
+用户可以在「设置 / AI 模型」里配置自己的 LLM 供应商与 API Key。API Key 用
+`LLM_CONFIG_SECRET` 派生数据密钥后以 AES-256-GCM 加密入库，**永不回显**。
+
+```bash
+# 加密密钥：至少 32 个字符
+openssl rand -hex 32   # LLM_CONFIG_SECRET
+```
+
+- **留空的后果**：用户仍能新建配置，但保存 API Key 的接口返回 `503 LLM_SECRET_UNAVAILABLE`。
+- **轮换的后果**：旧密钥加密的 API Key 全部无法解密，需让用户重新填写；
+  轮换前不要直接改 `.env` 里的值。
+- `scripts/deploy.sh` 会像 `SHARE_SECRET` 一样自动生成该键（已存在则不动）。
+- `LLM_ALLOW_PRIVATE_BASE_URL` 默认关闭，即拒绝把服务地址指向 `127.0.0.1` /
+  `10.x` / `192.168.x` / `169.254.x` 等内网地址（防 SSRF）；
+  只有自建本地模型（如 Ollama）时才设为 `true`。
+
 ---
 
 ## 五、首次部署

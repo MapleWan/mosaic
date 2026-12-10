@@ -298,11 +298,11 @@ ensure_env() {
 
   # 必填项：空则生成。已填的一律不动。
   local key value
-  for key in POSTGRES_PASSWORD ADMIN_PASSWORD SHARE_SECRET S3_ACCESS_KEY S3_SECRET_KEY; do
+  for key in POSTGRES_PASSWORD ADMIN_PASSWORD SHARE_SECRET S3_ACCESS_KEY S3_SECRET_KEY LLM_CONFIG_SECRET; do
     value=$(env_get "$key")
     if [ -z "$value" ]; then
       case "$key" in
-        SHARE_SECRET | S3_SECRET_KEY) value=$(rand_hex 32) ;;
+        SHARE_SECRET | S3_SECRET_KEY | LLM_CONFIG_SECRET) value=$(rand_hex 32) ;;
         *) value=$(rand_hex 24) ;;
       esac
       env_set "$key" "$value" || die "写入 .env 失败（$key），请检查目录写权限"

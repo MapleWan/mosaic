@@ -92,7 +92,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
       if (statusCode === HttpStatus.PAYLOAD_TOO_LARGE) {
         message = '请求体超过上限，请分批提交';
       }
-      if (statusCode >= 500) {
+      if (statusCode >= 500 && code === ErrorCode.INTERNAL_ERROR) {
+        // 只有兜底错误才覆写文案；带显式业务 code 的 5xx（如 LLM_SECRET_UNAVAILABLE）
+        // 保留服务端给出的可操作提示，不要被「服务器内部错误」吞掉
         message = '服务器内部错误';
       }
     } else {

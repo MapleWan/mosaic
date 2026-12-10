@@ -20,6 +20,10 @@ export const ErrorCodeSchema = z.enum([
   'SHARE_EXPIRED',
   /** 请求体超过上限（413）：与 body parser / 导入尺寸校验共用 */
   'PAYLOAD_TOO_LARGE',
+  /** 服务端未配置 LLM 配置加密密钥（503）：无法保存用户提交的 API Key */
+  'LLM_SECRET_UNAVAILABLE',
+  /** 拉取供应商模型列表失败（502）：上游超时 / 报错 / 返回格式不符合 OpenAI 规范 */
+  'LLM_UPSTREAM_ERROR',
   /** 未预期异常（500）；仅兜底用，业务错误必须给出更精确的 code */
   'INTERNAL_ERROR',
 ]);

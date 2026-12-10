@@ -35,6 +35,26 @@ enum HomeView {
   journal
 }
 
+/// LLM 供应商：内置三家国内官方服务 + OpenAI Compatible 自定义端点
+enum LlmProvider {
+  minimax
+  deepseek
+  qianwen
+  openai_compatible
+}
+
+/// 模型思考强度：存供应商官方原值，auto = 不下发、交给模型默认，none = 关闭思考
+enum LlmReasoningEffort {
+  auto
+  none
+  minimal
+  low
+  medium
+  high
+  xhigh
+  max
+}
+
 /// 站点用户：通过管理员邀请链接注册，拥有自己的空间；无注册入口
 model User {
   id            String    @id @default(cuid())
@@ -54,6 +74,7 @@ model User {
   todoItems      TodoItem[]
   dailyTemplates DailyTemplate[]
   dailyTodoTemplates DailyTodoTemplate[]
+  llmModelConfigs LlmModelConfig[]
 
   avatarImageId String? @map("avatar_image_id")
   avatarImage   Image?  @relation("UserAvatar", fields: [avatarImageId], references: [id], onDelete: SetNull)
@@ -369,4 +390,33 @@ model DailyTodoTemplate {
 
   @@index([userId])
   @@map("daily_todo_templates")
+}
+
+/// 用户级 LLM 模型配置：一条 = 供应商 + 端点 + 凭据 + 模型 + 能力参数
+///
+/// - API Key 只存 AES-256-GCM 密文（api_key_cipher），明文永不落库、不回显；
+/// - api_key_hint 只存末 4 位，供界面提示「已保存」；
+/// - base_url 只存基地址（不含 /chat/completions），拼接规则见 LlmProviderAdapter；
+/// - is_default 每用户至多一条（partial unique index 只在迁移 SQL 里维护）。
+model LlmModelConfig {
+  id              String             @id @default(cuid())
+  userId          String             @map("user_id")
+  provider        LlmProvider
+  baseUrl         String             @map("base_url")
+  /// AES-256-GCM 密文：v1:<iv_b64>:<tag_b64>:<cipher_b64>；无 Key 时为 null
+  apiKeyCipher    String?            @map("api_key_cipher")
+  /// 末 4 位，仅用于界面提示；明文长度 < 8 时不存
+  apiKeyHint      String?            @map("api_key_hint")
+  modelId         String             @map("model_id")
+  displayName     String             @map("display_name")
+  contextWindow   Int                @map("context_window")
+  reasoningEffort LlmReasoningEffort @default(auto) @map("reasoning_effort")
+  isDefault       Boolean            @default(false) @map("is_default")
+  createdAt       DateTime           @default(now()) @map("created_at")
+  updatedAt       DateTime           @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("llm_model_configs")
 }

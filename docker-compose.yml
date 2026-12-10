@@ -161,6 +161,10 @@ services:
       ADMIN_USERNAME: ${ADMIN_USERNAME:?ADMIN_USERNAME 未配置}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD 未配置}
       SHARE_SECRET: ${SHARE_SECRET:?SHARE_SECRET 未配置（至少 32 个字符）}
+      # LLM 模型配置的加密密钥：留空 = 用户无法保存 API Key（接口返回 503）
+      LLM_CONFIG_SECRET: ${LLM_CONFIG_SECRET:-}
+      # 允许 LLM 服务地址指向本机 / 内网（默认关闭，防 SSRF）
+      LLM_ALLOW_PRIVATE_BASE_URL: ${LLM_ALLOW_PRIVATE_BASE_URL:-}
       # Cookie 的 Secure 标记：留空 = 跟随 NODE_ENV=production。
       # 站点走 http 域名时必须显式设为 false，否则浏览器会丢弃带 Secure 的
       # Cookie（Secure cookie 仅在 https / localhost 下才允许回传），登录态无法建立。
