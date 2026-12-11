@@ -6,64 +6,66 @@ scope:
     - '**'
 source_files:
     - packages/shared/src/common.ts
-    - packages/shared/src/index.ts
     - apps/api/src/common/filters/all-exceptions.filter.ts
     - apps/api/src/common/pipes/zod-validation.pipe.ts
-    - apps/api/src/common/auth/session.guard.ts
-    - apps/api/src/common/admin-auth/admin-auth.guard.ts
-    - apps/api/src/common/auth/csrf.guard.ts
-    - apps/api/src/common/visibility/post-access.service.ts
-    - apps/api/src/common/visibility/space-access.service.ts
+    - apps/api/src/common/crypto/secret-box.ts
+    - apps/api/src/main.ts
     - apps/web/app/error.tsx
-    - apps/web/app/not-found.tsx
+    - apps/web/components/layout/page-error.tsx
 ---
 
 ## 1. 整体方案
 
-Mosaic 的错误处理围绕「前后端共享的 `ErrorCode` 枚举」展开，后端使用 NestJS 的 `HttpException` 族 + 全局 `AllExceptionsFilter` 兜底，前端 Next.js 提供 `error.tsx` / `not-found.tsx` 两个全局错误页。所有业务错误码、错误响应体结构都定义在 `@maple/shared` 包中，由 API 与前端共同消费。
+Mosaic 采用「共享契约 + 全局异常过滤器 + 领域自定义 Error」三层结构，把后端 NestJS API、前端 Next.js 页面与 Vue 管理后台的错误表达统一到 `@maple/shared` 包中。
 
-## 2. 核心文件与职责
+- **错误码契约**：`packages/shared/src/common.ts` 用 Zod enum 定义 `ErrorCodeSchema`（`VALIDATION_ERROR` / `UNAUTHORIZED` / `FORBIDDEN` / `NOT_FOUND` / `CONFLICT` / `RATE_LIMITED` / `SHARE_LOCKED` / `SHARE_EXPIRED` / `PAYLOAD_TOO_LARGE` / `LLM_SECRET_UNAVAILABLE` / `LLM_UPSTREAM_ERROR` / `INTERNAL_ERROR`），并导出常量对象 `ErrorCode` 与类型 `ErrorCode`，同时定义统一响应体 `ApiErrorSchema` → `{ statusCode, code, message, details? }`。
+- **NestJS 全局异常捕获**：`apps/api/src/common/filters/all-exceptions.filter.ts` 的 `AllExceptionsFilter`（`@Catch()`）是唯一的兜底出口，把任意抛出的异常归一化为 `ApiError` JSON 响应。
+- **Zod 参数校验**：`apps/api/src/common/pipes/zod-validation.pipe.ts` 的 `ZodValidationPipe` 在 Controller 层做入参校验，失败即抛 `BadRequestException` 并附带 `z.flattenError` 后的字段级 `details`。
+- **领域自定义 Error**：`apps/api/src/common/crypto/secret-box.ts` 定义 `SecretBoxUnavailableError` / `SecretBoxCorruptedError` 两个 `extends Error` 类，用于加密能力缺失或密文被篡改的场景。
+- **前端展示**：Next.js 提供 `app/error.tsx`（全局渲染期错误）与 `components/layout/page-error.tsx`（`PageError` 组件，按 `error.code` 映射中文提示）；Vue 管理后台通过 `src/api/client.ts` 调用 API 后自行处理 `ApiError`。
 
-- **契约层（`packages/shared/src/common.ts`）**
-  - `ErrorCodeSchema`：用 zod enum 声明全部错误码（`VALIDATION_ERROR`、`UNAUTHORIZED`、`FORBIDDEN`、`NOT_FOUND`、`CONFLICT`、`RATE_LIMITED`、`SHARE_LOCKED`、`SHARE_EXPIRED`、`PAYLOAD_TOO_LARGE`、`INTERNAL_ERROR`），同时导出常量对象 `ErrorCode`，供代码以 `ErrorCode.NOT_FOUND` 形式使用。
-  - `ApiErrorSchema`：定义统一错误响应体 `{ statusCode: number, code: ErrorCode, message: string, details?: unknown }`，类型 `ApiError` 被全局过滤器直接引用。
-  - 该文件顶部注释明确说明：`@maple/shared` 是「前后端唯一的契约来源」，禁止两端各自假设字段。
+## 2. 关键文件
 
-- **全局异常捕获（`apps/api/src/common/filters/all-exceptions.filter.ts`）**
-  - 使用 `@Catch()` 装饰器注册为全局 `ExceptionFilter`。
-  - `STATUS_TO_CODE` 映射表把 HTTP 状态码映射到 `ErrorCode`（400→VALIDATION_ERROR、401→UNAUTHORIZED、403→FORBIDDEN、404→NOT_FOUND、409→CONFLICT、413→PAYLOAD_TOO_LARGE、429→RATE_LIMITED）。
-  - 对 `HttpException`：优先取异常体中的 `code` 覆盖默认映射；`message` 从 `body.message` / `body.error` 归一化（字符串或字符串数组用 `；` 拼接）；`details` 透传。
-  - 对 Prisma 原生异常：`P2002`（唯一约束冲突）→ 409 CONFLICT，`P2003`（外键限制）→ 409 CONFLICT，`P2025`（找不到记录）→ 404 NOT_FOUND；其余未知异常一律记日志并返回 500 INTERNAL_ERROR，**堆栈绝不返回给客户端**。
-  - 对 429/413/≥500 的状态码强制覆写 `message` 为中文提示。
-
-- **参数校验（`apps/api/src/common/pipes/zod-validation.pipe.ts`）**
-  - 自定义 `PipeTransform`，失败时抛出 `BadRequestException`，携带 `code: ErrorCode.VALIDATION_ERROR` 与 `details: z.flattenError(result.error)`，使前端可直接定位字段级错误。
-  - 解析结果通过 `markProvidedFields` 标记真实出现的字段，服务层据此区分「未提供」与「显式清空」。
-
-- **认证守卫（`apps/api/src/common/auth/session.guard.ts`、`apps/api/src/common/admin-auth/admin-auth.guard.ts`、`apps/api/src/common/auth/csrf.guard.ts`）**
-  - 登录态缺失 → `UnauthorizedException({ statusCode: 401, code: ErrorCode.UNAUTHORIZED, message })`。
-  - CSRF 校验失败 → `ForbiddenException({ statusCode: 403, code: ErrorCode.FORBIDDEN, message })`。
-  - 管理后台守卫额外注入 `req.admin` 上下文，并提供 `CurrentAdmin` 参数装饰器。
-
-- **可见性判定（`apps/api/src/common/visibility/post-access.service.ts`、`space-access.service.ts`）**
-  - 约定：**不可读一律抛 404，绝不 403**，避免向访客泄露资源存在性（见 `assertReadable` 注释）。
-  - `assertReadable` / `assertWritable` 作为断言函数，传入 null/undefined 也返回 404，便于调用方统一处理。
-
-- **前端错误页（`apps/web/app/error.tsx`、`apps/web/app/not-found.tsx`）**
-  - `error.tsx`：Next.js 全局错误边界，打印原始错误到控制台（含 `digest`），展示重试按钮与返回首页链接。
-  - `not-found.tsx`：统一 404 页面，注释说明匿名访问私密内容同样返回 404 是有意为之的安全设计。
+| 文件 | 作用 |
+|---|---|
+| `packages/shared/src/common.ts` | 唯一错误码枚举、`ApiError` schema 与类型 |
+| `apps/api/src/common/filters/all-exceptions.filter.ts` | 全局异常过滤器，HTTP 状态 → 业务 code 映射、Prisma 错误归一化 |
+| `apps/api/src/common/pipes/zod-validation.pipe.ts` | Zod 校验管道，400 + `VALIDATION_ERROR` + 字段详情 |
+| `apps/api/src/common/crypto/secret-box.ts` | 对称加密专用 Error 类型（`SecretBoxUnavailableError` / `SecretBoxCorruptedError`） |
+| `apps/api/src/main.ts` | 启动时注册 body parser 限制（12MB JSON / 1MB urlencoded），注释说明超限由过滤器映射为 413 |
+| `apps/web/app/error.tsx` | Next.js 全局渲染期错误页，打印 `console.error` 并给出重试/回首页按钮 |
+| `apps/web/components/layout/page-error.tsx` | `PageError` 组件，按 `HINTS` 表把 `code` 翻译为中文提示 |
 
 ## 3. 架构与约定
 
-- **单一错误码源**：`ErrorCode` 只存在于 `@maple/shared`，API 侧通过 `import { ErrorCode } from '@maple/shared'` 使用，前端也可复用同一枚举做 UI 分支判断。
-- **HTTP 状态码与业务 code 分离**：`statusCode` 表示网络语义，`code` 表示业务分类，两者由 `AllExceptionsFilter` 统一组装进 `ApiError`。
-- **防御性兜底**：任何未被 `HttpException` 或已知 Prisma 错误处理的异常都会落到 `INTERNAL_ERROR`，且仅记录日志不暴露堆栈。
-- **安全口径**：权限不足统一返回 404（而非 403），对外不泄露资源存在性；CSRF 失败才返回 403。
-- **校验细节透传**：zod 校验失败通过 `details` 字段返回扁平化的字段错误，前端可据此高亮具体输入框。
+### 3.1 异常分类与映射规则
 
-## 4. 观察到的约束
+`AllExceptionsFilter.catch` 按以下优先级处理异常：
 
-- 所有业务错误必须给出精确的 `code`，`INTERNAL_ERROR` 仅用于兜底（见 `common.ts` 中 `INTERNAL_ERROR` 的注释说明）。
-- 文章/空间的可见性判定必须经过 `PostAccessService` / `SpaceAccessService`，漏掉一处即可能暴露草稿或私密内容（见 `post-access.service.ts` 的警告注释）。
-- 请求体校验统一走 `ZodValidationPipe`，禁止在控制器内手写 try/catch 抛错，以保证 `details` 格式一致。
-- 前端不得自行构造错误响应结构，应消费 `@maple/shared` 导出的 `ApiError` 类型（见 `index.ts` 的契约注释）。
+1. **`HttpException` 分支**：取 `getStatus()` 作为 `statusCode`，先查 `STATUS_TO_CODE` 映射表（400→`VALIDATION_ERROR`、401→`UNAUTHORIZED`、403→`FORBIDDEN`、404→`NOT_FOUND`、409→`CONFLICT`、413→`PAYLOAD_TOO_LARGE`、429→`RATE_LIMITED`），再检查异常体是否显式携带 `code` 字段——若携带则覆盖默认 code。消息从 `body.message` / `body.error` 中取第一个非空字符串，`details` 透传 `body.details`。对 429 与 413 强制覆写为用户可读文案；对 `>=500` 且 code 仍为 `INTERNAL_ERROR` 的情况才覆写为「服务器内部错误」，保留带业务 code 的 5xx（如 `LLM_SECRET_UNAVAILABLE`）的可操作提示。
+2. **非 `HttpException` 分支**：识别 Prisma 错误码——`P2002`（唯一冲突）→ 409 `CONFLICT` + `meta` 作为 `details`；`P2003`（外键约束）→ 409 `CONFLICT`；`P2025`（找不到记录）→ 404 `NOT_FOUND`。其余未知异常只写日志（`Logger.error` 含 method/url/stack），不向客户端泄露堆栈。
+3. **最终输出**：始终返回 `{ statusCode, code, message, details? }` 形式的 `ApiError`。
+
+### 3.2 校验失败路径
+
+Controller 使用 `@Body(new ZodValidationPipe(LoginInputSchema))` 装饰参数。`ZodValidationPipe.transform` 调用 `schema.safeParse`，失败时抛出 `BadRequestException({ statusCode: 400, code: ErrorCode.VALIDATION_ERROR, message: '请求参数校验失败', details: z.flattenError(result.error) })`。成功时通过 `markProvidedFields` 标记请求体真实出现的键集，供服务层区分「未提供」与「显式清空」。
+
+### 3.3 领域错误类型
+
+`secret-box.ts` 中 `SecretBoxUnavailableError` 表示服务端未配置 `LLM_CONFIG_SECRET`（长度 < 32），`SecretBoxCorruptedError` 表示密文格式非法或 GCM tag 校验失败。两者均 `extends Error` 并设置 `name`，调用方据此向上抛出，由 `AllExceptionsFilter` 走未知异常分支（500 + INTERNAL_ERROR）。文档注释明确要求：「若 LLM_CONFIG_SECRET 未配置或过短，一律视为「未配置」并抛 SecretBoxUnavailableError，绝不静默明文落库」。
+
+### 3.4 前端错误呈现
+
+- `app/error.tsx`：Next.js 全局错误页，接收 `error` 与 `reset`，打印 `console.error("[maple] 页面渲染失败", error)`，显示 `error.message` 与可选 `digest`，并提供「重试」「返回首页」按钮。
+- `PageError` 组件：维护 `HINTS` 映射表（`NETWORK_ERROR` / `UNKNOWN` / `INTERNAL_ERROR` / `UNAUTHORIZED` / `FORBIDDEN` / `RATE_LIMITED`），优先使用传入的 `description`，否则按 `error.code` 查表，最后回退到 `error.message`。组件以 `role="alert"` 渲染，附带 status 与 code 行，以及「返回首页」「搜索文章」和可选刷新提示。
+
+## 4. 约定与约束
+
+- **所有 API 错误必须携带 `code`**：`ErrorCodeSchema` 注释写明「未预期异常（500）；仅兜底用，业务错误必须给出更精确的 code」。`AllExceptionsFilter` 对 `>=500` 且 code 仍为 `INTERNAL_ERROR` 时才覆写文案，正是为了保留业务 code 的提示。
+- **禁止向客户端泄露堆栈**：`AllExceptionsFilter` 对未知异常只 `logger.error` 写入 stack，不放入响应体。
+- **Prisma 错误必须归一化**：`P2002` / `P2003` / `P2025` 三个常见码被显式映射为 409/409/404，避免 500 泄漏给前端。
+- **校验失败必须走 `ZodValidationPipe`**：管道注释说明失败抛 400 `VALIDATION_ERROR`，`details` 为 flatten 后的字段错误，前端可直接定位字段。
+- **加密能力缺失不得静默降级**：`secret-box.ts` 注释要求未配置密钥时抛 `SecretBoxUnavailableError`，禁止静默明文落库。
+- **前端按 `code` 翻译文案**：`PageError` 的 `HINTS` 表是前端错误文案的唯一来源，新增错误码需同步补充映射。
+- **body 大小限制**：`main.ts` 显式设置 JSON 12MB / urlencoded 1MB，超出上限由过滤器映射为 413 `PAYLOAD_TOO_LARGE`。
+- **全局前缀**：API 默认 `/api` 前缀（`API_PREFIX` 可覆盖），浏览器侧经 Next rewrites 同源转发。
