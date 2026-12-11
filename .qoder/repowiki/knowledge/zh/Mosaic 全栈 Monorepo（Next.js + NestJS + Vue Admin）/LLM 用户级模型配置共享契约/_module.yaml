@@ -1,0 +1,10 @@
+schema_version: 1
+module_path: shared_llm
+title: LLM 用户级模型配置共享契约
+scope:
+    - packages/shared/src/llm.ts
+source_files: []
+depends_on: []
+related_to:
+    - path: api_llm_module
+    - path: web_settings_ai

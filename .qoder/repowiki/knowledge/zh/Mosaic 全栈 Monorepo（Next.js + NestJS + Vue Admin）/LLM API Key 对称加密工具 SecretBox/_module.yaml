@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: api_crypto
+title: LLM API Key 对称加密工具 SecretBox
+scope:
+    - apps/api/src/common/crypto/
+source_files: []
+depends_on: []
+related_to:
+    - path: api_llm_module

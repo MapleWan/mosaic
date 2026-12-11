@@ -1,6 +1,6 @@
 schema_version: 1
 module_path: ""
-title: Mosaic 全栈博客系统（Next.js + NestJS + Vue Admin）
+title: Mosaic 全栈 Monorepo（Next.js + NestJS + Vue Admin）
 scope: []
 source_files: []
 depends_on: []
