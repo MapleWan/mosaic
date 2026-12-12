@@ -3,63 +3,52 @@ schema_version: 1
 locale: zh-CN
 branch: main
 nodes_managed: true
-exported_at: "2026-12-11T14:01:22Z"
+exported_at: "2026-12-12T07:10:28Z"
 modules:
     "":
-        dir_name: Mosaic 全栈 Monorepo（Next.js + NestJS + Vue Admin）
-        title: Mosaic 全栈 Monorepo（Next.js + NestJS + Vue Admin）
+        dir_name: Mosaic 博客平台全栈 Monorepo
+        title: Mosaic 博客平台全栈 Monorepo
         scope: []
         source_files: []
         children:
-            - api_crypto
-            - api_llm_module
-            - shared_llm
+            - api_llm_embedding_model_config
+            - shared_embedding
             - web_settings_ai
         depends_on: []
         related_to: []
-    api_crypto:
-        dir_name: LLM API Key 对称加密工具 SecretBox
-        title: LLM API Key 对称加密工具 SecretBox
+    api_llm_embedding_model_config:
+        dir_name: Embedding 模型配置管理（用户级向量模型 CRUD 与连通性测试）
+        title: Embedding 模型配置管理（用户级向量模型 CRUD 与连通性测试）
         scope:
-            - apps/api/src/common/crypto/
+            - apps/api/src/modules/llm/embedding-model-config.controller.ts
+            - apps/api/src/modules/llm/embedding-model-config.service.ts
+            - apps/api/src/modules/llm/embedding-model-config.service.spec.ts
         source_files: []
         children: []
         depends_on: []
         related_to:
-            - path: api_llm_module
-    api_llm_module:
-        dir_name: LLM 用户级模型配置管理模块
-        title: LLM 用户级模型配置管理模块
-        scope:
-            - apps/api/src/modules/llm/
-        source_files: []
-        children: []
-        depends_on: []
-        related_to:
-            - path: api_crypto
-            - path: shared_llm
             - path: web_settings_ai
-    shared_llm:
-        dir_name: LLM 用户级模型配置共享契约
-        title: LLM 用户级模型配置共享契约
+    shared_embedding:
+        dir_name: Embedding 模型配置契约与 DTO
+        title: Embedding 模型配置契约与 DTO
         scope:
-            - packages/shared/src/llm.ts
+            - packages/shared/src/embedding.ts
         source_files: []
         children: []
         depends_on: []
         related_to:
-            - path: api_llm_module
             - path: web_settings_ai
     web_settings_ai:
-        dir_name: LLM 用户级模型配置设置页
-        title: LLM 用户级模型配置设置页
+        dir_name: web_settings_ai
+        title: web_settings_ai
         scope:
-            - apps/web/app/settings/ai/
-            - apps/web/components/settings/llm-model-config-manager.tsx
-            - apps/web/lib/api/llm-model-configs.ts
+            - apps/web/app/settings/ai/page.tsx
+            - apps/web/components/settings/ai-settings-tabs.tsx
+            - apps/web/components/settings/embedding-model-config-manager.tsx
+            - apps/web/lib/api/embedding-model-configs.ts
         source_files: []
         children: []
         depends_on: []
         related_to:
-            - path: api_llm_module
-            - path: shared_llm
+            - path: api_llm_embedding_model_config
+            - path: shared_embedding

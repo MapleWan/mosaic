@@ -1,0 +1,13 @@
+schema_version: 1
+module_path: web_settings_ai
+title: web_settings_ai
+scope:
+    - apps/web/app/settings/ai/page.tsx
+    - apps/web/components/settings/ai-settings-tabs.tsx
+    - apps/web/components/settings/embedding-model-config-manager.tsx
+    - apps/web/lib/api/embedding-model-configs.ts
+source_files: []
+depends_on: []
+related_to:
+    - path: api_llm_embedding_model_config
+    - path: shared_embedding

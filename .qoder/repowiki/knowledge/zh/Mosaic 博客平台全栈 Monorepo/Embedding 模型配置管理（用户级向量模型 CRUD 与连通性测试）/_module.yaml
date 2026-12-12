@@ -1,0 +1,11 @@
+schema_version: 1
+module_path: api_llm_embedding_model_config
+title: Embedding 模型配置管理（用户级向量模型 CRUD 与连通性测试）
+scope:
+    - apps/api/src/modules/llm/embedding-model-config.controller.ts
+    - apps/api/src/modules/llm/embedding-model-config.service.ts
+    - apps/api/src/modules/llm/embedding-model-config.service.spec.ts
+source_files: []
+depends_on: []
+related_to:
+    - path: web_settings_ai

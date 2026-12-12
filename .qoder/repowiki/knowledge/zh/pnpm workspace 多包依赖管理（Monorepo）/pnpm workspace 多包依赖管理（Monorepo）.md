@@ -8,75 +8,51 @@ source_files:
     - package.json
     - pnpm-workspace.yaml
     - pnpm-lock.yaml
+    - .nvmrc
+    - packages/shared/package.json
     - apps/api/package.json
     - apps/web/package.json
     - apps/admin/package.json
-    - packages/shared/package.json
     - apps/api/Dockerfile
     - apps/web/Dockerfile
     - apps/admin/Dockerfile
 ---
 
-## 1. 使用的系统/方案
+## 1. 使用的系统/工具
 
-仓库采用 **pnpm workspace** 作为 Monorepo 的依赖管理与构建编排方案，配合 `pnpm-lock.yaml` 锁定所有第三方包的精确版本。根 `package.json` 通过 `packageManager: "pnpm@12.10.1"` 与 `engines.node >= 22.12` 强制工具链版本；顶层脚本使用 `pnpm --filter @maple/<app>` 在子包之间串联命令。
+- **包管理器**：pnpm（版本 `12.10.1`，通过根 `package.json` 的 `packageManager` 字段与 `.nvmrc` 中的 Node `22` 共同锁定运行环境）。
+- **工作区**：`pnpm-workspace.yaml` 声明 `apps/*` 与 `packages/*` 两个 glob，将 `@maple/api`、`@maple/web`、`@maple/admin`、`@maple/shared` 四个包纳入同一 workspace。
+- **锁文件**：根目录 `pnpm-lock.yaml` 作为唯一权威依赖快照，提交到仓库；Dockerfile 注释明确使用 corepack 安装 pnpm `12.10.1` 以对齐 `packageManager`。
+- **私有包**：`@maple/shared` 是内部包，通过 `workspace:*` 协议在 api/web/admin 三个应用中被引用，不发布到 npm registry。
+- **原生构建白名单**：`pnpm-workspace.yaml` 中 `allowBuilds` 显式允许 `@node-rs/argon2`、`@prisma/client`、`@prisma/engines`、esbuild、prisma、sharp 执行安装脚本（编译原生二进制），其余包默认阻断 build script，属于供应链安全策略。
+- **供应链冷却期豁免**：`minimumReleaseAgeExclude` 为 `@aws-sdk/client-s3@3.1181.0` 单独放行，说明该版本被刻意跳过 pnpm 的 minimum release age 检查。
 
 ## 2. 关键文件
 
-- `package.json`：根工作区入口，声明 `private`、`packageManager`、`engines` 以及 `dev` / `build` / `typecheck` / `db:*` / `infra:*` / `deploy` 等跨包脚本。
-- `pnpm-workspace.yaml`：定义 workspace 范围 `apps/*` + `packages/*`，并通过 `allowBuilds` 白名单放行原生二进制安装脚本，通过 `minimumReleaseAgeExclude` 豁免供应链冷却期检查。
-- `pnpm-lock.yaml`：全局锁文件，锁定所有第三方包及内部 `@maple/shared` 的解析结果。
-- `apps/api/package.json`：NestJS 后端，依赖 `@nestjs/*`、`prisma`、`pg`、`@aws-sdk/client-s3`、`sharp`、`@node-rs/argon2` 等。
-- `apps/web/package.json`：Next.js 前端，依赖 `next`、`react`、`tailwindcss`、`@milkdown/*`、`mermaid`、`shadcn` 等。
-- `apps/admin/package.json`：Vue + Vite 管理后台，依赖 `vue`、`vue-router`、`vite`。
-- `packages/shared/package.json`：内部共享包 `@maple/shared`，仅依赖 `zod`，通过 `exports` 暴露 `dist/index.js` 与类型声明。
-- `apps/*/Dockerfile`：构建镜像时显式 `COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./`，确保 `allowBuilds` 生效。
+- `package.json`（根）：声明 `packageManager: "pnpm@12.10.1"`、`engines.node >=22.12`，以及跨包编排脚本（`dev`、`build`、`typecheck`、`db:migrate`、`db:deploy`、`db:seed`、`infra:*`、`stack:*`、`deploy*`、`verify:api`）。
+- `pnpm-workspace.yaml`：workspace 成员 + `allowBuilds` + `minimumReleaseAgeExclude`。
+- `pnpm-lock.yaml`：完整依赖树锁定。
+- `packages/shared/package.json`：内部契约包，仅依赖 `zod@4.6.7`，通过 `exports` 暴露 `./dist/index.js` 与类型声明，`files: ["dist"]` 限定发布内容。
+- `apps/api/package.json`：NestJS 后端，依赖 `@nestjs/*`、`@prisma/client`、`pg`、`@aws-sdk/client-s3`、`sharp`、`zod`、`@node-rs/argon2` 等。
+- `apps/web/package.json`：Next.js 前端，依赖 `next@16.4.6`、`react@19`、`tailwindcss@4`、`@milkdown/*`、`mermaid`、`shiki` 等。
+- `apps/admin/package.json`：Vite + Vue 3 管理端，依赖 `vue@^3.5.24`、`vue-router@^4.6.3`、`vite@^7.2.4`。
+- `apps/*/Dockerfile`：均基于 `node:22-bookworm-slim` + corepack 固定 pnpm `12.10.1`。
+- `.nvmrc`：Node `22`。
 
 ## 3. 架构与约定
 
-### 3.1 包划分与命名
-- 应用包统一位于 `apps/`，命名格式为 `@maple/<name>`（`@maple/api`、`@maple/web`、`@maple/admin`），且全部标记 `"private": true`，不发布到 npm。
-- 共享契约包位于 `packages/shared`，名称 `@maple/shared`，通过 `files: ["dist"]` + `exports` 字段只发布编译产物，避免源码泄露。
-- 应用包通过 `"@maple/shared": "workspace:*"` 引用共享包，由 pnpm workspace 自动解析到本地路径，无需真实发布。
-
-### 3.2 版本策略
-- 所有第三方依赖在各自 `package.json` 中声明**精确版本号**（如 `next: "16.4.6"`、`zod: "4.6.7"`、`@nestjs/core: "12.6.3"`），而非范围符号，保证可重现构建。
-- 少数 UI 类依赖使用 `^` 前缀（如 `vue: ^3.5.24`、`vite: ^7.2.4`、`cn: ^0.5.2`、`shadcn: ^4.23.1`），其余均为精确版本。
-- 根 `package.json` 中的 `typescript` 与 `@types/node` 被各子包重复声明（`apps/api`、`apps/web`、`apps/admin`、`packages/shared` 均使用 `typescript: "6.0.3"`、`@types/node: "22.20.7"`），未使用 hoist 或根集中声明的方式。
-
-### 3.3 原生二进制与构建脚本白名单
-`pnpm-workspace.yaml` 中的 `allowBuilds` 白名单明确列出允许执行安装脚本的包：
-```
-allowBuilds:
-  '@node-rs/argon2': true
-  '@prisma/client': true
-  '@prisma/engines': true
-  esbuild: true
-  prisma: true
-  sharp: true
-```
-这是仓库内对 pnpm 默认阻断原生构建行为的显式放宽，相关说明同时出现在 `apps/api/Dockerfile` 与 `apps/web/Dockerfile` 的注释中（"pnpm-workspace.yaml 必须进来：里面的 allowBuilds 决定 sharp / @node-rs/argon2 / ... 能否执行安装脚本"）。
-
-### 3.4 供应链安全策略
-`pnpm-workspace.yaml` 中配置了 `minimumReleaseAgeExclude`，豁免 `@aws-sdk/client-s3@3.1181.0` 的供应链冷却期检查，注释说明原因是“本项目锁定了这些较新的精确版本”。
-
-### 3.5 构建与部署流程
-- 根 `build` 脚本顺序执行：`pnpm --filter @maple/shared build && pnpm --filter @maple/api build && pnpm --filter @maple/web build && pnpm --filter @maple/admin build`，即先编译共享包，再依次构建 API、Web、Admin。
-- `typecheck` 脚本先 `shared build` 再生成类型，再通过 `pnpm -r typecheck` 对所有包并行类型检查。
-- Docker 镜像构建时把 `pnpm-lock.yaml` 和 `pnpm-workspace.yaml` 一起 COPY 进镜像，使 `allowBuilds` 在容器内同样生效。
+- **Monorepo 分层**：`packages/shared` 存放 API/Web/Admin 共享的 Zod schema、DTO、常量（如 `auth.ts`、`posts.ts`、`llm.ts`、`embedding.ts` 等），通过 `workspace:*` 被三方消费，避免重复定义。
+- **版本策略**：所有第三方依赖在各自 `package.json` 中以**精确版本号**声明（如 `zod@4.6.7`、`next@16.4.6`、`@nestjs/core@12.6.3`、`@aws-sdk/client-s3@3.1181.0`），只有少数 UI 类库（Vue/Vite/Tailwind 生态）使用 `^` 前缀。这与 `pnpm-workspace.yaml` 中对 `@aws-sdk/client-s3` 的 `minimumReleaseAgeExclude` 豁免相呼应——精确版本 + 锁文件是主要约束手段。
+- **构建顺序**：根 `build` 脚本按 `shared → api → web → admin` 顺序 `--filter` 调用，保证 shared 先编译出 `dist` 再被其他包引用。
+- **TypeScript 共享**：根 `tsconfig.base.json` 被各子包复用，配合 `packages/shared` 的 `exports` 提供类型。
+- **数据库依赖**：Prisma（`prisma@7.10.1` + `@prisma/client@7.10.1` + `@prisma/adapter-pg@7.10.1`）集中在 `apps/api`，迁移与 seed 通过根脚本 `pnpm --filter @maple/api db:*` 统一入口。
 
 ## 4. 约定与约束
 
-- **包管理器固定**：根 `package.json` 的 `packageManager: "pnpm@12.10.1"` 与 `engines.node >= 22.12` 要求开发者使用指定版本的 pnpm 与 Node.js。
-- **Workspace 范围固定**：`pnpm-workspace.yaml` 的 `packages` 字段限定只有 `apps/*` 与 `packages/*` 下的目录会被纳入 workspace，新增包需在此注册。
-- **内部包通过 `workspace:*` 引用**：`@maple/shared` 在所有应用包中以 `"@maple/shared": "workspace:*"` 引用，禁止直接写版本号。
-- **精确版本优先**：绝大多数依赖使用精确版本号，避免语义化版本范围带来的不确定性。
-- **原生构建需显式授权**：任何需要执行安装脚本的原生包必须加入 `pnpm-workspace.yaml` 的 `allowBuilds` 白名单，否则 pnpm 会拒绝安装（该规则由 pnpm 自身强制执行，并在 Dockerfile 注释中被文档化）。
-- **供应链冷却期豁免需显式声明**：若引入的新包因版本过新被 pnpm 拒绝，需在 `minimumReleaseAgeExclude` 中按 `包名@版本` 形式添加豁免项。
-- **共享包只发布 dist**：`packages/shared/package.json` 的 `files: ["dist"]` 与 `exports` 字段约束其发布内容仅为编译产物，源码不随包分发。
-- **私有包不发布**：所有 `@maple/*` 包均标记 `"private": true`，不会推送到公共 registry。
-- **Docker 构建必须包含 workspace 配置文件**：各 `apps/*/Dockerfile` 均显式 `COPY pnpm-workspace.yaml`，因为 `allowBuilds` 是构建期生效的配置，缺少它会导致原生包安装失败。
-
-## 5. 未观察到的情况
-
-仓库中未发现 `.npmrc`、`.yarnrc`、私有 registry 配置、`GOPRIVATE`、Go module 文件或 vendored 第三方源码（除 `node_modules` 外无 vendor 目录）。依赖来源为公共 npm registry，未见私有源或代理配置。
+- **必须使用 pnpm**：根 `package.json` 的 `packageManager` 字段与 Dockerfile 注释强制 pnpm `12.10.1`，CI/Docker 构建通过 corepack 拉取对应版本。
+- **Node 版本约束**：`engines.node >=22.12` 与 `.nvmrc` 的 `22` 共同约束运行时。
+- **原生模块需显式授权**：`pnpm-workspace.yaml` 的 `allowBuilds` 只放行 `@node-rs/argon2`、`@prisma/client`、`@prisma/engines`、esbuild、prisma、sharp；未列入的包若带 install/build script 会被 pnpm 拒绝。
+- **新包最小发布年龄豁免需显式声明**：`minimumReleaseAgeExclude` 中仅列出 `@aws-sdk/client-s3@3.1181.0`，新增类似豁免需在此追加。
+- **内部包通过 workspace 协议引用**：`@maple/shared` 在 api/web/admin 中均以 `"@maple/shared": "workspace:*"` 引用，禁止直接写 npm 版本。
+- **无私有 npm registry 配置**：仓库中未发现 `.npmrc` / `pnpm.config.*` 中的 `registry` 或 `@maple/*` scope 注册表指向，所有依赖均来自公共 npm registry（由 `pnpm-lock.yaml` 体现）。
+- **依赖更新流程**：通过根脚本 `pnpm --filter <pkg>` 对单个包操作，`typecheck` 会先 build shared 再 `-r typecheck` 全量校验类型，可作为升级后的回归门禁。
