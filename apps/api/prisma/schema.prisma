@@ -75,6 +75,7 @@ model User {
   dailyTemplates DailyTemplate[]
   dailyTodoTemplates DailyTodoTemplate[]
   llmModelConfigs LlmModelConfig[]
+  embeddingModelConfigs EmbeddingModelConfig[]
 
   avatarImageId String? @map("avatar_image_id")
   avatarImage   Image?  @relation("UserAvatar", fields: [avatarImageId], references: [id], onDelete: SetNull)
@@ -88,6 +89,9 @@ model User {
   /// 管理员重置密码后置 true：用户必须自行设置新密码（前端弹出不可关闭的改密弹窗）
   mustChangePassword Boolean @default(false) @map("must_change_password")
 
+  // 该索引最初由 20261208103000 的手写 SQL 创建，但当时没有在 schema 里声明，
+  // 导致 20261212021708 被 migrate dev 判为漂移并自动 drop；此处补上声明，与迁移历史保持一致。
+  @@index([defaultSpaceId])
   @@map("users")
 }
 
@@ -419,4 +423,34 @@ model LlmModelConfig {
 
   @@index([userId])
   @@map("llm_model_configs")
+}
+
+/// 用户级 embedding（向量）模型配置：一条 = 供应商 + 端点 + 凭据 + 模型 + 向量维度 + 单条输入上限
+///
+/// - API Key 只存 AES-256-GCM 密文（api_key_cipher），明文永不落库、不回显；
+/// - api_key_hint 只存末 4 位，供界面提示「已保存」；
+/// - base_url 只存基地址（不含 /embeddings）；
+/// - dimensions 如实记录所选模型的输出维度：服务端不下发该参数，只在测试时与上游实际返回比对；
+/// - is_default 每用户至多一条（partial unique index 只在迁移 SQL 里维护）。
+model EmbeddingModelConfig {
+  id             String      @id @default(cuid())
+  userId         String      @map("user_id")
+  provider       LlmProvider
+  baseUrl        String      @map("base_url")
+  /// AES-256-GCM 密文：v1:<iv_b64>:<tag_b64>:<cipher_b64>；无 Key 时为 null
+  apiKeyCipher   String?     @map("api_key_cipher")
+  /// 末 4 位，仅用于界面提示；明文长度 < 8 时不存
+  apiKeyHint     String?     @map("api_key_hint")
+  modelId        String      @map("model_id")
+  displayName    String      @map("display_name")
+  dimensions     Int
+  maxInputTokens Int         @map("max_input_tokens")
+  isDefault      Boolean     @default(false) @map("is_default")
+  createdAt      DateTime    @default(now()) @map("created_at")
+  updatedAt      DateTime    @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("embedding_model_configs")
 }

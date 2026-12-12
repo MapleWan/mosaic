@@ -1,16 +1,16 @@
 import type { Metadata } from "next";
 
 import { PageError } from "@/components/layout/page-error";
-import { LlmModelConfigManager } from "@/components/settings/llm-model-config-manager";
+import { AiSettingsTabs } from "@/components/settings/ai-settings-tabs";
 import { SettingsHeader } from "@/components/settings/settings-header";
 import { requireUser } from "@/lib/api/admin";
 import { attempt } from "@/lib/api/public";
 import { apiGet } from "@/lib/api/server";
-import type { LlmModelConfigListDto } from "@maple/shared";
+import type { EmbeddingModelConfigListDto, LlmModelConfigListDto } from "@maple/shared";
 
 export const metadata: Metadata = {
   title: "AI 模型",
-  description: "配置你自己的 LLM 供应商、服务地址与模型。",
+  description: "配置你自己的对话模型与向量模型：供应商、服务地址与 API Key。",
   robots: { index: false, follow: false },
 };
 
@@ -27,13 +27,15 @@ export default async function AiSettingsPage() {
     );
   }
 
-  const configsResult = await attempt(
-    apiGet<LlmModelConfigListDto>("/llm-model-configs"),
-  );
-  if (!configsResult.ok) {
+  // 两份列表并行取：向量模型接口不可用时只降级该页签，不拖垮对话模型配置
+  const [llmResult, embeddingResult] = await Promise.all([
+    attempt(apiGet<LlmModelConfigListDto>("/llm-model-configs")),
+    attempt(apiGet<EmbeddingModelConfigListDto>("/embedding-model-configs")),
+  ]);
+  if (!llmResult.ok) {
     return (
       <PageError
-        error={configsResult.error}
+        error={llmResult.error}
         title="模型配置列表暂时打不开"
         description="模型配置接口不可用，请确认后端服务后重试。"
         retryHref="/settings/ai"
@@ -46,10 +48,17 @@ export default async function AiSettingsPage() {
       <SettingsHeader
         eyebrow="Settings / AI"
         title="AI 模型"
-        description="配置你自己使用的 LLM：选择供应商，填写服务地址与 API Key。配置只属于你，API Key 加密保存且不会回显。"
+        description="配置你自己使用的对话模型与向量模型：选择供应商，填写服务地址与 API Key。配置只属于你，API Key 加密保存且不会回显。"
       />
 
-      <LlmModelConfigManager items={configsResult.data.items} />
+      <AiSettingsTabs
+        llmItems={llmResult.data.items}
+        embedding={
+          embeddingResult.ok
+            ? { ok: true, items: embeddingResult.data.items }
+            : { ok: false, message: embeddingResult.error.message }
+        }
+      />
     </>
   );
 }
