@@ -113,9 +113,11 @@ async function request<T, TBody = unknown>(
     }
   }
 
-  // 变更请求必须带 CSRF 双提交 token
+  // 变更请求必须带 CSRF 双提交 token。
+  // Cookie 可能还不存在（新域名首次变更、历史提案直接审批等）：
+  // 这里自动 ensure 一次，而不是让裸 api.post（如 approve/reject）静默吃 403。
   if (method !== "GET") {
-    const token = readCsrfToken();
+    const token = readCsrfToken() ?? (await ensureCsrfToken());
     if (token) headers[CSRF_HEADER] = token;
   }
 
@@ -170,13 +172,23 @@ export const api = {
  *
  * RSC 渲染时服务端调用 API 拿到的 Set-Cookie 不会回写给浏览器，
  * 所以首次变更前必须主动 GET /auth/csrf（同源经 rewrite 转发，响应头可落到浏览器）。
+ *
+ * 并发去重：同一时刻多个变更请求同时 ensure 时，只发一次 GET——
+ * 否则两个响应各自生成新 token 互相覆盖 Set-Cookie，请求头反而对不上 Cookie。
  */
+let csrfEnsuring: Promise<string> | null = null;
+
 export async function ensureCsrfToken(): Promise<string> {
   const existing = readCsrfToken();
   if (existing) return existing;
 
-  const result = await api.get<{ token?: string }>("/auth/csrf");
-  return result?.token ?? readCsrfToken() ?? "";
+  csrfEnsuring ??= api
+    .get<{ token?: string }>("/auth/csrf")
+    .then((result) => result?.token ?? readCsrfToken() ?? "")
+    .finally(() => {
+      csrfEnsuring = null;
+    });
+  return csrfEnsuring;
 }
 
 /**

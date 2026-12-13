@@ -234,22 +234,23 @@ export function AgentLauncher() {
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent
           side="right"
-          className="w-full gap-0 p-0 data-[side=right]:sm:max-w-[30rem] data-[side=right]:lg:max-w-[37rem]"
+          className="gap-0 p-0 data-[side=right]:w-full data-[side=right]:border-l-0 data-[side=right]:sm:w-3/4 data-[side=right]:sm:border-l data-[side=right]:sm:max-w-[30rem] data-[side=right]:lg:max-w-[37rem]"
         >
           <SheetHeader className="border-b border-border/60 pr-12">
             <div className="flex items-center justify-between gap-2">
-              <SheetTitle className="flex items-center gap-1.5 text-sm">
+              {/* 窄屏下控件区先收缩，标题永不换行 —— 否则「问智能体」会被挤成一列竖排字 */}
+              <SheetTitle className="flex shrink-0 items-center gap-1.5 text-sm whitespace-nowrap">
                 <SparklesIcon className="size-4 text-primary" aria-hidden />
                 问智能体
               </SheetTitle>
 
-              <div className="flex items-center gap-1">
+              <div className="flex min-w-0 items-center justify-end gap-1">
                 <AgentModelPicker
                   models={models}
                   value={modelConfigId}
                   onChange={selectModel}
                   compact
-                  className="max-w-[9.5rem]"
+                  className="min-w-0 max-w-[7.5rem] sm:max-w-[9.5rem]"
                 />
                 <Button
                   type="button"

@@ -157,10 +157,12 @@ function SpacesMenu({
           variant="ghost"
           size="sm"
           aria-label={currentSpace ? `我的空间：当前为 ${currentSpace.name}，点击切换` : "我的空间"}
+          title={currentSpace ? `我的空间：${currentSpace.name}` : "我的空间"}
           className="gap-1.5 rounded-full text-muted-foreground hover:text-foreground"
         >
           <BoxesIcon className="size-4 shrink-0" aria-hidden />
-          <span className="max-w-40 truncate">{currentSpace?.name ?? "我的空间"}</span>
+          {/* 空间名 2xl 起才展示：中间宽度只留图标 + tooltip，否则 header 会撑出视口 */}
+          <span className="hidden max-w-40 truncate 2xl:inline">{currentSpace?.name ?? "我的空间"}</span>
           <ChevronDownIcon className="size-3.5 shrink-0 opacity-60 transition-transform duration-[var(--motion-standard)] ease-[var(--ease-maple)] data-[state=open]:rotate-180" aria-hidden />
         </Button>
       </DropdownMenuTrigger>
@@ -250,10 +252,11 @@ function WritePostButton({
       size="sm"
       className="rounded-full"
       aria-label={viewer.authenticated ? label : `登录后${label}`}
+      title={viewer.authenticated ? label : `登录后${label}`}
     >
       <Link href={href}>
         <PenLineIcon className="size-4" aria-hidden />
-        <span className="hidden sm:inline">{label}</span>
+        <span className="hidden 2xl:inline">{label}</span>
       </Link>
     </Button>
   );
@@ -605,6 +608,7 @@ export function SiteHeader({ viewer, spaces, siteName = "Mosaic", agentsEnabled 
               variant="ghost"
               size="sm"
               aria-label="站点主页"
+              title="站点主页"
               className={cn(
                 "gap-1.5 rounded-full text-muted-foreground hover:text-foreground",
                 pathname === "/" && "bg-accent font-medium text-foreground",
@@ -612,7 +616,8 @@ export function SiteHeader({ viewer, spaces, siteName = "Mosaic", agentsEnabled 
             >
               <Link href={SITE_HOME_HREF}>
                 <HomeIcon className="size-4 shrink-0" aria-hidden />
-                站点主页
+                {/* 2xl 以下只留图标（aria-label + title 兼顾读屏与悬停），避免 header 一行撑爆 */}
+                <span className="hidden 2xl:inline">站点主页</span>
               </Link>
             </Button>
             <SpacesMenu
@@ -626,6 +631,7 @@ export function SiteHeader({ viewer, spaces, siteName = "Mosaic", agentsEnabled 
                 variant="ghost"
                 size="sm"
                 aria-label="我的主页"
+                title="我的主页"
                 className={cn(
                   "gap-1.5 rounded-full text-muted-foreground hover:text-foreground",
                   (pathname === `/u/${viewer.user.username}` || pathname.startsWith(`/u/${viewer.user.username}/`)) &&
@@ -634,7 +640,7 @@ export function SiteHeader({ viewer, spaces, siteName = "Mosaic", agentsEnabled 
               >
                 <Link href={`/u/${viewer.user.username}`}>
                   <UserRoundIcon className="size-4 shrink-0" aria-hidden />
-                  我的主页
+                  <span className="hidden 2xl:inline">我的主页</span>
                 </Link>
               </Button>
             )}
@@ -644,6 +650,7 @@ export function SiteHeader({ viewer, spaces, siteName = "Mosaic", agentsEnabled 
               variant="ghost"
               size="sm"
               aria-label="每日记录"
+              title="每日记录"
               className={cn(
                 "gap-1.5 rounded-full text-muted-foreground hover:text-foreground",
                 (pathname === "/journal" || pathname.startsWith("/journal/")) &&
@@ -652,7 +659,7 @@ export function SiteHeader({ viewer, spaces, siteName = "Mosaic", agentsEnabled 
             >
               <Link href="/journal">
                 <NotebookPenIcon className="size-4 shrink-0" aria-hidden />
-                每日记录
+                <span className="hidden 2xl:inline">每日记录</span>
               </Link>
             </Button>
             {/* 智能体跟每日记录同级，但受站点总开关控制：关掉就连入口一起消失 */}
@@ -662,6 +669,7 @@ export function SiteHeader({ viewer, spaces, siteName = "Mosaic", agentsEnabled 
                 variant="ghost"
                 size="sm"
                 aria-label="智能体"
+                title="智能体"
                 className={cn(
                   "gap-1.5 rounded-full text-muted-foreground hover:text-foreground",
                   (pathname === "/agents" || pathname.startsWith("/agents/")) &&
@@ -670,7 +678,7 @@ export function SiteHeader({ viewer, spaces, siteName = "Mosaic", agentsEnabled 
               >
                 <Link href="/agents">
                   <SparklesIcon className="size-4 shrink-0" aria-hidden />
-                  智能体
+                  <span className="hidden 2xl:inline">智能体</span>
                 </Link>
               </Button>
             )}
@@ -680,7 +688,7 @@ export function SiteHeader({ viewer, spaces, siteName = "Mosaic", agentsEnabled 
         <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
           <SearchCommand spaces={spaces} viewer={viewer} />
           <WritePostButton viewer={viewer} spaces={spaces} currentSpace={currentSpace} />
-          <ThemeControls className="hidden lg:flex" />
+          <ThemeControls className="hidden xl:flex" />
           <div className="hidden md:flex">
             <AccountArea viewer={viewer} />
           </div>

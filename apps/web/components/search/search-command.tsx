@@ -82,14 +82,14 @@ export function SearchCommand({ spaces, viewer, className }: SearchCommandProps)
 
   return (
     <>
-      {/* 桌面端：搜索胶囊 */}
+      {/* 桌面端：搜索胶囊（lg 起才放得下，md~lg 区间用下方图标钮，否则 header 溢出） */}
       <button
         type="button"
         onClick={() => setOpen(true)}
         aria-label="搜索文章（快捷键 Command 或 Control 加 K）"
         aria-keyshortcuts="Meta+K Control+K"
         className={cn(
-          "hidden h-9 w-full max-w-64 items-center gap-2 rounded-full border border-border/70 bg-card/60 px-3.5 text-sm text-muted-foreground md:flex",
+          "hidden h-9 w-full max-w-64 items-center gap-2 rounded-full border border-border/70 bg-card/60 px-3.5 text-sm text-muted-foreground lg:flex",
           "transition-colors duration-200 hover:border-primary/35 hover:bg-card hover:text-foreground",
           "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none",
           className,
@@ -107,7 +107,7 @@ export function SearchCommand({ spaces, viewer, className }: SearchCommandProps)
         type="button"
         onClick={() => setOpen(true)}
         aria-label="搜索"
-        className="grid size-9 place-items-center rounded-full border border-border/70 bg-card/60 text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none md:hidden"
+        className="grid size-9 place-items-center rounded-full border border-border/70 bg-card/60 text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none lg:hidden"
       >
         <SearchIcon className="size-4" aria-hidden />
       </button>
