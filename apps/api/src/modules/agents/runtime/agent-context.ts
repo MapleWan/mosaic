@@ -1,6 +1,7 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ErrorCode, type Viewer } from '@maple/shared';
 import { JournalService } from '../../journal/journal.service.js';
+import { NotesService } from '../../notes/notes.service.js';
 import { PostsService } from '../../posts/posts.service.js';
 import { UNKNOWN_RUN_ID, type AgentToolContext } from '../tools/tool-context.js';
 
@@ -35,6 +36,7 @@ export class AgentContextFactory {
   constructor(
     private readonly journal: JournalService,
     private readonly posts: PostsService,
+    private readonly notes: NotesService,
   ) {}
 
   create(params: {
@@ -73,6 +75,9 @@ export class AgentContextFactory {
           // 工具层叫 search，领域层的 searchForAgent 带着「只限自己空间」这层语义：
           // 全站检索是 SearchService 的活儿，智能体拿不到它
           search: (viewer: Viewer, query) => this.posts.searchForAgent(viewer, query),
+        },
+        notes: {
+          listActivity: (viewer: Viewer, query) => this.notes.listActivity(viewer, query),
         },
       },
       signal: params.signal,

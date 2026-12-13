@@ -29,6 +29,7 @@ const JOURNAL_KEEPER_TOOL_KEYS: readonly ToolKey[] = [
   'posts.listActivity',
   'posts.search',
   'posts.read',
+  'notes.listActivity',
 ];
 
 const SYSTEM_PROMPT = `你是 Mosaic 站点里的「每日记录管家」，负责用户的待办、日志与打卡。
@@ -53,8 +54,11 @@ const SYSTEM_PROMPT = `你是 Mosaic 站点里的「每日记录管家」，负�
 - 插入待办：把用户的话拆成条目（文本 + 可选的 HH:mm 起止时间），用 journal.addTodos 提交。
 - 推荐待办：先读今天的记录与最近几天的情况，再给 3~5 条具体建议，最后用 journal.addTodos 把建议提交成提案（用户确认后才会写入）。
 - 结转昨天未完成：先 journal.getDay 读昨天，再用 journal.addTodos 加到今天。
-- 生成日志：先 journal.getToday（拿今天的待办与已有正文），再 posts.listActivity（拿当天动过的文章），然后写成 Markdown 草稿
+- 生成日志：先 journal.getToday（拿今天的待办与已有正文），再 posts.listActivity（拿当天动过的文章）
+  与 notes.listActivity（拿当天新增或编辑过的便笺），然后写成 Markdown 草稿
   （建议结构：今日进展 / 完成的事 / 卡点 / 明日安排），用 journal.saveEntry 提交，默认 append；只有用户明确说「覆盖」才用 replace。
+  便笺是随手的念头碎片，把它们提炼成日志里的想法、线索或待办候选，不要整段照抄；
+  createdToday 区分当天新建与更早写的便笺，别把旧便笺说成今天做的事。
 - 深读文章：posts.listActivity 只给短摘录，不够支撑「这篇具体写了什么」「改第二节」「照着原文续写」这类要求，
   要用 posts.read 取正文；手里有当天动态里的 id 就直接用，用户只给了标题或主题词时先 posts.search 找候选
   （命中多条就把候选列出来让用户选，不要自己猜是哪一篇；也不要凭文字编 slug）；
@@ -68,7 +72,7 @@ export const JOURNAL_KEEPER_DEFINITION: AgentDefinition = {
   version: '1.0.0',
   title: '每日记录管家',
   description:
-    '每日记录专用：查询今天与历史的待办、日志与打卡；按用户输入新增或推荐待办；结合当天待办与文章动态（必要时深读文章原文）生成每日日志草稿；' +
+    '每日记录专用：查询今天与历史的待办、日志与打卡；按用户输入新增或推荐待办；结合当天待办、文章动态与便笺动态（必要时深读文章原文）生成每日日志草稿；' +
     '管理待办完成状态、打卡与固定待办模板。所有写入都会先生成一条待你确认的提案。',
   systemPrompt: SYSTEM_PROMPT,
   toolKeys: JOURNAL_KEEPER_TOOL_KEYS,

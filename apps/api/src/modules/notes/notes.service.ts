@@ -2,12 +2,15 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import {
   ErrorCode,
   MAX_NOTES_PER_USER,
+  MAX_NOTE_ACTIVITY_ITEMS,
   type CreateNoteInput,
+  type NoteActivityDto,
   type StickyNoteDto,
   type UpdateNoteInput,
   type Viewer,
 } from '@maple/shared';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
+import { dayRangeInZone, isInDayRange, todayInAppZone } from '../../common/date/day-range.js';
 import { selectProvidedFields } from '../../common/patch/provided-fields.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { NOTE_SELECT, toNoteDto } from './notes.mapper.js';
@@ -31,6 +34,53 @@ export class NotesService {
       select: NOTE_SELECT,
     });
     return rows.map(toNoteDto);
+  }
+
+  /**
+   * 某一天新增或编辑过的便笺（智能体生成每日日志的素材，口径同 posts.listActivity）。
+   *
+   * 便笺不挂在任何一天，「当天的便笺」只能靠时间戳圈定：updatedAt 落在当天区间内
+   * 即算当天动过，再用 createdToday 区分新建与编辑。只给压平空白后的短摘录，
+   * 不把全文塞进模型上下文；便笺没有深读工具，摘录就是全部事实。
+   */
+  async listActivity(
+    viewer: Viewer,
+    query: { day?: string; limit?: number } = {},
+  ): Promise<NoteActivityDto> {
+    const userId = this.userId(viewer);
+
+    const day = query.day ?? todayInAppZone();
+    const range = dayRangeInZone(day);
+    if (!range) {
+      throw this.badRequest('日期不合法，应为真实存在的 YYYY-MM-DD');
+    }
+
+    const limit = Math.min(
+      Math.max(query.limit ?? MAX_NOTE_ACTIVITY_ITEMS, 1),
+      MAX_NOTE_ACTIVITY_ITEMS,
+    );
+
+    const rows = await this.prisma.stickyNote.findMany({
+      where: {
+        userId,
+        updatedAt: { gte: range.start, lt: range.end },
+      },
+      select: NOTE_SELECT,
+      orderBy: { updatedAt: 'desc' },
+      take: limit,
+    });
+
+    return {
+      day,
+      items: rows.map((row) => ({
+        id: row.id,
+        excerpt: buildNoteExcerpt(row.content),
+        pinned: row.pinned,
+        createdToday: isInDayRange(row.createdAt, range),
+        createdAt: row.createdAt.toISOString(),
+        updatedAt: row.updatedAt.toISOString(),
+      })),
+    };
   }
 
   /** 新建便笺：正文去空格后不得为空；color 缺省 plain；超过总量上限返回 400 */
@@ -116,4 +166,10 @@ export class NotesService {
       message,
     });
   }
+}
+
+/** 摘录：多行速记压成一行，超过 160 字截断（与 posts 的 buildExcerpt 同口径） */
+function buildNoteExcerpt(content: string): string {
+  const plain = content.replace(/\s+/g, ' ').trim();
+  return plain.length > 160 ? `${plain.slice(0, 160)}…` : plain;
 }

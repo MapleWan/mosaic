@@ -74,6 +74,7 @@ apps/api/src/modules/agents/
     ├── registry.ts              # AGENT_TOOLS 常量数组 = 唯一的工具清单
     ├── journal.tools.ts         # journal.*：4 个只读 + 6 个待确认写
     ├── posts.tools.ts           # posts.listActivity / posts.search / posts.read（都只读）
+    ├── notes.tools.ts           # notes.listActivity（只读）
     ├── tool-context.ts          # AgentToolContext + assertToolContext
     └── define-agent-tool.spec.ts
 
@@ -310,16 +311,17 @@ run 以 `awaiting_confirm` 收尾，前端弹 `ProposalCard`。
 读工具：`journal.getToday` / `journal.getDay` / `journal.getTimeline` / `journal.listTodoTemplates`
 / `posts.listActivity`（当天动过的文章，只给短摘录，给生成日志当素材）
 / `posts.search`（按标题与摘要在自己空间里定位文章，最多 20 条候选）
-/ `posts.read`（某一篇的 Markdown 正文）。
+/ `posts.read`（某一篇的 Markdown 正文）
+/ `notes.listActivity`（当天新增或编辑过的便笺，`createdToday` 区分新建与编辑；生成日志时与 `posts.listActivity` 并列取素材）。
 
 文章那三个工具是一条链：`listActivity`（只看当天）或 `search`（不限日期）先拿到 id，再用 `posts.read` 读正文；
 都不碰别人的空间 —— 搜出一堆 `read` 读不到的文章只是给模型挖坑。按正文内容找文章得走全站 `SearchService`（tsvector + zhparser），
-目前没给智能体开这个工具。
+目前没给智能体开这个工具。便笺没有深读工具：摘录（160 字）就是全部事实，便笺的价值在轻。
 
 `posts.read` 按字符窗口回正文（默认 4000，上限 8000）：工具结果会进对话 state，而智能体的
 `maxContextChars` 只有 24000，一次吐完整篇会把同轮其它事实挤出去。结果里带
-`totalChars` / `from` / `nextFrom`，模型用 `from=nextFrom` 自己往下翻。`posts.read`（10000）与
-`posts.search`（8000）是仅有的两个需要把 `resultCharBudget` 抬到默认 4000 之上的工具
+`totalChars` / `from` / `nextFrom`，模型用 `from=nextFrom` 自己往下翻。`posts.read`（10000）、
+`posts.search`（8000）与 `notes.listActivity`（10000）是仅有的几个需要把 `resultCharBudget` 抬到默认 4000 之上的工具
 （否则回给模型的是一个被拦腰砍断的 JSON 串）。
 
 ---

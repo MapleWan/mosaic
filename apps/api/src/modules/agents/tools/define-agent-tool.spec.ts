@@ -67,6 +67,9 @@ function fakeServices() {
       }),
       search: vi.fn().mockResolvedValue({ query: '测试', total: 1, items: [] }),
     },
+    notes: {
+      listActivity: vi.fn().mockResolvedValue({ day: '2026-12-12', items: [] }),
+    },
   };
 }
 
@@ -318,6 +321,7 @@ describe('工具注册表', () => {
     ).map((item) => item.name);
     expect(keeperTools).toContain('posts_search');
     expect(keeperTools).toContain('posts_read');
+    expect(keeperTools).toContain('notes_listActivity');
   });
 
   it('posts.read 用更大的结果预算，长正文不会被截成半截 JSON', async () => {

@@ -11,6 +11,7 @@ import type {
   JournalTimelineDto,
   JournalTimelineQuery,
   JournalTodayDto,
+  NoteActivityDto,
   PostActivityDto,
   PostContentDto,
   PostSearchDto,
@@ -134,6 +135,13 @@ export type AgentToolServices = {
       viewer: Viewer,
       query: { q: string; spaceSlug?: string; limit?: number },
     ): Promise<PostSearchDto>;
+  };
+  notes: {
+    /** 某一天新增或编辑过的便笺（生成每日日志的素材） */
+    listActivity(
+      viewer: Viewer,
+      query: { day?: string; limit?: number },
+    ): Promise<NoteActivityDto>;
   };
 };
 

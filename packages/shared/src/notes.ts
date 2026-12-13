@@ -44,6 +44,33 @@ export const StickyNoteDtoSchema = z.object({
 });
 export type StickyNoteDto = z.infer<typeof StickyNoteDtoSchema>;
 
+/** 单日活动查询里一次最多回多少条（智能体生成日志用，不需要翻页；口径同 posts） */
+export const MAX_NOTE_ACTIVITY_ITEMS = 30;
+
+/**
+ * 某一天的便笺活动（智能体生成每日日志的素材）：
+ * 只含当前用户当天新增或编辑过的便笺。便笺没有「深读」工具，摘录就是模型能拿到的全部事实——
+ * 便笺的价值在轻，超长内容本就该去写日志或文章。
+ */
+export const NoteActivityItemDtoSchema = z.object({
+  id: z.string(),
+  /** 正文压平空白后的短摘录（最长 160 字），仅供模型组织语言 */
+  excerpt: z.string(),
+  pinned: z.boolean(),
+  /** true = 当天新建；false = 更早创建、当天编辑过 */
+  createdToday: z.boolean(),
+  createdAt: DateTimeStringSchema,
+  updatedAt: DateTimeStringSchema,
+});
+export type NoteActivityItemDto = z.infer<typeof NoteActivityItemDtoSchema>;
+
+export const NoteActivityDtoSchema = z.object({
+  /** 统计口径的日历日 YYYY-MM-DD（Asia/Shanghai，服务端给出） */
+  day: z.string(),
+  items: z.array(NoteActivityItemDtoSchema),
+});
+export type NoteActivityDto = z.infer<typeof NoteActivityDtoSchema>;
+
 /** 新建便笺：正文去空格后不得为空；color 缺省为 plain */
 export const CreateNoteInputSchema = z.object({
   content: z.string().min(1).max(MAX_NOTE_CONTENT_LENGTH),
