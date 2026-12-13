@@ -68,6 +68,11 @@ export class AgentContextFactory {
         },
         posts: {
           listActivity: (viewer: Viewer, query) => this.posts.listActivity(viewer, query),
+          readContent: (viewer: Viewer, ref, window) =>
+            this.posts.readContent(viewer, ref, window),
+          // 工具层叫 search，领域层的 searchForAgent 带着「只限自己空间」这层语义：
+          // 全站检索是 SearchService 的活儿，智能体拿不到它
+          search: (viewer: Viewer, query) => this.posts.searchForAgent(viewer, query),
         },
       },
       signal: params.signal,

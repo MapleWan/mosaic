@@ -73,7 +73,7 @@ apps/api/src/modules/agents/
     ├── define-agent-tool.ts     # 一份定义同时喂给模型（LangChain tool）和服务端（confirm/kind）
     ├── registry.ts              # AGENT_TOOLS 常量数组 = 唯一的工具清单
     ├── journal.tools.ts         # journal.*：4 个只读 + 6 个待确认写
-    ├── posts.tools.ts           # posts.listActivity（只读，生成日志的素材）
+    ├── posts.tools.ts           # posts.listActivity / posts.search / posts.read（都只读）
     ├── tool-context.ts          # AgentToolContext + assertToolContext
     └── define-agent-tool.spec.ts
 
@@ -286,8 +286,8 @@ catalog、模型可见工具集、审计、提案执行器都会自动跟上，*
 worker 把候选塞进 `pendingProposals`，`propose` 节点落提案并发 `proposal.created` 事件，
 run 以 `awaiting_confirm` 收尾，前端弹 `ProposalCard`。
 
-幂等键 = `sha256(userId | toolKey | 键排序后的 args)`：同一用户重复提交同一动作会复用同一条提案，
-不会产生第二个待确认。
+幂等键 = `sha256(userId | runId | toolKey | 键排序后的 args)`：同一次 run 里重复提交同一动作会复用
+同一条提案，不会产生第二个待确认；带上 runId 是为了让下一个 run 重新得到一条新的。
 
 `approve` 的三条安全约束（已在 `proposal-executor.spec.ts` 锁住）：
 
@@ -308,7 +308,19 @@ run 以 `awaiting_confirm` 收尾，前端弹 `ProposalCard`。
 | `journal.applyTodoTemplate` | 套用固定待办模板 | |
 
 读工具：`journal.getToday` / `journal.getDay` / `journal.getTimeline` / `journal.listTodoTemplates`
-/ `posts.listActivity`（当天动过的文章，给生成日志当素材）。
+/ `posts.listActivity`（当天动过的文章，只给短摘录，给生成日志当素材）
+/ `posts.search`（按标题与摘要在自己空间里定位文章，最多 20 条候选）
+/ `posts.read`（某一篇的 Markdown 正文）。
+
+文章那三个工具是一条链：`listActivity`（只看当天）或 `search`（不限日期）先拿到 id，再用 `posts.read` 读正文；
+都不碰别人的空间 —— 搜出一堆 `read` 读不到的文章只是给模型挖坑。按正文内容找文章得走全站 `SearchService`（tsvector + zhparser），
+目前没给智能体开这个工具。
+
+`posts.read` 按字符窗口回正文（默认 4000，上限 8000）：工具结果会进对话 state，而智能体的
+`maxContextChars` 只有 24000，一次吐完整篇会把同轮其它事实挤出去。结果里带
+`totalChars` / `from` / `nextFrom`，模型用 `from=nextFrom` 自己往下翻。`posts.read`（10000）与
+`posts.search`（8000）是仅有的两个需要把 `resultCharBudget` 抬到默认 4000 之上的工具
+（否则回给模型的是一个被拦腰砍断的 JSON 串）。
 
 ---
 

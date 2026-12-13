@@ -12,6 +12,8 @@ import {
 } from './define-agent-tool.js';
 import type { AgentProposalCandidate, AgentToolContext } from './tool-context.js';
 import { buildAgentTools, buildProposalTools, findAgentTool, listAgentToolCatalog } from './registry.js';
+import { ASSISTANT_DEFINITION } from '../registry/assistant/assistant.agent.js';
+import { JOURNAL_KEEPER_DEFINITION } from '../registry/journal-keeper/journal-keeper.agent.js';
 
 const TODAY: JournalTodayDto = {
   today: '2026-12-12',
@@ -48,6 +50,22 @@ function fakeServices() {
     },
     posts: {
       listActivity: vi.fn().mockResolvedValue({ day: '2026-12-12', items: [] }),
+      readContent: vi.fn().mockResolvedValue({
+        id: 'p1',
+        title: '测试文章',
+        slug: 'test-post',
+        spaceSlug: 'maple',
+        status: 'published',
+        visibility: 'public',
+        updatedAt: '2026-12-12T10:00:00.000Z',
+        publishedAt: '2026-12-12T10:00:00.000Z',
+        summary: '',
+        content: '# 开头',
+        totalChars: 4,
+        from: 0,
+        nextFrom: null,
+      }),
+      search: vi.fn().mockResolvedValue({ query: '测试', total: 1, items: [] }),
     },
   };
 }
@@ -285,6 +303,47 @@ describe('工具注册表', () => {
     expect(collected[0].idempotencyKey).toHaveLength(64);
     // 关键：提案阶段绝不真正写入
     expect(ctx.services.journal.createTodos).not.toHaveBeenCalled();
+  });
+
+  it('智能体声明的 toolKey 全部能在注册表里解析到', () => {
+    // toolKey 写错不会报错，只会静默少装一个工具：模型看不到它，于是拿短摘录猜正文
+    for (const agent of [ASSISTANT_DEFINITION, JOURNAL_KEEPER_DEFINITION]) {
+      for (const key of agent.toolKeys) {
+        expect(findAgentTool(key), `${agent.key} 的 ${key} 未注册`).toBeDefined();
+      }
+    }
+    const keeperTools = buildAgentTools(
+      makeContext(),
+      JOURNAL_KEEPER_DEFINITION.toolKeys,
+    ).map((item) => item.name);
+    expect(keeperTools).toContain('posts_search');
+    expect(keeperTools).toContain('posts_read');
+  });
+
+  it('posts.read 用更大的结果预算，长正文不会被截成半截 JSON', async () => {
+    const ctx = makeContext();
+    const long = '字'.repeat(6_000);
+    ctx.services.posts.readContent = vi.fn().mockResolvedValue({
+      id: 'p1',
+      title: '测试文章',
+      slug: 'test-post',
+      spaceSlug: 'maple',
+      status: 'published',
+      visibility: 'public',
+      updatedAt: '2026-12-12T10:00:00.000Z',
+      publishedAt: null,
+      summary: '',
+      content: long,
+      totalChars: 6_000,
+      from: 0,
+      nextFrom: null,
+    });
+
+    const { result } = await invoke(registered('posts.read'), ctx, { postId: 'p1' });
+
+    // 默认 4000 预算下这里会变成 { ok: true, truncated: true, data: '…半截 JSON' }
+    expect(result).toMatchObject({ ok: true });
+    expect(result.data.content).toBe(long);
   });
 });
 

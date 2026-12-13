@@ -12,6 +12,8 @@ import type {
   JournalTimelineQuery,
   JournalTodayDto,
   PostActivityDto,
+  PostContentDto,
+  PostSearchDto,
   ProposalInteraction,
   SaveDayInput,
   TodoItemDto,
@@ -121,6 +123,17 @@ export type AgentToolServices = {
       viewer: Viewer,
       query: { day?: string; limit?: number },
     ): Promise<PostActivityDto>;
+    /** 某一篇的正文片段（只限自己空间），深读用 */
+    readContent(
+      viewer: Viewer,
+      ref: { postId?: string; spaceSlug?: string; slug?: string },
+      window: { from?: number; maxChars?: number },
+    ): Promise<PostContentDto>;
+    /** 按标题 / 摘要关键词在自己空间里找文章 */
+    search(
+      viewer: Viewer,
+      query: { q: string; spaceSlug?: string; limit?: number },
+    ): Promise<PostSearchDto>;
   };
 };
 

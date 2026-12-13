@@ -7,7 +7,10 @@ import {
 } from '@nestjs/common';
 import {
   ErrorCode,
+  DEFAULT_AGENT_POST_CONTENT_CHARS,
+  MAX_AGENT_POST_CONTENT_CHARS,
   MAX_POST_ACTIVITY_ITEMS,
+  MAX_POST_SEARCH_ITEMS,
   type AssignSeriesInput,
   type AssignSeriesResultDto,
   type AutosaveInput,
@@ -15,9 +18,11 @@ import {
   type FeedQuery,
   type Paginated,
   type PostActivityDto,
+  type PostContentDto,
   type PostDetailDto,
   type PostListItemDto,
   type PostListQuery,
+  type PostSearchDto,
   type UpdatePostInput,
   type Viewer,
   type Visibility,
@@ -253,6 +258,187 @@ export class PostsService {
         updatedAt: row.updatedAt.toISOString(),
         publishedAt: row.publishedAt ? row.publishedAt.toISOString() : null,
         publishedToday: isInDayRange(row.publishedAt, range),
+        excerpt: buildExcerpt(row.summary, row.contentMd),
+      })),
+    };
+  }
+
+  /**
+   * 智能体深读单篇文章的正文。
+   *
+   * 与 listActivity 的分工：那边是「今天动了哪几篇」的批量素材，只给短摘录；
+   * 这里按用户点名的单篇取 Markdown 原文，让「这篇里怎么写的 / 改第二节 / 照着原文续写」
+   * 有事实来源。归属仍然靠 `space.ownerId` 收窄（别人的文章即使公开也不读），
+   * 查不到一律 404，与 PostAccessService 「不泄露存在性」的口径一致。
+   *
+   * 正文按字符窗口切片返回而不是一次全给：一次全量塞进去会把同轮其它上下文挤没，
+   * 游标（nextFrom）交给模型自己推进。
+   */
+  async readContent(
+    viewer: Viewer,
+    ref: { postId?: string; spaceSlug?: string; slug?: string },
+    window: { from?: number; maxChars?: number } = {},
+  ): Promise<PostContentDto> {
+    const userId = viewer.user?.id;
+    if (!viewer.authenticated || !userId) {
+      throw new UnauthorizedException({
+        statusCode: 401,
+        code: ErrorCode.UNAUTHORIZED,
+        message: '需要登录后才能读取文章内容',
+      });
+    }
+    const spaceSlug = ref.spaceSlug?.trim();
+    const postSlug = ref.slug?.trim();
+    if (!ref.postId && !(spaceSlug && postSlug)) {
+      throw new BadRequestException({
+        statusCode: 400,
+        code: ErrorCode.VALIDATION_ERROR,
+        message: '需要提供 postId，或者 spaceSlug 与 slug 两个字段',
+      });
+    }
+
+    const maxChars = Math.min(
+      Math.max(Math.floor(window.maxChars ?? DEFAULT_AGENT_POST_CONTENT_CHARS), 1),
+      MAX_AGENT_POST_CONTENT_CHARS,
+    );
+
+    // 必须用 AND 数组组合：对象展开会让 postId 分支的键与 space 归属条件互相覆盖
+    const post = await this.prisma.post.findFirst({
+      where: {
+        AND: [
+          { space: { ownerId: userId } },
+          ref.postId
+            ? { id: ref.postId }
+            : { space: { slug: spaceSlug }, slug: postSlug },
+        ],
+      },
+      select: {
+        id: true,
+        title: true,
+        slug: true,
+        status: true,
+        visibility: true,
+        summary: true,
+        contentMd: true,
+        updatedAt: true,
+        publishedAt: true,
+        space: { select: { slug: true } },
+      },
+    });
+    if (!post) {
+      throw new NotFoundException({
+        statusCode: 404,
+        code: ErrorCode.NOT_FOUND,
+        message: '没有找到对应的文章',
+      });
+    }
+
+    const content = post.contentMd;
+    const from = Math.min(Math.max(Math.floor(window.from ?? 0), 0), content.length);
+    const to = Math.min(from + maxChars, content.length);
+
+    return {
+      id: post.id,
+      title: post.title,
+      slug: post.slug,
+      spaceSlug: post.space.slug,
+      status: post.status,
+      visibility: post.visibility,
+      updatedAt: post.updatedAt.toISOString(),
+      publishedAt: post.publishedAt ? post.publishedAt.toISOString() : null,
+      summary: post.summary,
+      content: content.slice(from, to),
+      totalChars: content.length,
+      from,
+      nextFrom: to < content.length ? to : null,
+    };
+  }
+
+  /**
+   * 按标题 / 摘要关键词在当前用户自己的空间里找文章（智能体 posts.search 的服务层）。
+   *
+   * 为什么需要它：listActivity 只看当天动过的文章，用户说「我那篇讲 X 的」时模型
+   * 既没 id 也没 slug，只能先把候选捞出来再决定读哪一篇。
+   *
+   * 与站内 SearchService 的区别是刻意的：那边是全站全文检索（tsvector + zhparser，
+   * 也含别人的公开文章），这里只在自己的空间里做子串匹配 —— 智能体接下来要拿 id
+   * 调 readContent，搜出一堆读不到的文章等于给模型挖坑。
+   * 匹配口径与 admin-content / 会话列表一致走 Prisma contains + insensitive：
+   * 关键词里的 % 与 _ 不会被转义（只会放宽匹配，不影响归属收窄），而正文检索本来就该走索引那一路。
+   */
+  async searchForAgent(
+    viewer: Viewer,
+    query: { q: string; spaceSlug?: string; limit?: number },
+  ): Promise<PostSearchDto> {
+    const userId = viewer.user?.id;
+    if (!viewer.authenticated || !userId) {
+      throw new UnauthorizedException({
+        statusCode: 401,
+        code: ErrorCode.UNAUTHORIZED,
+        message: '需要登录后才能搜索文章',
+      });
+    }
+    const keyword = query.q?.trim();
+    if (!keyword) {
+      throw new BadRequestException({
+        statusCode: 400,
+        code: ErrorCode.VALIDATION_ERROR,
+        message: '搜索关键词不能为空',
+      });
+    }
+    const limit = Math.min(
+      Math.max(query.limit ?? MAX_POST_SEARCH_ITEMS, 1),
+      MAX_POST_SEARCH_ITEMS,
+    );
+
+    // space 的归属与 slug 是两个含相同嵌套键的条件，必须各占一条 AND，不能展开合并
+    const where: Prisma.PostWhereInput = {
+      AND: [
+        { space: { ownerId: userId } },
+        query.spaceSlug ? { space: { slug: query.spaceSlug.trim() } } : {},
+        {
+          OR: [
+            { title: { contains: keyword, mode: 'insensitive' } },
+            { summary: { contains: keyword, mode: 'insensitive' } },
+          ],
+        },
+      ],
+    };
+
+    const [total, rows] = await this.prisma.$transaction([
+      this.prisma.post.count({ where }),
+      this.prisma.post.findMany({
+        where,
+        select: {
+          id: true,
+          title: true,
+          slug: true,
+          status: true,
+          visibility: true,
+          summary: true,
+          contentMd: true,
+          updatedAt: true,
+          publishedAt: true,
+          space: { select: { slug: true } },
+        },
+        // 用户口里「那篇」通常就是最近在改的那篇，按更新时间倒序
+        orderBy: { updatedAt: 'desc' },
+        take: limit,
+      }),
+    ]);
+
+    return {
+      query: keyword,
+      total,
+      items: rows.map((row) => ({
+        id: row.id,
+        title: row.title,
+        slug: row.slug,
+        spaceSlug: row.space.slug,
+        status: row.status,
+        visibility: row.visibility,
+        updatedAt: row.updatedAt.toISOString(),
+        publishedAt: row.publishedAt ? row.publishedAt.toISOString() : null,
         excerpt: buildExcerpt(row.summary, row.contentMd),
       })),
     };

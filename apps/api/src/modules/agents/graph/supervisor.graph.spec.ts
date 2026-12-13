@@ -136,6 +136,22 @@ function fakeServices() {
     },
     posts: {
       listActivity: vi.fn().mockResolvedValue({ day: '2026-12-12', items: [] }),
+      readContent: vi.fn().mockResolvedValue({
+        id: 'p1',
+        title: '测试文章',
+        slug: 'test-post',
+        spaceSlug: 'maple',
+        status: 'published',
+        visibility: 'public',
+        updatedAt: '2026-12-12T10:00:00.000Z',
+        publishedAt: '2026-12-12T10:00:00.000Z',
+        summary: '',
+        content: '# 开头',
+        totalChars: 4,
+        from: 0,
+        nextFrom: null,
+      }),
+      search: vi.fn().mockResolvedValue({ query: '测试', total: 1, items: [] }),
     },
   };
 }

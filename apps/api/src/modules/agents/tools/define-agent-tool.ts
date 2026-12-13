@@ -40,6 +40,14 @@ export type AgentToolDefinition<TInput extends z.ZodType = z.ZodType> = {
   description: string;
   kind: AgentToolKind;
   confirm: AgentToolConfirm;
+  /**
+   * 覆盖本次工具结果回给模型的字符上限（默认 `RESULT_CHAR_BUDGET`）。
+   *
+   * 只给「深读」类工具用：posts.read 一次给 8000 字正文，若还按 4000 截，
+   * 模型拿到的是一个被拦腰砍断的 JSON 串，连结果里的 nextFrom 游标都看不见。
+   * 上限仍然必须存在 —— 工具结果是进对话 state 的，不设上限就是拿它吃满上下文。
+   */
+  resultCharBudget?: number;
   schema: TInput;
   run: (ctx: AgentToolContext, input: z.infer<TInput>) => Promise<unknown>;
   /**
@@ -298,7 +306,8 @@ async function executeToolCall(
 
   try {
     const data = await definition.run(ctx, input as never);
-    const serialized = previewText(data, RESULT_CHAR_BUDGET);
+    const budget = definition.resultCharBudget ?? RESULT_CHAR_BUDGET;
+    const serialized = previewText(data, budget);
     const latencyMs = Date.now() - startedAt;
     const eventPreview = previewText(serialized);
     write({
@@ -312,7 +321,7 @@ async function executeToolCall(
     // 落库与事件用同一个口径的预览，回放出来的轨迹才不会比直播多一截或少一截；
     // 这里 await 是为了 step 的 index 与事件顺序一致，不靠它保证写入成功（内部已吞异常）
     await ctx.onStep?.({ toolKey: definition.key, args: input, result: eventPreview, ok: true, latencyMs });
-    return serialized.length >= RESULT_CHAR_BUDGET
+    return serialized.length >= budget
       ? { ok: true, truncated: true, data: serialized }
       : { ok: true, data };
   } catch (error) {

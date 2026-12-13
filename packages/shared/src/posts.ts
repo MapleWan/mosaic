@@ -197,3 +197,76 @@ export const PostActivityDtoSchema = z.object({
   items: z.array(PostActivityItemDtoSchema),
 });
 export type PostActivityDto = z.infer<typeof PostActivityDtoSchema>;
+
+/**
+ * 智能体深读单篇文章时，一次最多回多少字符正文。
+ *
+ * 上限不是「模型能吃多少」，而是「一轮工具结果能占掉多少上下文」：
+ * 管家的 maxContextChars 是 24000，一次吐 8000 字已经占掉三分之一，
+ * 再大就会把同轮其它工具结果和对话历史挤出去。读长文靠游标多次调用。
+ */
+export const MAX_AGENT_POST_CONTENT_CHARS = 8_000;
+
+/** 省略 maxChars 时的窗口大小：与只读工具的默认结果预算同量级，避免一次读太多 */
+export const DEFAULT_AGENT_POST_CONTENT_CHARS = 4_000;
+
+/**
+ * 单篇文章的正文片段（智能体深读用）。
+ *
+ * 与 PostActivityItem 的分工：那边是「今天动了哪几篇」的批量素材，只有短摘录；
+ * 这里给某一篇的 Markdown 原文，但只给一个字符窗口 —— 所以必须同时回
+ * totalChars / from / nextFrom，模型才知道自己是读完了还是该继续翻。
+ */
+export const PostContentDtoSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  slug: SlugSchema,
+  spaceSlug: SlugSchema,
+  status: PostStatusSchema,
+  visibility: VisibilitySchema,
+  updatedAt: DateTimeStringSchema,
+  publishedAt: DateTimeStringSchema.nullable(),
+  summary: z.string(),
+  /** 本次返回的 Markdown 原文片段，从 from 起最多 maxChars 个字符 */
+  content: z.string(),
+  /** 正文总字符数（Markdown 原文口径，不是渲染后） */
+  totalChars: z.number().int().nonnegative(),
+  /** 本次片段的起始下标 */
+  from: z.number().int().nonnegative(),
+  /** 下一窗口的起始下标；null = 已经读到末尾 */
+  nextFrom: z.number().int().nonnegative().nullable(),
+});
+export type PostContentDto = z.infer<typeof PostContentDtoSchema>;
+
+/** 智能体按标题找文章时一次最多回多少条 */
+export const MAX_POST_SEARCH_ITEMS = 20;
+
+/**
+ * 按标题 / 摘要关键词找自己的文章（智能体 posts.search）。
+ *
+ * 它是 posts.read 的前置：listActivity 只看当天动过的文章，用户说「我那篇讲 X 的」
+ * 时模型常常既没 id 也没 slug，只能先把候选捞出来。候选必须带 excerpt，
+ * 否则同名的几篇模型无从选择。
+ */
+export const PostSearchItemDtoSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  slug: SlugSchema,
+  spaceSlug: SlugSchema,
+  status: PostStatusSchema,
+  visibility: VisibilitySchema,
+  updatedAt: DateTimeStringSchema,
+  publishedAt: DateTimeStringSchema.nullable(),
+  /** 摘要或正文开头的短摘录，用来看候选是不是用户指的那篇 */
+  excerpt: z.string(),
+});
+export type PostSearchItemDto = z.infer<typeof PostSearchItemDtoSchema>;
+
+export const PostSearchDtoSchema = z.object({
+  /** 服务端 trim 后实际用于匹配的关键词 */
+  query: z.string(),
+  /** 命中的总条数（可能大于 items.length，此时 items 只截了前若干条） */
+  total: z.number().int().nonnegative(),
+  items: z.array(PostSearchItemDtoSchema),
+});
+export type PostSearchDto = z.infer<typeof PostSearchDtoSchema>;

@@ -35,7 +35,16 @@ describe('主智能体的工具边界', () => {
         'journal.getTimeline',
         'journal.listTodoTemplates',
         'posts.listActivity',
+        'posts.search',
+        'posts.read',
       ]),
     );
+  });
+
+  it('搜文章与读正文只能由管家做，主智能体两个都拿不到', () => {
+    // 主智能体一旦持有 posts.search / posts.read，它就会绕过路由自己去读文章，
+    // 同时让 supervisor 的「读记录归管家」这条边界重新变糊
+    expect(ASSISTANT_DEFINITION.toolKeys).not.toContain('posts.read');
+    expect(ASSISTANT_DEFINITION.toolKeys).not.toContain('posts.search');
   });
 });
