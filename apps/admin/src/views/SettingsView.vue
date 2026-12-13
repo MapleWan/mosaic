@@ -28,8 +28,14 @@ interface AgentLimitsForm {
   dailyTokenLimitCap: string;
 }
 
-/** 提交时的转换：空串→null（清除自定义），其余转数字交给 zod 校验区间 */
-function toNullableNumber(value: string): number | null {
+/**
+ * 提交时的转换：空串→null（清除自定义），其余转数字交给 zod 校验区间。
+ * 入参兼容 number：旧构建里 fillFrom 曾把 DTO 原样（number）填进表单，
+ * 直接 .trim() 会抛 TypeError 导致保存按钮「点了没反应」。
+ */
+function toNullableNumber(value: string | number | null | undefined): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value === 'number') return Number.isInteger(value) ? value : Number.NaN;
   const trimmed = value.trim();
   if (trimmed === '') return null;
   const parsed = Number(trimmed);

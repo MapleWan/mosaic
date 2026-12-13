@@ -65,14 +65,15 @@ export const AGENT_LIMITS = {
  *
  * - min 即历史上服务端 budget.ts 里的硬下限：允许调紧，不允许调成「没有预算」；
  * - max 是防呆上限：输入框 / 接口拒绝离谱值，而不是让它们静默生效。
- * 站点级（管理后台）与用户级（AI 设置）提交的值都必须落在 [min, max]，
- * 用户级的 tokenBudget / dailyTokenLimit 还额外受站点上限（cap）约束。
+ * 例外：tokenBudget / dailyTokenLimit 两项语义已是「站点默认」（BYO Key、费用自担），
+ * 不再设上限：接口/输入框用 AgentTokenAmountSchema（任意正整数），
+ * 这里的 max 只兑住 env 引导路径的 Number 安全上限。
  */
 export const AGENT_SETTING_BOUNDS = {
   maxSteps: { min: 2, max: 64 },
   wallClockMs: { min: 5_000, max: 600_000 },
-  tokenBudget: { min: 1_000, max: 2_000_000 },
-  dailyTokenLimit: { min: 1_000, max: 10_000_000 },
+  tokenBudget: { min: 1_000, max: Number.MAX_SAFE_INTEGER },
+  dailyTokenLimit: { min: 1_000, max: Number.MAX_SAFE_INTEGER },
   userConcurrency: { min: 1, max: 16 },
   globalConcurrency: { min: 1, max: 64 },
   busyRetryAfterSeconds: { min: 1, max: 300 },

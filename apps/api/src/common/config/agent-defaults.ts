@@ -8,10 +8,10 @@ import { AGENT_LIMITS, AGENT_SETTING_BOUNDS } from '@maple/shared';
  * 再缺省才落到共享契约 `AGENT_LIMITS` 的展示默认。
  * AGENT_CHECKPOINT_POOL_MAX 不在这里 —— pg 连接池创建后不可热改，保持纯 env。
  *
- * tokenBudget / dailyTokenLimit 两项解析出的值语义是「站点天花板」：
- * 既是用户未设置时的默认额度，也是用户可自定义值的上限。
- * 越界（非整数 / 低于硬下限 / 高于防呆上限）一律忽略回落，与历史行为一致：
- * 宁可保守，也不要配置写错就没预算。
+ * tokenBudget / dailyTokenLimit 两项解析出的值语义是「站点默认」：
+ * 既是用户未设置时的默认额度，也不再封顶用户可自定义的值（任意正整数）。
+ * 低于硬下限 / 非整数一律忽略回落，与历史行为一致：宁可保守，也不要配置写错就没预算；
+ * 上限只对 token 两项放开（MAX_SAFE_INTEGER），其余闸门仍受防呆区间约束。
  */
 
 export type AgentEnvDefaults = {

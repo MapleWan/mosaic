@@ -62,9 +62,18 @@ describe('resolveBudgetConfig', () => {
     }
   });
 
-  it('高于防呆上限的 env 也被忽略：配置写错不会把预算变成天文数字', () => {
+  it('token 两项不设上限：再大的 env 值也照收（站点默认，费用自担）', () => {
     expect(resolveBudgetConfig({ AGENT_TOKEN_BUDGET: '999999999' }).tokenBudget).toBe(
-      AGENT_LIMITS.tokenBudget,
+      999_999_999,
+    );
+    expect(resolveBudgetConfig({ AGENT_DAILY_TOKEN_LIMIT: '10000000000' }).dailyTokenLimit).toBe(
+      10_000_000_000,
+    );
+  });
+
+  it('非 token 闸门高于防呆上限的 env 仍被忽略：配置写错不会把闸门调飞', () => {
+    expect(resolveBudgetConfig({ AGENT_MAX_STEPS: '999999999' }).maxSteps).toBe(
+      AGENT_LIMITS.maxSteps,
     );
   });
 });

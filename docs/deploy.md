@@ -282,8 +282,9 @@ openssl rand -hex 32   # LLM_CONFIG_SECRET
   允许用户在「设置 → AI → 智能体额度」自定义（`users.agent_token_budget` /
   `agent_daily_token_limit`）：**任意正整数即可，不设上限、不设区间**，生效值 = 用户值 ?? 站点默认；
   站点默认由管理后台或 env 引导（语义上仅作为“默认”，不再抦截用户值）。
-- **配置写错不会把功能关掉**：非整数、空串、超出合法区间（`AGENT_SETTING_BOUNDS`）的 env 值
-  一律被忽略并回落，不存在「调成 0 结果谁都进不来」这种事故。默认值的技术口径见
+- **配置写错不会把功能关掉**：非整数、空串、低于硬下限或超出防呆区间（`AGENT_SETTING_BOUNDS`）的 env 值
+  一律被忽略并回落，不存在「调成 0 结果谁都进不来」这种事故；token 两项（`AGENT_TOKEN_BUDGET` /
+  `AGENT_DAILY_TOKEN_LIMIT`）只保留硬下限，不设上限。默认值的技术口径见
   `packages/shared/src/agents.ts` 的 `AGENT_LIMITS`。
 - 每用户每分钟 chat 次数（10）与单条消息长度（8000 字）目前写死在 `AGENT_LIMITS`，
   刻意不开放为环境变量。
