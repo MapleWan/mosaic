@@ -8,49 +8,45 @@ source_files:
     - apps/api/src/main.ts
     - apps/api/src/common/filters/all-exceptions.filter.ts
     - apps/api/src/common/prisma/prisma.service.ts
-    - apps/api/src/modules/images/s3.service.ts
-    - apps/api/src/modules/images/images.service.ts
-    - apps/api/src/modules/import/import.service.ts
-    - apps/api/src/modules/invitations/invitations.service.ts
-    - apps/api/prisma/seed.ts
+    - apps/api/src/modules/agents/runtime/agent-runner.ts
+    - apps/api/src/modules/agents/runtime/audit.service.ts
+    - apps/api/src/modules/agents/runtime/checkpointer.ts
+    - apps/api/src/modules/agents/runtime/proposal-executor.ts
+    - apps/api/src/modules/agents/graph/nodes/propose.ts
+    - apps/api/src/modules/agents/graph/nodes/supervisor.ts
+    - apps/api/src/modules/agents/graph/nodes/worker.ts
+    - apps/api/src/modules/agents/tools/define-agent-tool.ts
 ---
 
 ## 1. 使用的框架与工具
 
-后端 API（`apps/api`，NestJS）使用 NestJS 内置的 `Logger`（来自 `@nestjs/common`），未引入第三方日志库（winston、pino、log4js、bunyan、morgan 等均未出现在依赖中）。前端 Next.js（`apps/web`）与管理后台 Vue（`apps/admin`）未实现服务端日志输出。
+后端 API（`apps/api`）使用 **NestJS 内置的 `@nestjs/common` 提供的 `Logger`**，未引入第三方日志库（仓库中无 winston/pino/log4js/bunyan 等依赖）。前端（`apps/web`、`apps/admin`）未实现专用日志模块，仅通过浏览器控制台输出。
 
-## 2. 核心文件
+## 2. 关键文件
 
-- `apps/api/src/main.ts`：应用引导入口，创建全局 `Logger('Bootstrap')` 实例，在启动成功后打印监听端口、`trust proxy` 状态、全局限流策略。
-- `apps/api/src/common/filters/all-exceptions.filter.ts`：全局异常过滤器 `AllExceptionsFilter`，内部持有 `private readonly logger = new Logger(AllExceptionsFilter.name)`，仅对未处理异常调用 `logger.error(...)` 并附带堆栈。
-- `apps/api/src/common/prisma/prisma.service.ts`：`PrismaService` 持有 `new Logger(PrismaService.name)`，在 `onModuleInit` 连接成功后 `logger.log('Prisma 已连接 PostgreSQL')`。
-- `apps/api/src/modules/images/s3.service.ts`：`S3Service` 持有 `new Logger(S3Service.name)`，记录配置缺失、对象存储就绪/初始化失败、bucket 创建成功等信息。
-- `apps/api/src/modules/images/images.service.ts`、`apps/api/src/modules/import/import.service.ts`、`apps/api/src/modules/invitations/invitations.service.ts` 等模块服务同样以 `new Logger(XxxService.name)` 形式注入 logger。
-- `apps/api/prisma/seed.ts`：数据填充脚本使用原生 `console.log` / `console.error`（非结构化日志）。
+- `apps/api/src/main.ts`：应用引导入口，创建全局 `Logger('Bootstrap')`，在启动后打印监听端口、trust proxy 状态、全局限流策略。
+- `apps/api/src/common/filters/all-exceptions.filter.ts`：全局异常过滤器，使用 `new Logger(AllExceptionsFilter.name)` 记录未处理异常（含堆栈），并统一错误响应体。
+- `apps/api/src/common/prisma/prisma.service.ts`：Prisma 连接生命周期钩子中通过 `this.logger.log('Prisma 已连接 PostgreSQL')` 输出连接信息。
+- `apps/api/src/modules/agents/runtime/*.ts`：agent runner / audit / checkpointer / proposal-executor 等大量服务类以 `private readonly logger = new Logger(ClassName.name)` 形式注入实例。
+- `apps/api/src/modules/agents/graph/nodes/{propose,supervisor,worker}.ts`：agent graph 节点以模块级 `const logger = new Logger('AgentPropose' | 'AgentSupervisor' | 'AgentWorker')` 方式声明。
+- `apps/api/src/modules/agents/tools/define-agent-tool.ts`：工具注册层以 `const logger = new Logger('AgentTools')` 集中记录工具上下文校验失败、提案登记失败等事件。
 
 ## 3. 架构与约定
 
-**每个类一个 Logger 实例**：所有业务类通过 `private readonly logger = new Logger(<ClassName>.name)` 声明实例，而非共享单例。NestJS 的 `Logger` 构造函数第一个参数作为 `context` 字段写入每条日志，因此日志上下文天然为类名（如 `Bootstrap`、`AllExceptionsFilter`、`PrismaService`、`S3Service`、`ImagesService`、`ImportService` 等）。
-
-**日志级别使用模式**：
-- `logger.log(...)`：用于启动/就绪信息（API 启动、Prisma 连接、S3 bucket 就绪/创建）。
-- `logger.warn(...)`：用于可恢复的警告（如导入失败、图片上传降级）。
-- `logger.error(...)`：用于不可恢复的错误（未处理异常、S3 配置缺失、对象存储初始化失败），且错误消息后追加 `error.stack` 或 `String(error)` 作为第二参数。
-
-**无自定义 Logger 配置**：代码中未发现 `setLogger`、`useLogger`、`NestFactory.create({ logger: ... })` 等覆盖默认 logger 的调用，也未定义 `LOG_LEVEL` / `logLevel` 环境变量。日志输出由 NestJS 默认控制台实现负责，未接入文件 sink、远程收集或结构化 JSON 序列化。
-
-**统一错误体与日志分离**：`all-exceptions.filter.ts` 将 HTTP 状态码映射到业务 `ErrorCode`，返回给客户端的是 `{ statusCode, code, message, details? }`；而异常堆栈只写入日志，注释明确“堆栈只写日志，绝不返回给客户端”。这是日志与响应体的职责边界约定。
-
-**进程内 console 仅用于 seed**：`prisma/seed.ts` 使用 `console.log` / `console.error` 输出人类可读的填充结果，属于一次性脚本，不属于运行时日志通道。
+- **每个类/模块持有独立 Logger 实例**：绝大多数 service 采用 `private readonly logger = new Logger(ClassName.name)`，graph nodes 与 tool 定义则用字符串标签（如 `'AgentPropose'`、`'AgentTools'`）。这使每条日志前缀可区分来源模块。
+- **日志级别按语义选择**：
+  - `logger.log(...)` 用于启动/就绪/连接成功等正常流程信息（main.ts、prisma.service.ts、checkpointer.ts）。
+  - `logger.warn(...)` 用于可恢复的降级/告警场景（run 标记为运行中但进程未飞、路由判断失败降级 direct、会话活跃时间更新失败、步骤落库失败、提案执行失败、checkpoint 连接池关闭失败、未注册工具产生提案等）。
+  - `logger.error(...)` 用于不可恢复或需要排查的错误（缺少提案通道丢弃候选、run 终态写入失败、工具上下文校验失败、未处理异常、seed 失败）。
+  - `logger.debug(...)` 用于调试性输出（run 中途取消、提案摘要生成失败、自定义事件写入失败）。
+- **结构化字段以模板字符串拼接**：日志消息普遍采用 `` `${key}=${value}` `` 的形式附加上下文（如 `run=${runId}`、`conversation=${id}`、`tool=${definition.key}`、`statusCode`、`message`），而非 JSON 对象。因此日志是**人类可读的文本行**，非结构化 JSON。
+- **异常堆栈只写服务端日志**：`all-exceptions.filter.ts` 对未知异常调用 `this.logger.error(message, stack)`，同时明确注释“堆栈只写日志，绝不返回给客户端”，保证敏感信息不泄露到 HTTP 响应。
+- **无全局配置中心**：没有统一的 logger 初始化文件或 Winston/Pino 配置；日志行为完全由 NestJS 默认实现决定（控制台输出 + 模块名前缀）。
 
 ## 4. 约定与约束
 
-- **约定**：新增服务类时，通过 `import { Logger } from '@nestjs/common'` 并以 `private readonly logger = new Logger(YourService.name)` 方式声明 logger 实例，日志 context 自动继承类名。
-- **约定**：启动/就绪信息用 `logger.log`，可恢复问题用 `logger.warn`，不可恢复错误用 `logger.error` 并附加堆栈字符串。
-- **约束**：异常堆栈不得随 HTTP 响应返回客户端，只能写入日志（由 `AllExceptionsFilter` 强制实现）。
-- **约束**：未启用任何自定义 logger 配置，日志格式与输出目标完全依赖 NestJS 默认控制台实现，无法按 level 过滤或路由到文件/远端。
-- **约束**：日志内容以中文为主（如 `Mosaic API 已启动`、`Prisma 已连接 PostgreSQL`、`对象存储就绪`），未采用结构化 JSON 字段（除 context 外无额外结构化字段）。
-
-## 5. 适用范围
-
-该日志系统仅存在于 `apps/api`（NestJS 后端）；`apps/web`（Next.js）与 `apps/admin`（Vue）未实现服务端日志输出。
+- **所有业务日志必须通过 `@nestjs/common` 的 `Logger`**：代码中未发现 `console.log` 用于运行时日志（仅在 `prisma/seed.ts` 中使用 `console.log` / `console.error` 作为 CLI seed 脚本输出，不属于运行时日志）。
+- **日志消息需包含可检索的关键键值**：约定以 `` key=value `` 形式嵌入 runId、toolKey、conversationId、statusCode 等标识，便于 grep 定位问题。
+- **5xx 异常堆栈不出网**：`all-exceptions.filter.ts` 强制将 `stack` 仅写入 `logger.error`，HTTP 响应只返回 `{ statusCode, code, message, details? }` 结构（见文件内注释“堆栈只写日志，绝不返回给客户端”）。
+- **限流与负载上限的提示文案统一**：`429` 改写为“请求过于频繁，请稍后再试”，`413` 改写为“请求体超过上限，请分批提交”，避免把原始错误抛给客户端。
+- **生产环境未启用额外 sink**：当前仓库未配置文件落盘、远程收集或结构化输出格式，日志仅输出到标准输出（容器环境下由编排层接管）。

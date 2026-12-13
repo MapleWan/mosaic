@@ -8,79 +8,73 @@ source_files:
     - package.json
     - pnpm-workspace.yaml
     - pnpm-lock.yaml
-    - .nvmrc
     - apps/api/package.json
     - apps/web/package.json
     - apps/admin/package.json
     - packages/shared/package.json
+    - docker-compose.yml
 ---
 
-## 1. 使用的系统/方法
+## 1. 使用的系统/方案
 
-仓库采用 **pnpm workspace** 作为统一的依赖管理与安装工具，根目录的 `package.json` 通过 `packageManager: "pnpm@12.10.1"` 与 `engines.node >=22.12` 锁定 pnpm 与 Node 版本；工作区配置在 `pnpm-workspace.yaml` 中声明 `apps/*` 与 `packages/*` 两个 glob 模式。所有第三方依赖以精确版本号（如 `"@nestjs/common": "12.6.3"`）或受限范围（如 `"^1.5.4"`）写在各子包的 `package.json` 的 `dependencies` / `devDependencies` 中，实际安装结果由根级 `pnpm-lock.yaml` 锁住。
+仓库采用 **pnpm + pnpm workspace** 作为唯一的 JavaScript/TypeScript 依赖管理方案，配合 `pnpm-lock.yaml` 锁定文件保证可复现安装。
+
+- 根 `package.json` 通过 `"packageManager": "pnpm@12.10.1"` 与 `.nvmrc`（Node `>=22.12`）共同约束运行时与包管理器版本。
+- 根 `pnpm-workspace.yaml` 声明工作区成员：`apps/*` 与 `packages/*`。
+- 所有第三方依赖以**精确版本号**（如 `"next": "16.4.6"`、`"zod": "4.6.7"`、`"@nestjs/core": "12.6.3"`）声明在各自包的 `dependencies` / `devDependencies` 中，而非范围符号（除少数工具如 `vue: ^3.5.24`、`vite: ^7.2.4` 等）。根脚本统一通过 `pnpm --filter <pkg>` 调用各子包命令。
 
 ## 2. 关键文件
 
-- 根级：`package.json`、`pnpm-workspace.yaml`、`pnpm-lock.yaml`、`.nvmrc`（Node 版本来源）、`.dockerignore`。
-- 应用包：`apps/api/package.json`、`apps/web/package.json`、`apps/admin/package.json`。
-- 共享包：`packages/shared/package.json`（通过 `exports` 暴露 `./dist/index.js` 与类型定义）。
-- 原生构建白名单：`pnpm-workspace.yaml` 中的 `allowBuilds` 与 `minimumReleaseAgeExclude`。
+| 文件 | 作用 |
+| --- | --- |
+| `package.json` | 根工作区入口，声明 Node/pnpm 引擎、顶层脚本（`build`、`typecheck`、`db:migrate`、`infra:*`、`deploy*`） |
+| `pnpm-workspace.yaml` | 工作区成员与构建/供应链策略 |
+| `pnpm-lock.yaml` | 全仓依赖树锁定文件 |
+| `apps/api/package.json` | NestJS API 依赖（NestJS 12、Prisma 7、LangChain、AWS S3 SDK、sharp、argon2 等） |
+| `apps/web/package.json` | Next.js 16 + React 19 + Tailwind v4 + shadcn/ui 生态 |
+| `apps/admin/package.json` | Vue 3 + Vite 7 管理后台 |
+| `packages/shared/package.json` | 共享 Zod schema 包，通过 `exports` 暴露 `dist/index.js` 与类型定义 |
+| `docker-compose.yml` | 编排 PostgreSQL + RustFS 基础设施 |
 
 ## 3. 架构与约定
 
-### 3.1 工作区结构
+### 3.1 包划分
+- `apps/*`：应用包（`@maple/api`、`@maple/web`、`@maple/admin`），均为 `"private": true`，不发布。
+- `packages/*`：内部库包（当前仅 `@maple/shared`），对外通过 `exports` 字段提供 ESM 入口与类型。
+- 应用包通过 `"@maple/shared": "workspace:*"` 引用共享包，由 pnpm workspace 解析到本地源码，无需发布即可使用。
 
-```text
-apps/
-  api/      -> @maple/api   (NestJS)
-  web/      -> @maple/web   (Next.js)
-  admin/    -> @maple/admin (Vue3 + Vite)
-packages/
-  shared/   -> @maple/shared (纯 TS 类型/常量库)
-```
+### 3.2 构建顺序
+根 `build` 脚本显式指定依赖顺序：先 `@maple/shared build`，再依次 `api` → `web` → `admin`。`typecheck` 同样先 build shared 再 `-r typecheck`，确保类型检查时共享包已编译。
 
-根 `package.json` 的脚本统一通过 `pnpm --filter <pkg>` 调用各子包脚本，例如 `build` 依次执行 `@maple/shared` → `@maple/api` → `@maple/web` → `@maple/admin` 的 build，`typecheck` 先 build shared 再 `-r typecheck` 递归检查所有包。
-
-### 3.2 内部包引用
-
-跨包依赖使用 pnpm workspace protocol：
-- `apps/api`、`apps/web`、`apps/admin` 均声明 `"@maple/shared": "workspace:*"`。
-- `packages/shared` 自身不引用其他 workspace 包，仅依赖 `zod`，并通过 `files: ["dist"]` 与 `exports` 字段控制发布产物。
-
-### 3.3 原生模块与构建脚本豁免
-
-由于 pnpm 默认阻断依赖的安装脚本（install scripts），`pnpm-workspace.yaml` 显式允许以下包执行构建：
-
+### 3.3 原生二进制与构建豁免
+`pnpm-workspace.yaml` 的 `allowBuilds` 白名单明确允许以下包执行安装脚本（含原生编译）：
 - `@node-rs/argon2`
 - `@prisma/client`
 - `@prisma/engines`
 - `esbuild`
 - `prisma`
 - `sharp`
-
-这些包在 `apps/api/package.json` 中均有对应依赖（如 `@node-rs/argon2`、`prisma`、`@prisma/client`、`sharp`）。
+其余包默认阻断 `build` 脚本，这是仓库对供应链安全的主动限制。
 
 ### 3.4 供应链冷却期豁免
-
-`pnpm-workspace.yaml` 通过 `minimumReleaseAgeExclude` 为三个较新发布的精确版本包豁免 pnpm 默认的“最小发布年龄”安全策略：
-
+`minimumReleaseAgeExclude` 为三个较新发布的精确版本包申请豁免，避免 pnpm 因“发布太新”而拒绝安装：
 - `@aws-sdk/client-s3@3.1181.0`
 - `@langchain/langgraph-sdk@1.18.1`
 - `@langchain/langgraph@1.8.0`
 
+### 3.5 Prisma 集成
+API 包内 `prisma/` 目录包含 `schema.prisma`、`migrations/` 与 `migration_lock.toml`；`package.json` 中 `scripts` 暴露 `db:generate`、`db:migrate`、`db:deploy`、`db:seed`，并通过 `prisma.seed` 指向 `tsx prisma/seed.ts`。根脚本 `db:migrate` / `db:deploy` / `db:seed` 转发到 `@maple/api`。
+
+### 3.6 无私有注册表配置
+仓库未配置 `.npmrc` 或 `pnpm-workspace.yaml` 中的 `registry` / `ignore-scripts` 之外的私有源设置，也未见 `GOPRIVATE`、`vendor/` 目录——即**不使用私有 npm registry 或 vendor 策略**，全部依赖来自公共 npm 源。
+
 ## 4. 约定与约束
 
-- **包管理器锁定**：根 `package.json` 声明 `packageManager: "pnpm@12.10.1"`，CI/开发环境应使用该 pnpm 版本。
-- **Node 版本约束**：根 `package.json` 的 `engines.node >=22.12` 强制运行环境。
-- **依赖版本风格**：生产依赖普遍使用**精确版本字符串**（如 `"12.6.3"`、`"7.10.1"`、`"19.3.1"`），少数生态内保持兼容范围的包使用 `^`（如 `vue`、`vite`、`shiki`、`shadcn`）。所有变更需体现在 `pnpm-lock.yaml` 中。
-- **内部包协议**：跨包引用一律使用 `"workspace:*"`，禁止硬编码路径或 npm registry 上的真实版本。
-- **共享包发布契约**：`packages/shared` 只将 `dist` 目录纳入发布，并通过 `exports` 提供 ESM (`import`) 与 `.d.ts` 类型入口，消费方通过 `@maple/shared` 引入。
-- **原生构建白名单**：只有 `pnpm-workspace.yaml` 中 `allowBuilds` 列出的包才允许执行 install script，其余包被默认阻断——新增需要编译原生二进制的新依赖时，必须在此处登记。
-- **供应链安全策略**：对 `minimumReleaseAgeExclude` 的修改属于安全策略变更，新增条目需明确说明为何该包可豁免。
-- **Docker 构建**：各 `apps/*/Dockerfile` 与根 `docker-compose.yml` 负责把已安装的依赖与代码打包进镜像，依赖安装阶段同样基于 pnpm（由 `pnpm-lock.yaml` 保证可重现）。
-
-## 5. 未观察到的内容
-
-- 未发现私有 npm registry 配置（如 `.npmrc`、`registry:` 字段）或 GOPRIVATE 等 Go 相关配置（本项目非 Go 项目）。
-- 未发现 vendored 第三方源码目录（无 `vendor/`、`third_party/` 等），全部依赖通过 pnpm 从 registry 拉取并落盘到各包的 `node_modules` 及根 `node_modules`。
-- 未发现独立的依赖更新自动化脚本（如 Dependabot、Renovate 配置文件），依赖升级由人工维护 `package.json` 与 `pnpm-lock.yaml`。
+- **包管理器固定**：根 `package.json` 的 `packageManager` 字段锁定 pnpm 版本，CI/本地需使用对应 pnpm。
+- **Node 版本固定**：根 `package.json` 的 `engines.node = ">=22.12"` 与 `.nvmrc` 共同约束运行环境。
+- **依赖版本精确化**：绝大多数依赖使用精确版本号（非 `^`/`~`），变更需显式更新 `package.json` 并重新生成 `pnpm-lock.yaml`。
+- **内部包通过 workspace 协议引用**：`@maple/shared` 以 `workspace:*` 形式被 `apps/api`、`apps/web`、`apps/admin` 引用，禁止直接写路径或版本号。
+- **构建脚本按依赖顺序执行**：根 `build` / `typecheck` 脚本强制先 build `@maple/shared`，再处理其他包。
+- **原生包构建需白名单授权**：只有 `pnpm-workspace.yaml` 中 `allowBuilds` 列出的包才允许执行安装脚本，新增需要原生编译的依赖必须在此登记。
+- **新发布包需评估供应链冷却期**：若引入刚发布的包导致安装失败，需在 `minimumReleaseAgeExclude` 中补充条目（已有 3 项先例）。
+- **基础设施依赖通过 docker-compose 管理**：PostgreSQL、RustFS 等外部服务由 `docker-compose.yml` 编排，根脚本 `infra:up` / `infra:down` / `stack:up:prod` 等封装调用。

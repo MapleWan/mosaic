@@ -1,6 +1,6 @@
 schema_version: 1
 module_path: ""
-title: Mosaic 全栈博客平台（Monorepo 根）
+title: Mosaic 全栈博客平台（Monorepo）
 scope: []
 source_files: []
 depends_on: []
