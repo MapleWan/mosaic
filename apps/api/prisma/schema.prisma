@@ -93,8 +93,8 @@ model User {
   /// 管理员重置密码后置 true：用户必须自行设置新密码（前端弹出不可关闭的改密弹窗）
   mustChangePassword Boolean @default(false) @map("must_change_password")
 
-  /// 用户级智能体 token 预算（BYO Key，费用自担）；null = 未自定义，跟随站点默认（= 站点上限）
-  /// 生效值 = clamp(本字段 ?? cap, 硬下限, cap)，超限写入时由接口拒绝
+  /// 用户级智能体 token 预算（BYO Key，费用自担）；null = 未自定义，跟随站点默认
+  /// 生效值 = 本字段 ?? 站点默认；允许任意正整数，不再受站点上限抦截
   agentTokenBudget    Int? @map("agent_token_budget")
   agentDailyTokenLimit Int? @map("agent_daily_token_limit")
 

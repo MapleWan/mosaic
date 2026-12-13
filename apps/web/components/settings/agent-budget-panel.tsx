@@ -36,9 +36,8 @@ const textOf = (v: number | null) => (v === null ? "" : String(v));
 /**
  * 用户级智能体 token 预算设置。
  *
- * 智能体走 BYO Key，token 费用由自己承担，所以允许在站点区间内自定义：
- * 留空 = 跟随站点默认（= 站点上限），只能调紧不能放宽；
- * 修改在下一次 run 开始时生效，不需要重启或重新登录。
+ * 智能体走 BYO Key，token 费用由自己承担，所以允许任意正整数（不设上限、不设区间）：
+ * 留空 = 跟随站点默认；修改在下一次 run 开始时生效，不需要重启或重新登录。
  */
 export function AgentBudgetPanel({ initial }: AgentBudgetPanelProps) {
   const id = React.useId();
@@ -61,12 +60,8 @@ export function AgentBudgetPanel({ initial }: AgentBudgetPanelProps) {
       return undefined;
     }
     const n = Number(trimmed);
-    if (n < dto.floors[key]) {
-      setErrors((prev) => ({ ...prev, [key]: `不能低于硬下限 ${fmt(dto.floors[key])}` }));
-      return undefined;
-    }
-    if (n > dto.caps[key]) {
-      setErrors((prev) => ({ ...prev, [key]: `不能超过站点上限 ${fmt(dto.caps[key])}` }));
+    if (n < 1) {
+      setErrors((prev) => ({ ...prev, [key]: "必须大于 0" }));
       return undefined;
     }
     return n;
@@ -123,8 +118,8 @@ export function AgentBudgetPanel({ initial }: AgentBudgetPanelProps) {
           智能体额度
         </h2>
         <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-          智能体使用你自己的模型 API Key，token 费用由你承担，因此可以在站点允许的区间内自定义。
-          留空表示跟随站点默认；只能调紧，不能放宽。
+          智能体使用你自己的模型 API Key，token 费用由你承担，可按需自定义任意正整数。
+          留空表示跟随站点默认。
         </p>
       </div>
 
@@ -136,14 +131,13 @@ export function AgentBudgetPanel({ initial }: AgentBudgetPanelProps) {
               id={`${id}-${key}`}
               type="number"
               inputMode="numeric"
-              min={dto.floors[key]}
-              max={dto.caps[key]}
+              min={1}
               step={1}
               value={values[key]}
               onChange={(event) =>
                 (key === "tokenBudget" ? setTokenBudget : setDailyTokenLimit)(event.target.value)
               }
-              placeholder={`站点默认 ${fmt(dto.caps[key])}`}
+              placeholder={`站点默认 ${fmt(dto.siteDefaults[key])}`}
               aria-invalid={Boolean(errors[key])}
               aria-describedby={`${id}-${key}-hint`}
             />
@@ -152,7 +146,7 @@ export function AgentBudgetPanel({ initial }: AgentBudgetPanelProps) {
               className={errors[key] ? "text-xs text-destructive" : "text-xs text-muted-foreground"}
             >
               {errors[key] ??
-                `${FIELD_META[key].hint} 当前生效 ${fmt(dto.effective[key])}，可设区间 ${fmt(dto.floors[key])} ~ ${fmt(dto.caps[key])}。`}
+                `${FIELD_META[key].hint} 当前生效 ${fmt(dto.effective[key])}；站点默认 ${fmt(dto.siteDefaults[key])}。`}
             </p>
           </div>
         ))}

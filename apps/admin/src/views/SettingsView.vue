@@ -197,7 +197,7 @@ onMounted(load);
         <label>智能体预算与闸门（站点级）</label>
         <p class="hint">
           留空 = 跟随 AGENT_* 环境变量或内置默认（见各输入框 placeholder）。
-          token 两项是用户侧的天花板：既是用户未设置时的默认额度，也是用户可在「设置 → AI」里自定义的上限。
+          token 两项作为“站点默认”：用户未在「设置 → AI」里自定义时生效；用户自定义任意正整数即可，不再受本值抦截（BYO Key、费用自担）。
           保存后下一次 run 开始即生效，无需重启；checkpoint 连接池仍由 AGENT_CHECKPOINT_POOL_MAX 环境变量控制。
         </p>
         <div class="limits-grid">
@@ -210,12 +210,12 @@ onMounted(load);
             <input v-model="form.limits.wallClockMs" type="number" :placeholder="defaults('wallClockMs')" min="5000" max="600000" />
           </label>
           <label class="limit-item">
-            <span>单次 token 上限</span>
-            <input v-model="form.limits.tokenBudgetCap" type="number" :placeholder="defaults('tokenBudgetCap')" min="1000" max="2000000" />
+            <span>单次 token 默认</span>
+            <input v-model="form.limits.tokenBudgetCap" type="number" :placeholder="defaults('tokenBudgetCap')" min="1" />
           </label>
           <label class="limit-item">
-            <span>每日 token 上限</span>
-            <input v-model="form.limits.dailyTokenLimitCap" type="number" :placeholder="defaults('dailyTokenLimitCap')" min="1000" max="10000000" />
+            <span>每日 token 默认</span>
+            <input v-model="form.limits.dailyTokenLimitCap" type="number" :placeholder="defaults('dailyTokenLimitCap')" min="1" />
           </label>
           <label class="limit-item">
             <span>每用户并发</span>

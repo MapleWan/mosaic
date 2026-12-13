@@ -652,7 +652,7 @@ erDiagram
 | `avatar_image_id` | text | FK → `images.id`，SET NULL | 头像 |
 | `default_space_id` | text | FK → `spaces.id`，SET NULL | 首页视图为 `space` 时打开的空间 |
 | `home_view` | HomeView | default `site` | 首页默认视图 |
-| `agent_token_budget` | int | null | 用户自定义的单次 run token 预算；null = 跟随站点默认（= 站点上限），生效值受 `[硬下限, 站点上限]` clamp |
+| `agent_token_budget` | int | null | 用户自定义的单次 run token 预算；null = 跟随站点默认；**允许任意正整数，不再受站点上限抦截**（BYO Key、费用自担） |
 | `agent_daily_token_limit` | int | null | 用户自定义的每日 token 额度，口径同上 |
 
 ### 4.2 `sessions` / `admin_sessions` — 登录会话

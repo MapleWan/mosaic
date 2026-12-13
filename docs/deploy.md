@@ -270,9 +270,9 @@ openssl rand -hex 32   # LLM_CONFIG_SECRET
 | 变量 | 默认 | 说明 |
 |---|---|---|
 | `AGENT_MAX_STEPS` | 12 | 单次 run 的图步数上限（硬下限 2） |
-| `AGENT_TOKEN_BUDGET` | 32000 | 单次 run 的 token 总预算默认 + 天花板，输入 + 输出（硬下限 1000） |
+| `AGENT_TOKEN_BUDGET` | 32000 | 单次 run 的 token 总预算“站点默认”（用户未自定义时生效），输入 + 输出（env 引导值硬下限 1000） |
 | `AGENT_WALL_CLOCK_MS` | 60000 | 单次 run 的墙钟上限（硬下限 5000） |
-| `AGENT_DAILY_TOKEN_LIMIT` | 200000 | 每用户每自然日（Asia/Shanghai）的 token 默认 + 天花板（硬下限 1000） |
+| `AGENT_DAILY_TOKEN_LIMIT` | 200000 | 每用户每自然日（Asia/Shanghai）的 token“站点默认”（env 引导值硬下限 1000） |
 | `AGENT_USER_CONCURRENCY` | 2 | 同一用户可同时跑的 run 数 |
 | `AGENT_GLOBAL_CONCURRENCY` | 8 | 全进程可同时跑的 run 数 |
 | `AGENT_BUSY_RETRY_AFTER_SECONDS` | 5 | 撞并发闸门时 `Retry-After` 的秒数 |
@@ -280,9 +280,9 @@ openssl rand -hex 32   # LLM_CONFIG_SECRET
 
 - **用户级 token 额度**：智能体走 BYO Key，费用由用户自担，所以 `tokenBudget` / `dailyTokenLimit`
   允许用户在「设置 → AI → 智能体额度」自定义（`users.agent_token_budget` /
-  `agent_daily_token_limit`）：生效值 = clamp(用户值 ?? 站点上限, 硬下限, 站点上限)，
-  只能收紧不能放宽；站点后来调低上限时，历史用户值以当次上限为准。
-- **配置写错不会把功能关掉**：非整数、空串、超出合法区间（`AGENT_SETTING_BOUNDS`）的值
+  `agent_daily_token_limit`）：**任意正整数即可，不设上限、不设区间**，生效值 = 用户值 ?? 站点默认；
+  站点默认由管理后台或 env 引导（语义上仅作为“默认”，不再抦截用户值）。
+- **配置写错不会把功能关掉**：非整数、空串、超出合法区间（`AGENT_SETTING_BOUNDS`）的 env 值
   一律被忽略并回落，不存在「调成 0 结果谁都进不来」这种事故。默认值的技术口径见
   `packages/shared/src/agents.ts` 的 `AGENT_LIMITS`。
 - 每用户每分钟 chat 次数（10）与单条消息长度（8000 字）目前写死在 `AGENT_LIMITS`，

@@ -1,7 +1,6 @@
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import {
   AGENT_LIMITS,
-  AGENT_SETTING_BOUNDS,
   AgentRunUsageSchema,
   ErrorCode,
   type AgentBudgetSettingsDto,
@@ -268,7 +267,7 @@ export class AgentsService {
   /**
    * 用户级 token 预算设置（GET /agent-budget）。
    *
-   * 智能体走 BYO Key，token 费用由用户自担，所以单次预算与日额度允许用户在站点天花板内自定义；
+   * 智能体走 BYO Key，token 费用由用户自担，所以单次预算与日额度允许用户任意自定义（正整数，不设上限、不设区间）；
    * 生效值在服务端统一由 applyUserBudgetOverrides 合成，这里只是把同一口径暴露给设置页。
    */
   async getBudgetSettings(viewer: Viewer): Promise<AgentBudgetSettingsDto> {
@@ -283,7 +282,7 @@ export class AgentsService {
     return this.toBudgetDto(site, user);
   }
 
-  /** PATCH /agent-budget：null = 清除自定义跟随站点默认；超站点上限直接 400，不静默夹取 */
+  /** PATCH /agent-budget：null = 清除自定义跟随站点默认；正整数直接落库，不再受站点上限抦截 */
   async updateBudgetSettings(
     viewer: Viewer,
     input: UpdateAgentBudgetInput,
@@ -292,23 +291,9 @@ export class AgentsService {
     const site = await this.settings.getAgentRuntimeLimits();
     const data: { agentTokenBudget?: number | null; agentDailyTokenLimit?: number | null } = {};
     if (input.tokenBudget !== undefined) {
-      if (input.tokenBudget !== null && input.tokenBudget > site.tokenBudgetCap) {
-        throw new BadRequestException({
-          statusCode: 400,
-          code: ErrorCode.VALIDATION_ERROR,
-          message: `单次预算不能超过站点上限 ${site.tokenBudgetCap}`,
-        });
-      }
       data.agentTokenBudget = input.tokenBudget;
     }
     if (input.dailyTokenLimit !== undefined) {
-      if (input.dailyTokenLimit !== null && input.dailyTokenLimit > site.dailyTokenLimitCap) {
-        throw new BadRequestException({
-          statusCode: 400,
-          code: ErrorCode.VALIDATION_ERROR,
-          message: `每日额度不能超过站点上限 ${site.dailyTokenLimitCap}`,
-        });
-      }
       data.agentDailyTokenLimit = input.dailyTokenLimit;
     }
     if (Object.keys(data).length > 0) {
@@ -336,13 +321,9 @@ export class AgentsService {
         tokenBudget: effective.tokenBudget,
         dailyTokenLimit: effective.dailyTokenLimit,
       },
-      caps: {
+      siteDefaults: {
         tokenBudget: site.tokenBudgetCap,
         dailyTokenLimit: site.dailyTokenLimitCap,
-      },
-      floors: {
-        tokenBudget: AGENT_SETTING_BOUNDS.tokenBudget.min,
-        dailyTokenLimit: AGENT_SETTING_BOUNDS.dailyTokenLimit.min,
       },
     };
   }

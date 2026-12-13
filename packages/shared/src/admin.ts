@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { DateTimeStringSchema, PostStatusSchema, VisibilitySchema } from './common.js';
-import { NullableAgentBoundIntSchema } from './agents.js';
+import { AgentTokenAmountSchema, NullableAgentBoundIntSchema } from './agents.js';
 import { SiteSettingsDtoSchema, UpdateSiteSettingsInputSchema } from './site.js';
 
 /** 管理员登录（/admin/auth/login），字段口径与站点登录一致 */
@@ -115,8 +115,8 @@ export type AdminUpdateAboutInput = z.infer<typeof AdminUpdateAboutInputSchema>;
  * 站点级智能体预算与闸门（仅后台可见可改）。
  *
  * 每一字段 null / 省略 = 未自定义，回落 AGENT_* 环境变量引导值，再回落 AGENT_LIMITS 默认。
- * tokenBudget / dailyTokenLimit 两项在这里的语义是「站点天花板」：
- * 同时作为用户未设置时的默认值与用户可自定义值的上限。
+ * tokenBudgetCap / dailyTokenLimitCap 两项语义上作为“站点默认”：用户未在「设置 → AI」里自定义时生效；
+ * 用户自定义任意正整数即可，不再受本值抦截（BYO Key、费用自担）。
  * 不进公开的 SiteSettingsDto：用量配置不该暴露给匿名访客。
  */
 export const AdminAgentLimitsSchema = z.object({
@@ -125,8 +125,8 @@ export const AdminAgentLimitsSchema = z.object({
   userConcurrency: NullableAgentBoundIntSchema.userConcurrency,
   globalConcurrency: NullableAgentBoundIntSchema.globalConcurrency,
   busyRetryAfterSeconds: NullableAgentBoundIntSchema.busyRetryAfterSeconds,
-  tokenBudgetCap: NullableAgentBoundIntSchema.tokenBudget,
-  dailyTokenLimitCap: NullableAgentBoundIntSchema.dailyTokenLimit,
+  tokenBudgetCap: AgentTokenAmountSchema,
+  dailyTokenLimitCap: AgentTokenAmountSchema,
 });
 export type AdminAgentLimits = z.infer<typeof AdminAgentLimitsSchema>;
 

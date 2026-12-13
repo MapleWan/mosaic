@@ -312,10 +312,10 @@ run 以 `awaiting_confirm` 收尾，前端弹 `ProposalCard`。
 会覆盖它们，且每次 run 开始时读库、改完即生效。优先级：**用户值 → 站点值（DB）→ env → `AGENT_LIMITS` 默认**。
 详见 `docs/deploy.md` 4.5 与 `.env.example`。要点：
 
-- 越界值一律回落，不会把闸门调成 0 让谁都进不来；
-- 硬下限与合法区间见 `packages/shared/src/agents.ts` 的 `AGENT_SETTING_BOUNDS`（宁可保守也不要「没有预算」）；
-- `tokenBudget` / `dailyTokenLimit` 开放给用户在自己的「设置 → AI → 智能体额度」收紧（`users.agent_*` 两列），
-  生效值 = clamp(用户值 ?? 站点上限, 硬下限, 站点上限)；其余项只有站点级；
+- 越界的 env 值一律回落，不会把闸门调成 0 让谁都进不来；
+- env 引导值的硬下限与合法区间见 `packages/shared/src/agents.ts` 的 `AGENT_SETTING_BOUNDS`（宁可保守也不要「没有预算」）；
+- `tokenBudget` / `dailyTokenLimit` 开放给用户在自己的「设置 → AI → 智能体额度」自定义（`users.agent_*` 两列），
+  **任意正整数即可，不设上限、不设区间**，生效值 = 用户值 ?? 站点默认（BYO Key、费用自担）；其余项只有站点级；
 - `AGENT_CHECKPOINT_POOL_MAX` 是**独立于 Prisma 主池**的 pg 池上限（默认 5，合法区间 1–20），
   进程内容量不可热改，保持纯 env；连接数总账见 `docs/deploy.md` 4.5。
 

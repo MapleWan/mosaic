@@ -85,6 +85,12 @@ export const NullableAgentBoundIntSchema = {
   busyRetryAfterSeconds: boundedInt(AGENT_SETTING_BOUNDS.busyRetryAfterSeconds).nullable(),
 } as const;
 
+/**
+ * 智能体 token 额度字段（用户级自定义 + 站点级默认共用）：
+ * BYO Key，费用自担，允许任意正整数（不设上限、不设区间）；null = 未自定义。
+ */
+export const AgentTokenAmountSchema = z.number().int().min(1).nullable();
+
 export const AgentRunStatusSchema = z.enum([
   'queued',
   'running',
@@ -300,11 +306,11 @@ export type AgentUsageDto = z.infer<typeof AgentUsageDtoSchema>;
  * 用户级 token 预算设置（GET /api/agent-budget）。
  *
  * 智能体走 BYO Key（用户的 LlmModelConfig），token 费用由用户自担，
- * 所以单次预算与日额度允许用户自定义；站点值既是默认也是天花板（cap），
- * 生效值 = clamp(用户值 ?? cap, floor, cap)。用户只能在区间内调紧，不能越权放宽。
+ * 所以单次预算与日额度允许用户任意自定义（正整数即可，不设上限、不设区间）。
+ * 生效值 = 用户值 ?? 站点默认；站点默认由管理后台或 env 引导。
  */
 export const AgentBudgetSettingsDtoSchema = z.object({
-  /** 用户自定义值；null = 未设置，跟随站点默认（= 站点上限） */
+  /** 用户自定义值；null = 未设置，跟随站点默认 */
   tokenBudget: z.number().int().nullable(),
   dailyTokenLimit: z.number().int().nullable(),
   /** 按上面规则算出的当前生效值，与 run 时服务端口径一致 */
@@ -312,13 +318,8 @@ export const AgentBudgetSettingsDtoSchema = z.object({
     tokenBudget: z.number().int(),
     dailyTokenLimit: z.number().int(),
   }),
-  /** 站点天花板（管理后台可配，未配则等于 AGENT_LIMITS 默认） */
-  caps: z.object({
-    tokenBudget: z.number().int(),
-    dailyTokenLimit: z.number().int(),
-  }),
-  /** 硬下限，供输入框做即时校验 */
-  floors: z.object({
+  /** 站点默认值（管理后台可配，未配则等于 AGENT_LIMITS 默认）；用户未自定义时生效 */
+  siteDefaults: z.object({
     tokenBudget: z.number().int(),
     dailyTokenLimit: z.number().int(),
   }),
@@ -328,8 +329,8 @@ export type AgentBudgetSettingsDto = z.infer<typeof AgentBudgetSettingsDtoSchema
 /** PATCH /api/agent-budget：字段省略 = 不修改；null = 清除自定义、跟随站点默认 */
 export const UpdateAgentBudgetInputSchema = z
   .object({
-    tokenBudget: NullableAgentBoundIntSchema.tokenBudget.optional(),
-    dailyTokenLimit: NullableAgentBoundIntSchema.dailyTokenLimit.optional(),
+    tokenBudget: AgentTokenAmountSchema.optional(),
+    dailyTokenLimit: AgentTokenAmountSchema.optional(),
   })
   .refine((value) => value.tokenBudget !== undefined || value.dailyTokenLimit !== undefined, {
     message: '至少提交一个字段',

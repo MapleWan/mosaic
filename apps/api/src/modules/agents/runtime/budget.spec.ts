@@ -80,7 +80,7 @@ describe('applyUserBudgetOverrides', () => {
     dailyTokenLimitCap: 200_000,
   };
 
-  it('用户未设置时跟随站点默认（= 上限）', () => {
+  it('用户未设置时跟随站点默认', () => {
     expect(applyUserBudgetOverrides(SITE, { tokenBudget: null, dailyTokenLimit: null })).toEqual({
       maxSteps: 12,
       wallClockMs: 60_000,
@@ -89,7 +89,7 @@ describe('applyUserBudgetOverrides', () => {
     });
   });
 
-  it('用户只能收紧：步数与墙钟始终用站点值', () => {
+  it('步数与墙钟始终用站点值（用户不可改）', () => {
     const merged = applyUserBudgetOverrides(SITE, {
       tokenBudget: 8_000,
       dailyTokenLimit: 50_000,
@@ -100,15 +100,27 @@ describe('applyUserBudgetOverrides', () => {
     expect(merged.wallClockMs).toBe(SITE.wallClockMs);
   });
 
-  it('站点上限被调低后，历史用户值以当次 cap 为准；脏数据不会击穿硬下限', () => {
-    const stale = applyUserBudgetOverrides({ ...SITE, tokenBudgetCap: 16_000 }, {
+  it('用户自定义值直接生效，不再受站点默认抦截（BYO Key、任意正整数）', () => {
+    // 站点默认调低后，已保存的用户大值仍完整生效
+    const larger = applyUserBudgetOverrides({ ...SITE, tokenBudgetCap: 16_000 }, {
       tokenBudget: 32_000,
       dailyTokenLimit: null,
     });
-    expect(stale.tokenBudget).toBe(16_000);
-    const dirty = applyUserBudgetOverrides(SITE, { tokenBudget: 1, dailyTokenLimit: 0 });
-    expect(dirty.tokenBudget).toBe(1_000);
-    expect(dirty.dailyTokenLimit).toBe(1_000);
+    expect(larger.tokenBudget).toBe(32_000);
+    expect(larger.dailyTokenLimit).toBe(200_000);
+
+    // 超过站点默认的天量值也不抦截
+    const huge = applyUserBudgetOverrides(SITE, {
+      tokenBudget: 5_000_000,
+      dailyTokenLimit: 100_000_000,
+    });
+    expect(huge.tokenBudget).toBe(5_000_000);
+    expect(huge.dailyTokenLimit).toBe(100_000_000);
+
+    // 小于站点默认的收紧值也直接生效
+    const tight = applyUserBudgetOverrides(SITE, { tokenBudget: 1, dailyTokenLimit: 1 });
+    expect(tight.tokenBudget).toBe(1);
+    expect(tight.dailyTokenLimit).toBe(1);
   });
 });
 
