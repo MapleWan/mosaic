@@ -32,6 +32,8 @@ export const ErrorCodeSchema = z.enum([
   'AGENT_BUSY',
   /** 没有可用的聊天模型配置（503）：引导用户先去 AI 模型设置里配一个 */
   'AGENT_MODEL_UNAVAILABLE',
+  /** 会话里还有待确认的写操作（409）：必须先批准或拒绝才能继续提问 */
+  'AGENT_PROPOSAL_PENDING',
   /** 未预期异常（500）；仅兜底用，业务错误必须给出更精确的 code */
   'INTERNAL_ERROR',
 ]);

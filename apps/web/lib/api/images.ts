@@ -5,7 +5,7 @@
  * - 上传走 XMLHttpRequest：fetch 没有上传进度事件，而图片库要展示逐项与总体进度；
  * - 每次只上传一个文件，便于「逐项进度 + 逐项失败原因」，服务端本身支持单次多文件。
  */
-import type { ImageDto, Paginated } from "@maple/shared";
+import type { ImageDto, ImageSource, Paginated } from "@maple/shared";
 
 import { ApiClientError, CSRF_HEADER, api, ensureCsrfToken } from "./client";
 
@@ -17,6 +17,8 @@ export const IMAGE_ACCEPT = "image/jpeg,image/png,image/webp,image/gif,image/avi
 export type ImageListParams = {
   /** 省略表示全部空间（含未归类） */
   spaceId?: string;
+  /** 省略按 library（写作素材）处理；agent = 智能体对话附图 */
+  source?: ImageSource;
   page?: number;
   pageSize?: number;
 };
@@ -37,6 +39,7 @@ export function imageMarkdown(image: Pick<ImageDto, "id" | "originalName">): str
 export function listImages(params: ImageListParams = {}): Promise<Paginated<ImageDto>> {
   const search = new URLSearchParams();
   if (params.spaceId) search.set("spaceId", params.spaceId);
+  if (params.source) search.set("source", params.source);
   if (params.page && params.page > 1) search.set("page", String(params.page));
   if (params.pageSize) search.set("pageSize", String(params.pageSize));
 

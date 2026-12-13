@@ -60,7 +60,7 @@ export const journalGetTodayTool = defineAgentTool({
   description:
     '读取当前用户今天（Asia/Shanghai 口径）的每日记录：正文、待办清单与连续打卡统计。' +
     '凡是问题涉及「我今天/今天记了什么、还有什么没做完、连续打卡多少天」，必须先调用本工具再回答；' +
-    '不要凭对话历史或想象编造内容。无需任何入参。',
+    '不要凭想象编造内容。本会话已读过且用户只是追问/继续时，可直接复用上次结果；问最新状态时重新调用。无需任何入参。',
   // 归属来自 ctx.viewer，因此这里刻意是空对象：模型没有任何方式指定「查谁」
   schema: z.object({}),
   run: (ctx) => ctx.services.journal.getToday(ctx.viewer),

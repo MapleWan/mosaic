@@ -75,7 +75,7 @@ export type AgentProposalCandidate = {
   args: unknown;
   /** 提案卡上给用户看的一句话摘要 */
   summary: string;
-  /** 同一用户重复提交同一动作时复用同一条提案，不产生第二次待确认 */
+  /** 同一次 run 里重复提议同一动作时复用同一条提案，不产生第二次待确认 */
   idempotencyKey: string;
 };
 

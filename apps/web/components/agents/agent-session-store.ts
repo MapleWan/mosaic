@@ -13,12 +13,14 @@ import { toErrorMessage } from "@/lib/api/client";
 import {
   applyEvent,
   pendingAssistant,
+  proposalOutcomeNotice,
   userEntry,
-  withProposalStatus,
+  withProposalUpdate,
   type AssistantEntry,
   type ChatEntry,
 } from "./chat-model";
 import type { AgentStreamEvent } from "@maple/shared";
+import type { DraftImage } from "@/lib/agent-image";
 
 /**
  * 会话流仓库：SSE 连接与消息状态归它所有，组件只是订阅者。
@@ -58,6 +60,8 @@ const MAX_IDLE_SESSIONS = 6;
 export type AgentSendOptions = {
   /** null / 省略 = 服务端默认模型 */
   modelConfigId?: string | null;
+  /** 本轮附带的图片（已压缩）；发完即丢弃，气泡里留一份 data URL 预览 */
+  images?: DraftImage[];
   /** 首次提问服务端才建会话：这里把 id 交回宿主写 URL / 存 localStorage */
   onConversationChange?: (conversationId: string) => void;
   /** 一轮真正结束（成功 / 失败 / 取消）后通知宿主刷新列表与用量 */
@@ -161,12 +165,14 @@ class AgentSessionStore {
   async send(key: string, text: string, options: AgentSendOptions = {}): Promise<void> {
     const session = this.session(key);
     const message = text.trim();
-    if (!message || session.running) return;
+    const images = options.images ?? [];
+    // 可以只发图不说话；两样都空就没东西可问
+    if ((!message && images.length === 0) || session.running) return;
 
     const assistant = pendingAssistant();
     session.activeId = assistant.id;
     session.running = true;
-    this.commit(session, [...session.entries, userEntry(message), assistant], true);
+    this.commit(session, [...session.entries, userEntry(message, images), assistant], true);
     this.syncRunning();
 
     const controller = new AbortController();
@@ -183,6 +189,14 @@ class AgentSessionStore {
       await sendAgentChat(
         {
           message,
+          ...(images.length > 0
+            ? {
+                attachments: images.map((image) => ({
+                  dataUrl: image.dataUrl,
+                  ...(image.name ? { name: image.name } : {}),
+                })),
+              }
+            : {}),
           ...(session.conversationId ? { conversationId: session.conversationId } : {}),
           ...(options.modelConfigId ? { modelConfigId: options.modelConfigId } : {}),
         },
@@ -241,6 +255,13 @@ class AgentSessionStore {
 
   async decideProposal(key: string, proposalId: string, action: "approve" | "reject"): Promise<void> {
     const session = this.session(key);
+    /**
+     * 双击 / 页面与浮层同时点：第一次请求还没回来，第二次直接丢弃。
+     *
+     * 这个锁是同步赋值的，不需要等 React 重渲染把按钮置灰；丢了它，
+     * 后一个请求会拿到服务端的「提案已经是 applied 状态」而报错。
+     */
+    if (session.proposalBusy) return;
     session.proposalBusy = proposalId;
     this.sync(session);
     try {
@@ -248,14 +269,29 @@ class AgentSessionStore {
         action === "approve"
           ? await approveAgentProposal(proposalId)
           : await rejectAgentProposal(proposalId);
-      // 提案可能属于历史气泡而不是本轮，所以按 id 找条目
-      const next = session.entries.map((entry) =>
+      // 提案可能属于历史气泡而不是本轮，所以按 id 找条目；
+      // 状态、失败原因与执行结果一起同步，卡片上的「已写入」才有实际内容可回看
+      const next: ChatEntry[] = session.entries.map((entry) =>
         entry.kind === "assistant" && entry.proposals.some((item) => item.id === proposalId)
-          ? withProposalStatus(entry, proposalId, proposal.status)
+          ? withProposalUpdate(entry, proposal)
           : entry,
       );
-      this.commit(session, next, true);
-      toast.success(action === "approve" ? "已批准，正在执行" : "已拒绝这条提案");
+      // 结果落到时间线末尾：审批是个容易被遗忘的动作，用户需要一眼看到到底生效没。
+      // id 由提案 id 派生，重复审批（跨标签页 / 幂等重试）时是替换而不是再叠一条。
+      const noticeId = `notice:${proposal.id}`;
+      const notice = proposalOutcomeNotice(proposal, noticeId);
+      const merged = notice
+        ? [...next.filter((entry) => entry.id !== noticeId), notice]
+        : next;
+      this.commit(session, merged, true);
+
+      if (action === "reject") {
+        toast.success("已拒绝这条提案");
+      } else if (proposal.status === "applied") {
+        toast.success("已批准并执行完成");
+      } else if (proposal.status === "failed") {
+        toast.error(proposal.errorMessage ?? "提案执行失败");
+      }
     } catch (error) {
       toast.error(toErrorMessage(error, "提案处理失败"));
     } finally {

@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -25,11 +26,15 @@ import {
 import { toErrorMessage } from "@/lib/api/client";
 import { fetchAllImages, imageThumbUrl, listImages } from "@/lib/api/images";
 import { cn } from "@/lib/utils";
-import type { ImageDto, Paginated, SpaceDto } from "@maple/shared";
+import type { ImageDto, ImageSource, Paginated, SpaceDto } from "@maple/shared";
 
 const PAGE_SIZE = 12;
 const UNASSIGNED = "unassigned";
 const ALL = "all";
+
+/** 图片库只展示素材库；对话附图从这里切过去回看 */
+const SOURCE_LIBRARY: ImageSource = "library";
+const SOURCE_AGENT: ImageSource = "agent";
 
 type Filter = typeof ALL | typeof UNASSIGNED | string;
 
@@ -53,11 +58,13 @@ type ImageLibraryProps = {
 /**
  * 图片库主体。
  *
- * - 「全部 / 未归类 / 具体空间」三种筛选；未归类在客户端过滤（API 只支持具体 spaceId）；
+ * - 来源分两档：「写作素材」（默认）与「对话附图」；对话附图只回看，不提供上传；
+ * - 素材库内再按「全部 / 未归类 / 具体空间」筛选；未归类在客户端过滤；
  * - 服务端分页 + 客户端分页混合，页面大小 12；
  * - 上传成功回到第一页并刷新；删除后当前页空了自动回退一页。
  */
 export function ImageLibrary({ initialList, spaces }: ImageLibraryProps) {
+  const [source, setSource] = React.useState<ImageSource>(SOURCE_LIBRARY);
   const [filter, setFilter] = React.useState<Filter>(ALL);
   const [page, setPage] = React.useState(1);
   const [list, setList] = React.useState<Paginated<ImageDto>>(initialList);
@@ -69,6 +76,7 @@ export function ImageLibrary({ initialList, spaces }: ImageLibraryProps) {
 
   const skipInitial = React.useRef(true);
   const requestSeq = React.useRef(0);
+  const isAgentView = source === SOURCE_AGENT;
 
   const spaceNameById = React.useMemo(() => {
     const map = new Map<string, string>();
@@ -89,7 +97,11 @@ export function ImageLibrary({ initialList, spaces }: ImageLibraryProps) {
 
     (async () => {
       try {
-        if (filter === UNASSIGNED) {
+        if (isAgentView) {
+          const data = await listImages({ source: SOURCE_AGENT, page, pageSize: PAGE_SIZE });
+          if (cancelled || seq !== requestSeq.current) return;
+          setList(data);
+        } else if (filter === UNASSIGNED) {
           const all = await fetchAllImages();
           const unassigned = all.filter((image) => !image.spaceId);
           const totalPages = Math.max(1, Math.ceil(unassigned.length / PAGE_SIZE));
@@ -124,7 +136,7 @@ export function ImageLibrary({ initialList, spaces }: ImageLibraryProps) {
     return () => {
       cancelled = true;
     };
-  }, [filter, page, refreshKey]);
+  }, [filter, page, refreshKey, isAgentView]);
 
   const refresh = React.useCallback(() => {
     setRefreshKey((key) => key + 1);
@@ -161,17 +173,36 @@ export function ImageLibrary({ initialList, spaces }: ImageLibraryProps) {
     setPage(1);
   }
 
+  /** 换来源时把空间筛选复位：对话附图不归属任何空间 */
+  function handleSourceChange(value: string) {
+    setSource(value === SOURCE_AGENT ? SOURCE_AGENT : SOURCE_LIBRARY);
+    setFilter(ALL);
+    setPage(1);
+  }
+
   const hasImages = list.total > 0;
-  const filterLabel = filter === ALL ? "全部图片" : filter === UNASSIGNED ? "未归类图片" : "当前空间图片";
+  const filterLabel = isAgentView
+    ? "对话附图"
+    : filter === ALL
+      ? "全部图片"
+      : filter === UNASSIGNED
+        ? "未归类图片"
+        : "当前空间图片";
   const uploadSpaceId = filter === ALL || filter === UNASSIGNED ? null : filter;
 
   return (
     <div className="space-y-6">
-      <UploadPanel
-        spaces={spaces}
-        defaultSpaceId={uploadSpaceId}
-        onUploaded={() => handleUploaded()}
-      />
+      {isAgentView ? (
+        <p className="rounded-[var(--radius-lg)] border border-border/70 bg-card/50 px-4 py-3 text-xs leading-relaxed text-muted-foreground">
+          对话附图由智能体对话自动保存，这里只做回看与复用；要往图片库加图请切回「写作素材」。
+        </p>
+      ) : (
+        <UploadPanel
+          spaces={spaces}
+          defaultSpaceId={uploadSpaceId}
+          onUploaded={() => handleUploaded()}
+        />
+      )}
 
       <section aria-labelledby="library-heading" className="space-y-4">
         <div className="glass-bar-inline flex flex-wrap items-center justify-between gap-3 px-3 py-2.5">
@@ -182,20 +213,31 @@ export function ImageLibrary({ initialList, spaces }: ImageLibraryProps) {
             >
               图片库
             </h2>
-            <Select value={filter} onValueChange={handleFilterChange}>
-              <SelectTrigger size="sm" className="max-w-44" aria-label="按空间筛选">
+            <Select value={source} onValueChange={handleSourceChange}>
+              <SelectTrigger size="sm" className="max-w-36" aria-label="按来源筛选">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value={ALL}>全部空间</SelectItem>
-                <SelectItem value={UNASSIGNED}>未归类</SelectItem>
-                {spaces.map((space) => (
-                  <SelectItem key={space.id} value={space.id}>
-                    {space.name}
-                  </SelectItem>
-                ))}
+                <SelectItem value={SOURCE_LIBRARY}>写作素材</SelectItem>
+                <SelectItem value={SOURCE_AGENT}>对话附图</SelectItem>
               </SelectContent>
             </Select>
+            {!isAgentView && (
+              <Select value={filter} onValueChange={handleFilterChange}>
+                <SelectTrigger size="sm" className="max-w-44" aria-label="按空间筛选">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL}>全部空间</SelectItem>
+                  <SelectItem value={UNASSIGNED}>未归类</SelectItem>
+                  {spaces.map((space) => (
+                    <SelectItem key={space.id} value={space.id}>
+                      {space.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
             <Badge variant="secondary" className="font-mono">
               {list.total} 张
             </Badge>
@@ -207,12 +249,14 @@ export function ImageLibrary({ initialList, spaces }: ImageLibraryProps) {
           </div>
 
           <div className="flex items-center gap-2">
-            <Button asChild variant="outline" size="sm" className="rounded-full">
-              <a href="#upload-panel">
-                <UploadIcon aria-hidden />
-                上传图片
-              </a>
-            </Button>
+            {!isAgentView && (
+              <Button asChild variant="outline" size="sm" className="rounded-full">
+                <a href="#upload-panel">
+                  <UploadIcon aria-hidden />
+                  上传图片
+                </a>
+              </Button>
+            )}
             <Button
               type="button"
               variant="ghost"
@@ -243,36 +287,46 @@ export function ImageLibrary({ initialList, spaces }: ImageLibraryProps) {
           <EmptyState
             icon={<ImagesIcon className="size-5" />}
             title={
-              hasImages
-                ? `没有${filterLabel}`
-                : filter === ALL
-                  ? "图片库还是空的"
-                  : "这个筛选下没有图片"
+              isAgentView
+                ? "还没有对话附图"
+                : hasImages
+                  ? `没有${filterLabel}`
+                  : filter === ALL
+                    ? "图片库还是空的"
+                    : "这个筛选下没有图片"
             }
             description={
-              filter === ALL && !hasImages
-                ? "上传第一张图片后，可以在文章里直接引用；上传时会自动生成缩略图。"
-                : "换个筛选条件，或先上传图片到目标空间。"
+              isAgentView
+                ? "在智能体对话里发图提问后，图片会自动存到这里，方便回看与复用。"
+                : filter === ALL && !hasImages
+                  ? "上传第一张图片后，可以在文章里直接引用；上传时会自动生成缩略图。"
+                  : "换个筛选条件，或先上传图片到目标空间。"
             }
             action={
-              <>
+              isAgentView ? (
                 <Button asChild variant="outline" className="rounded-full">
-                  <a href="#upload-panel">
-                    <UploadIcon aria-hidden />
-                    去上传
-                  </a>
+                  <Link href="/agents">去问智能体</Link>
                 </Button>
-                {filter !== ALL && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    className="rounded-full"
-                    onClick={() => handleFilterChange(ALL)}
-                  >
-                    查看全部图片
+              ) : (
+                <>
+                  <Button asChild variant="outline" className="rounded-full">
+                    <a href="#upload-panel">
+                      <UploadIcon aria-hidden />
+                      去上传
+                    </a>
                   </Button>
-                )}
-              </>
+                  {filter !== ALL && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      className="rounded-full"
+                      onClick={() => handleFilterChange(ALL)}
+                    >
+                      查看全部图片
+                    </Button>
+                  )}
+                </>
+              )
             }
           />
         )}
@@ -305,14 +359,21 @@ export function ImageLibrary({ initialList, spaces }: ImageLibraryProps) {
                         decoding="async"
                         className="size-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
                       />
-                      {!image.spaceId && (
+                      {image.source === "agent" ? (
+                        <Badge
+                          variant="outline"
+                          className="absolute top-1.5 left-1.5 bg-background/85 text-[0.65rem] backdrop-blur"
+                        >
+                          对话附图
+                        </Badge>
+                      ) : !image.spaceId ? (
                         <Badge
                           variant="outline"
                           className="absolute top-1.5 left-1.5 bg-background/85 text-[0.65rem] backdrop-blur"
                         >
                           未归类
                         </Badge>
-                      )}
+                      ) : null}
                     </span>
 
                     <span className="flex min-w-0 flex-col gap-1 p-2.5">
@@ -387,7 +448,9 @@ export function ImageLibrary({ initialList, spaces }: ImageLibraryProps) {
         {list.items.length > 0 && filter === ALL && (
           <p className="text-center text-xs text-muted-foreground">
             <ImageIcon className="mr-1 inline size-3.5 align-[-2px]" aria-hidden />
-            点击任意图片查看大图、复制 Markdown 或删除
+            {isAgentView
+              ? "点击任意图片查看大图或复制链接；删除后对应会话里的缩略图会显示破图"
+              : "点击任意图片查看大图、复制 Markdown 或删除"}
           </p>
         )}
       </section>
@@ -400,7 +463,11 @@ export function ImageLibrary({ initialList, spaces }: ImageLibraryProps) {
           if (!open) setDetail(null);
         }}
         spaceName={
-          detail?.spaceId ? (spaceNameById.get(detail.spaceId) ?? "未知空间") : "未归类"
+          detail?.source === "agent"
+            ? "对话附图"
+            : detail?.spaceId
+              ? (spaceNameById.get(detail.spaceId) ?? "未知空间")
+              : "未归类"
         }
         onDeleted={handleDeleted}
       />

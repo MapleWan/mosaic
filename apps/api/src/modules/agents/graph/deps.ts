@@ -1,4 +1,5 @@
 import type { ChatOpenAI } from '@langchain/openai';
+import type { AgentImageInput } from '@maple/shared';
 import type { AgentToolContext } from '../tools/tool-context.js';
 import type { RunAuditRecorder } from '../runtime/audit.service.js';
 import type { RunBudget } from '../runtime/budget.js';
@@ -17,6 +18,12 @@ export type SupervisorRunDeps = {
   audit: RunAuditRecorder;
   /** 用户这轮的原始输入；由 intake 节点变成 HumanMessage 写进 state */
   message: string;
+  /**
+   * 本轮提问附带的图片（已压缩的 data URL）。
+   *
+   * 只能内联传字节：图片库里的图默认 private，外部模型端点抓不到那个地址。
+   */
+  attachments?: AgentImageInput[];
   /** 前端显式点名的智能体，可空 */
   requestedAgentKey?: string;
   /** 提案落库通道（propose 节点用）；一期没有写工具，永远不被调用 */

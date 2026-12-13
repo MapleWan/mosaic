@@ -12,6 +12,7 @@ export const IMAGE_SELECT = {
   sizeBytes: true,
   originalName: true,
   visibility: true,
+  source: true,
   createdAt: true,
 } as const;
 
@@ -32,6 +33,7 @@ export function toImageDto(image: ImageRecord): ImageDto {
     sizeBytes: image.sizeBytes,
     originalName: image.originalName,
     visibility: image.visibility,
+    source: image.source,
     url: imageUrl(image.id),
     // 历史记录可能没有缩略图，此时退回原图，保证契约里 thumbUrl 永远可用
     thumbUrl: image.thumbKey ? imageUrl(image.id, 'thumb') : imageUrl(image.id),

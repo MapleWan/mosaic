@@ -1,13 +1,17 @@
-import { HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import {
   AgentStreamEventSchema,
   ErrorCode,
+  type AgentAttachmentDto,
+  type AgentImageInput,
   type AgentRunStatus,
   type AgentRunUsage,
   type AgentStreamEvent,
   type Viewer,
 } from '@maple/shared';
 import { PrismaService } from '../../../common/prisma/prisma.service.js';
+import type { UploadedFileLike } from '../../../common/http/uploaded-file.js';
+import { ImagesService } from '../../images/images.service.js';
 import { ChatModelFactory } from '../../llm/chat-model.factory.js';
 import { SettingsService } from '../../settings/settings.service.js';
 import { DIRECT_AGENT } from '../registry/index.js';
@@ -57,6 +61,7 @@ export class AgentRunner {
     private readonly checkpointer: AgentCheckpointerService,
     private readonly proposals: ProposalExecutor,
     private readonly settings: SettingsService,
+    private readonly images: ImagesService,
   ) {}
 
   get concurrency() {
@@ -169,10 +174,17 @@ export class AgentRunner {
     const conversation = await this.resolveConversation(userId, request);
     const conversationId = conversation.id;
 
+    // 待确认的写操作必须先处理：否则模型带着旧上下文继续对话，用户会在两个状态之间来回
+    await this.assertNoPendingProposal(userId, request.conversationId, conversationId);
+
+    // 图片先落到图片库：库里存的是私有资产，会话回放只需 id 与地址，data URL 不进数据库
+    const attachments = await this.persistAttachments(request.viewer, request.attachments);
+
     const { runId, recorder } = await this.audit.openRun({
       userId,
       conversationId,
       message: request.message,
+      attachments,
     });
     // 从这一行起 run 就是可取消的了；下面的 finally 是它唯一的退场路径
     this.inFlight.set(runId, { userId, controller });
@@ -245,6 +257,7 @@ export class AgentRunner {
       budget,
       audit: recorder,
       message: request.message,
+      attachments: request.attachments,
       requestedAgentKey: request.agentKey,
       proposals: proposalsForGraph,
     };
@@ -310,6 +323,65 @@ export class AgentRunner {
     request.onEvent({ type: 'run.finished', runId, conversationId, status, usage, truncated: usage.truncated });
   }
 
+  /**
+   * 把 data URL 落成图片库记录。
+   *
+   * 走 ImagesService 而不是自己写对象：归属、sharp 真实格式校验、缩略图、失败回滚
+   * 与编辑器上传是同一套；图片默认 private，会话回放时浏览器带着 cookie 就能读。
+   * 这一步失败就整轮拒绝（400），不把半个请求交给模型。
+   */
+  private async persistAttachments(
+    viewer: Viewer,
+    attachments: AgentImageInput[] | undefined,
+  ): Promise<AgentAttachmentDto[]> {
+    if (!attachments || attachments.length === 0) {
+      return [];
+    }
+    const files = attachments.map((attachment, index) => toUploadedFile(attachment, index));
+    // source=agent：这些图只供会话回放，不进用户的写作素材库
+    const images = await this.images.upload(files, undefined, 'private', viewer, 'agent');
+    return images.map((image) => ({
+      id: image.id,
+      url: image.url,
+      thumbUrl: image.thumbUrl,
+      width: image.width,
+      height: image.height,
+    }));
+  }
+
+  /**
+   * 会话里还有待确认的提案时拒绝开跑（409）。
+   *
+   * 不只看「本轮有没有提案」：一条待确认卡在历史里，用户接着提问会让模型既看不到
+   * 也改不掉它，最后写出两份互相矛盾的记录。截止条件与服务端其它 pending 查询同口径
+   * （expiresAt 为空视为不过期）。新会话不可能有 pending，直接跳过。
+   */
+  private async assertNoPendingProposal(
+    userId: string,
+    requestedConversationId: string | undefined,
+    conversationId: string,
+  ): Promise<void> {
+    if (!requestedConversationId) return;
+    const pending = await this.prisma.agentProposal.findFirst({
+      where: {
+        userId,
+        status: 'pending',
+        run: { conversationId },
+        OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+      },
+      select: { id: true },
+    });
+    if (!pending) return;
+    throw new HttpException(
+      {
+        statusCode: 409,
+        code: ErrorCode.AGENT_PROPOSAL_PENDING,
+        message: '有一条待确认的写操作，先批准或拒绝再继续对话',
+      },
+      409,
+    );
+  }
+
   /** 会话要么已存在且属于本人，要么由这里新建；两者都返回可用的 thread_id */
   private async resolveConversation(
     userId: string,
@@ -317,7 +389,8 @@ export class AgentRunner {
   ): Promise<{ id: string; title: string }> {
     if (!request.conversationId) {
       const created = await this.prisma.agentConversation.create({
-        data: { userId, title: previewText(request.message, 60) },
+        // 只发了图没写字：标题得有个可辨认的种子，否则侧栏会出现一条空标题
+        data: { userId, title: previewText(request.message, 60) || '图片提问' },
         select: { id: true, title: true },
       });
       return created;
@@ -350,7 +423,7 @@ export class AgentRunner {
         where: { id: conversation.id },
         // 写回同一个 title 看似多余，但 `@updatedAt` 只在行真的被写时才会推进，
         // 而会话列表要靠它把「最近聊过的那条」排到最前
-        data: { title: conversation.title || previewText(message, 60) },
+        data: { title: conversation.title || previewText(message, 60) || '图片提问' },
       });
     } catch (error) {
       this.logger.warn(`会话活跃时间更新失败 conversation=${conversation.id}: ${describe(error)}`);
@@ -393,6 +466,8 @@ export class AgentRunner {
 export type AgentRunRequest = {
   viewer: Viewer;
   message: string;
+  /** 提问附带的图片：data URL，转发给模型的同时会落一份到图片库 */
+  attachments?: AgentImageInput[];
   conversationId?: string;
   agentKey?: string;
   modelConfigId?: string;
@@ -416,6 +491,34 @@ function cancelMessage(signal: AbortSignal): string {
 
 /** 客户端断开属于正常收尾，不是业务错误；ErrorCode 里没有这一档，单独用字面量落库 */
 export const RUN_CANCELLED_CODE = 'CANCELLED';
+
+/** base64 图片 data URL；只收这一种，text/svg 之类一律不认 */
+const BASE64_IMAGE_DATA_URL = /^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/;
+
+/**
+ * data URL → UploadedFileLike，交给图片库的同一个校验管线。
+ *
+ * 不信任客户端报的 mime：真正的格式判定在 sharp 那一步，这里只把字节拆出来。
+ */
+function toUploadedFile(attachment: AgentImageInput, index: number): UploadedFileLike {
+  const match = BASE64_IMAGE_DATA_URL.exec(attachment.dataUrl.trim());
+  const buffer = match ? Buffer.from(match[2], 'base64') : null;
+  if (!match || !buffer || buffer.byteLength === 0) {
+    throw new BadRequestException({
+      statusCode: 400,
+      code: ErrorCode.VALIDATION_ERROR,
+      message: `第 ${index + 1} 张图片读不出来，换一张再试`,
+    });
+  }
+  return {
+    fieldname: 'files',
+    originalname: attachment.name?.trim() || `agent-image-${index + 1}`,
+    encoding: 'base64',
+    mimetype: match[1],
+    size: buffer.byteLength,
+    buffer,
+  };
+}
 
 /** 并发闸门拒绝：带 Retry-After 交给 controller 写头 */
 export class AgentBusyError extends HttpException {

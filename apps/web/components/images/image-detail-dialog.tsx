@@ -202,7 +202,9 @@ export function ImageDetailDialog({
                 </AlertDialogMedia>
                 <AlertDialogTitle>删除这张图片？</AlertDialogTitle>
                 <AlertDialogDescription>
-                  删除后，已引用它的文章会显示破图，且无法恢复。
+                  {image.source === "agent"
+                    ? "删除后，引用它的智能体对话会显示破图，且无法恢复。"
+                    : "删除后，已引用它的文章会显示破图，且无法恢复。"}
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>

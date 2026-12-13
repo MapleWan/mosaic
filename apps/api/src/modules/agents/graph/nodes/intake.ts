@@ -16,11 +16,34 @@ import type { SupervisorRunDeps } from '../deps.js';
  */
 export function createIntakeNode(deps: SupervisorRunDeps) {
   return (_state: SupervisorStateType) => ({
-    messages: [new HumanMessage(deps.message)],
+    messages: [humanMessageFor(deps)],
     plan: fastPathPlan(deps.requestedAgentKey),
     activeAgent: DIRECT_AGENT.key,
     stopReason: null,
     answer: '',
+  });
+}
+
+/**
+ * 把文字与图片压成同一条 HumanMessage。
+ *
+ * 用 OpenAI 兼容的 `image_url` 块 + data URL：四家预设走的都是兼容端点，
+ * 字节内联后模型侧不需要能访问我们的私有图片地址。可以只发图不说话，
+ * 但得给一句占位文字，否则部分端点会拒掉只有图片的 content。
+ */
+function humanMessageFor(deps: SupervisorRunDeps): HumanMessage {
+  const images = deps.attachments ?? [];
+  if (images.length === 0) {
+    return new HumanMessage(deps.message);
+  }
+  return new HumanMessage({
+    content: [
+      { type: 'text', text: deps.message || '请看这几张图。' },
+      ...images.map((image) => ({
+        type: 'image_url' as const,
+        image_url: { url: image.dataUrl },
+      })),
+    ],
   });
 }
 

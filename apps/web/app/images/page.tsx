@@ -50,7 +50,7 @@ export default async function ImagesPage() {
             图片库
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground text-pretty">
-            上传的图片按空间归类，写文章时复制 Markdown 直接引用；缩略图由服务端自动生成。
+            上传的图片按空间归类，写文章时复制 Markdown 直接引用；智能体对话里发过的图可在来源切到「对话附图」回看。
           </p>
         </div>
 

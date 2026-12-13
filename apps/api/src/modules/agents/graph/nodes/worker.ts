@@ -8,7 +8,7 @@ import { SUPERVISOR_AGENT_KEY } from '../../registry/supervisor/supervisor.promp
 import { BUDGET_STOP_MESSAGE } from '../../runtime/budget.js';
 import { emitEvent, type GraphWriter } from '../events.js';
 import { readMessageUsage } from '../usage.js';
-import { trimMessages } from '../trim.js';
+import { HISTORY_IMAGE_LIMIT, limitHistoryImages, trimMessages } from '../trim.js';
 import {
   DIRECT_PLAN_TARGET,
   type PendingProposalInput,
@@ -71,7 +71,11 @@ export function createWorkerNode(deps: SupervisorRunDeps) {
       },
     });
 
-    const history = trimMessages(state.messages, definition.modelPolicy.maxContextChars);
+    // 先限图再裁文本：图片按固定成本计预算，带图的历史才不会整条被挤出窗口（下一轮就「忘了」图）
+    const history = trimMessages(
+      limitHistoryImages(state.messages, HISTORY_IMAGE_LIMIT),
+      definition.modelPolicy.maxContextChars,
+    );
     const groups = new AnswerGroups(deps.ctx.runId, definition.key);
 
     try {

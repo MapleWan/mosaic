@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { describe, expect, it, vi } from 'vitest';
 import type { JournalTodayDto, Viewer } from '@maple/shared';
 import {
+  createIdempotencyKey,
   createLangChainTool,
   defineAgentTool,
   toolNameForKey,
@@ -283,5 +284,24 @@ describe('工具注册表', () => {
     expect(collected[0].idempotencyKey).toHaveLength(64);
     // 关键：提案阶段绝不真正写入
     expect(ctx.services.journal.createTodos).not.toHaveBeenCalled();
+  });
+});
+
+describe('createIdempotencyKey：去重范围是单次 run', () => {
+  const args = { day: '2026-12-12', items: [{ text: '写完日报' }] };
+
+  it('同一用户 + 同一 run + 同一入参 → 同一个键，与字段顺序无关', () => {
+    const a = createIdempotencyKey('u1', 'r1', 'journal.addTodos', args);
+    const b = createIdempotencyKey('u1', 'r1', 'journal.addTodos', {
+      items: [{ text: '写完日报' }],
+      day: '2026-12-12',
+    });
+    expect(a).toBe(b);
+  });
+
+  it('拒绝后在新 run 里再次发起同一动作得到新键，不会命中终态旧提案', () => {
+    const first = createIdempotencyKey('u1', 'r1', 'journal.addTodos', args);
+    const again = createIdempotencyKey('u1', 'r2', 'journal.addTodos', args);
+    expect(again).not.toBe(first);
   });
 });

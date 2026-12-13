@@ -102,6 +102,7 @@ POST /api/agents/chat
           3. 日配额检查            ── 用完 → 429 AGENT_BUDGET_EXCEEDED
           4. 解析模型配置          ── 没有 → 503 AGENT_MODEL_UNAVAILABLE
           5. 解析/新建会话（thread_id = conversationId）
+          5b. 提问配图落图片库（data URL → sharp 校验 → 私有图记录，快照写进 run）
           6. audit.openRun → inFlight.set(runId)     ← 从这里起可被 cancel
           7. 跑图，事件逐帧 res.write
           8. audit.closeRun + touchConversation
@@ -110,6 +111,11 @@ POST /api/agents/chat
 
 **红线：能在开跑前判出来的失败，一律以普通 JSON 错误返回。** 只有进了图之后的失败才用
 `run.failed` 事件表达。前端因此不需要「对着一条已打开的流猜错误」。
+
+**图片提问**：请求体里的 `attachments` 是客户端压过的 data URL（长边 ≤1280）。图片库默认
+private，外部模型端点抓不到那个地址，所以字节必须内联进 `HumanMessage` 的 `image_url` 块；
+落库的是图片库快照（id / url / 尺寸），`input_attachments` 只存快照，会话回放据此还原
+用户气泡。图片本身也进用户的图片库，因此删除该用户前要先清图（与既有口径一致）。
 
 图内节点：
 

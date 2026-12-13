@@ -295,6 +295,7 @@ describe('ProposalExecutor：归属与状态机', () => {
     // 查询条件本身就带 userId，所以越权与不存在在库里是同一次空命中
     expect(agentProposal.findFirst).toHaveBeenCalledWith({
       where: { id: otherRow.id, userId: OWNER.user!.id },
+      include: { run: { select: { conversationId: true } } },
     });
     expect(agentProposal.update).not.toHaveBeenCalled();
 
@@ -315,17 +316,25 @@ describe('ProposalExecutor：归属与状态机', () => {
     expect(pending.every((item) => item.conversationId === 'conv-1')).toBe(true);
   });
 
-  it('拒绝会把备注写进 errorMessage，重复处理则 409', async () => {
+  it('拒绝会把备注写进 errorMessage，重复拒绝幂等返回终态', async () => {
     const row = makeRow();
     const { executor, agentProposal } = createHarness([row]);
     const rejected = await executor.reject(OWNER, row.id, '暂时不想动');
     expect(rejected).toMatchObject({ status: 'rejected', errorMessage: '暂时不想动' });
     expect(agentProposal.update).toHaveBeenCalledTimes(1);
 
-    const again = await captureError<ConflictException>(() => executor.reject(OWNER, row.id));
-    expect(again).toBeInstanceOf(ConflictException);
-    expect((again.getResponse() as { code: string }).code).toBe(ErrorCode.CONFLICT);
+    // 重复提交同一决定不报错：把终态原样返回，前端才能把「提交中」收尾成确定结果
+    const again = await executor.reject(OWNER, row.id);
+    expect(again).toMatchObject({ status: 'rejected', errorMessage: '暂时不想动' });
     expect(agentProposal.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('已执行的提案不能再拒绝，语义冲突仍然 409', async () => {
+    const row = makeRow({ status: 'applied' });
+    const { executor } = createHarness([row]);
+    const conflict = await captureError<ConflictException>(() => executor.reject(OWNER, row.id));
+    expect(conflict).toBeInstanceOf(ConflictException);
+    expect((conflict.getResponse() as { code: string }).code).toBe(ErrorCode.CONFLICT);
   });
 });
 

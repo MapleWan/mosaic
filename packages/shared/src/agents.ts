@@ -48,6 +48,14 @@ export const AGENT_LIMITS = {
   previewChars: 500,
   /** 单条用户消息的长度上限 */
   maxMessageLength: 8_000,
+  /** 一次提问最多带几张图：再多既吃 token，也会把模型注意力拉散 */
+  maxAttachments: 3,
+  /**
+   * 单张图片 data URL 的长度上限（字符数）。
+   * 客户端已把长边压到 1280、质量 0.82，正常一张在 1MB 以内；
+   * 这里留到 6MB 是为了容纳 PNG 截图这类压不下去的情况，同时把请求体兜住。
+   */
+  maxAttachmentChars: 6_000_000,
   /** Proposal 待确认有效期（毫秒） */
   proposalTtlMs: 24 * 60 * 60 * 1000,
 } as const;
@@ -177,15 +185,51 @@ export const AgentCatalogDtoSchema = z.object({
 export type AgentCatalogDto = z.infer<typeof AgentCatalogDtoSchema>;
 
 /** POST /api/agents/chat 请求体 */
-export const AgentChatInputSchema = z.object({
-  message: z.string().trim().min(1).max(AGENT_LIMITS.maxMessageLength),
-  /** 省略则新建会话；服务端以 conversationId 作为 LangGraph thread_id */
-  conversationId: z.string().min(1).max(64).optional(),
-  /** 省略则由 supervisor 决定走 direct 还是子智能体 */
-  agentKey: AgentKeySchema.optional(),
-  /** 省略则回落到 isDefault 的聊天模型配置 */
-  modelConfigId: z.string().min(1).max(64).optional(),
+/**
+ * 提问时附带的图片。
+ *
+ * 传 data URL 而不是图片 id：图片库里的图默认 private，读取要登录态 cookie，
+ * 外部模型服务根本抓不到那个地址；内联字节是唯一不依赖对端网络可达性的做法。
+ * 代价是请求体变大，所以上限与压缩都在客户端做。
+ */
+export const AgentImageInputSchema = z.object({
+  dataUrl: z
+    .string()
+    .trim()
+    .startsWith('data:image/', '图片必须是 data URL')
+    .max(AGENT_LIMITS.maxAttachmentChars),
+  /** 原始文件名：只用于审计与无障碍文案，不参与模型输入 */
+  name: z.string().trim().max(120).optional(),
 });
+export type AgentImageInput = z.infer<typeof AgentImageInputSchema>;
+
+/** 历史回放里的一张图：落库的是图片库记录，正文只需要可渲染的地址 */
+export const AgentAttachmentDtoSchema = z.object({
+  id: z.string(),
+  url: z.string().min(1),
+  thumbUrl: z.string().min(1),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+});
+export type AgentAttachmentDto = z.infer<typeof AgentAttachmentDtoSchema>;
+
+export const AgentChatInputSchema = z
+  .object({
+    /** 可以只发图不说话；两者都空才拒绝 */
+    message: z.string().trim().max(AGENT_LIMITS.maxMessageLength).default(''),
+    /** 图片提问：与文字一起作为同一条 HumanMessage 的多模态内容 */
+    attachments: z.array(AgentImageInputSchema).max(AGENT_LIMITS.maxAttachments).optional(),
+    /** 省略则新建会话；服务端以 conversationId 作为 LangGraph thread_id */
+    conversationId: z.string().min(1).max(64).optional(),
+    /** 省略则由 supervisor 决定走 direct 还是子智能体 */
+    agentKey: AgentKeySchema.optional(),
+    /** 省略则回落到 isDefault 的聊天模型配置 */
+    modelConfigId: z.string().min(1).max(64).optional(),
+  })
+  .refine((input) => input.message.length > 0 || (input.attachments?.length ?? 0) > 0, {
+    message: '问题和图片不能同时为空',
+    path: ['message'],
+  });
 export type AgentChatInput = z.infer<typeof AgentChatInputSchema>;
 
 /** 审计步骤（对外）：只给截断预览，绝不包含密钥、凭据或完整正文 */
@@ -246,6 +290,8 @@ export const AgentRunDtoSchema = z.object({
   errorCode: z.string().nullable(),
   /** 面向用户可读的失败说明；内部堆栈不出库不出接口 */
   errorMessage: z.string().nullable(),
+  /** 本轮提问附带的图片：历史回放里用户气泡要一起画出来 */
+  attachments: z.array(AgentAttachmentDtoSchema),
   startedAt: DateTimeStringSchema,
   finishedAt: DateTimeStringSchema.nullable(),
 });

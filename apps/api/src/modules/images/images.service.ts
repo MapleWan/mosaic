@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Readable } from 'node:stream';
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import type { ImageDto, ImageListQuery, Paginated, Viewer } from '@maple/shared';
+import type { ImageDto, ImageListQuery, ImageSource, Paginated, Viewer } from '@maple/shared';
 import { ErrorCode } from '@maple/shared';
 import sharp, { type Metadata } from 'sharp';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
@@ -79,6 +79,8 @@ export class ImagesService {
     spaceId: string | undefined,
     visibility: Visibility,
     viewer: Viewer,
+    /** 来源：默认写作素材；智能体对话附图传 `agent`，不列进图片库 */
+    source: ImageSource = 'library',
   ): Promise<ImageDto[]> {
     if (files.length === 0) {
       throw new BadRequestException({
@@ -121,6 +123,7 @@ export class ImagesService {
             sizeBytes: prepared.sizeBytes,
             originalName: prepared.originalName,
             visibility,
+            source,
           },
           select: IMAGE_SELECT,
         });
@@ -153,10 +156,17 @@ export class ImagesService {
       .map(toImageDto);
   }
 
-  /** 图片库是写作素材：只返回当前用户自己上传的图片 */
+  /**
+   * 图片库列表：只返回当前用户自己的图，按来源分两档。
+   *
+   * - library（默认）：写作素材；
+   * - agent：智能体对话附图，默认不进素材库（否则聊几次图库就被截图淹没），
+   *   但用户要能回看，所以 `?source=agent` 单独可查。
+   */
   async list(query: ImageListQuery, viewer: Viewer): Promise<Paginated<ImageDto>> {
     const where: Prisma.ImageWhereInput = {
       ownerId: viewer.user!.id,
+      source: query.source ?? 'library',
       ...(query.spaceId ? { spaceId: query.spaceId } : {}),
     };
 

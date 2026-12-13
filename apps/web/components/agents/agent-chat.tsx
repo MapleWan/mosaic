@@ -1,18 +1,30 @@
 "use client";
 
 import * as React from "react";
-import { ArrowDownIcon, ArrowUpIcon, LoaderIcon, SquareIcon, SparklesIcon } from "lucide-react";
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  ImagePlusIcon,
+  LoaderIcon,
+  SquareIcon,
+  SparklesIcon,
+  XIcon,
+} from "lucide-react";
+import { toast } from "sonner";
 
 import { AgentMessage } from "./agent-message";
 import { agentSessions } from "./agent-session-store";
-import { historyToEntries, type ChatEntry } from "./chat-model";
+import { AGENT_TURN_NAV_MIN_TURNS, AgentTurnNavigator } from "./agent-turn-navigator";
+import { collectTurns, historyToEntries, type ChatEntry } from "./chat-model";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { AgentImageError, compressAgentImage, pickImageFiles, type DraftImage } from "@/lib/agent-image";
 import { cn } from "@/lib/utils";
-import type {
-  AgentCatalogDto,
-  AgentConversationDetailDto,
-  AgentToolItemDto,
+import {
+  AGENT_LIMITS,
+  type AgentCatalogDto,
+  type AgentConversationDetailDto,
+  type AgentToolItemDto,
 } from "@maple/shared";
 
 /** 首屏建议问：都落在本期真实存在的能力上（只读 journal.getToday），不许诺做不到的事 */
@@ -110,7 +122,40 @@ export function AgentChat({
     readSnapshot,
   );
 
+  /**
+   * 会话里还有待确认的写操作时，锁住发送通道。
+   *
+   * 与服务端 `assertNoPendingProposal` 同口径：按「未过期的 pending」算。
+   * 过期提案如果也拦，用户会永远发不出下一句，只能刷新页面。
+   * 发送按钮、Enter、建议问都走同一个 send，所以拦在那里就够了。
+   */
+  const pendingProposal = React.useMemo(() => {
+    for (const entry of entries) {
+      if (entry.kind !== "assistant") continue;
+      for (const proposal of entry.proposals) {
+        if (proposal.status !== "pending") continue;
+        if (proposal.expiresAt && Date.parse(proposal.expiresAt) <= Date.now()) continue;
+        return proposal;
+      }
+    }
+    return null;
+  }, [entries]);
+
+  /** 每一轮的提问摘要：右侧定位条的数据源（长会话里靠它跳回某一句问题） */
+  const turns = React.useMemo(() => collectTurns(entries), [entries]);
+  const showTurnNav = !compact && turns.length >= AGENT_TURN_NAV_MIN_TURNS;
+
   const [draft, setDraft] = React.useState("");
+  /**
+   * 待发送的图片：已压缩的 data URL。
+   *
+   * 不先传到图片库再引用 id：图片库的图默认 private，外部模型端点抓不到地址，
+   * 只能把字节随消息内联过去；图片库那份由服务端在开跑前落库，仅供回放。
+   */
+  const [images, setImages] = React.useState<DraftImage[]>([]);
+  /** 正在压缩的张数：压缩没完不许发，否则会漏图 */
+  const [preparing, setPreparing] = React.useState(0);
+  const fileRef = React.useRef<HTMLInputElement | null>(null);
   /** 往上翻历史时给一个「回到最新」入口；不是常驻按钮，只在用户真的翻走时出现 */
   const [showJump, setShowJump] = React.useState(false);
 
@@ -194,20 +239,70 @@ export function AgentChat({
     node.scrollTo({ top: node.scrollHeight, behavior: "smooth" });
   }, []);
 
+  /**
+   * 定位条跳某一轮之前先松掉「跟随底部」：
+   * 否则这一轮还在流式输出时，ResizeObserver 的补底会把刚跳过去的视图拽回最后一条。
+   */
+  const releaseStick = React.useCallback(() => {
+    stickRef.current = false;
+  }, []);
+
+  /** 选图 / 粘贴 / 拖放都走这里：压缩完才进待发列表，超额的直接截掉 */
+  const addImages = React.useCallback((files: File[]) => {
+    if (files.length === 0) return;
+    setPreparing((count) => count + files.length);
+    void (async () => {
+      const ready: DraftImage[] = [];
+      for (const file of files) {
+        try {
+          ready.push(await compressAgentImage(file));
+        } catch (error) {
+          toast.error(error instanceof AgentImageError ? error.message : "这张图加不进来");
+        }
+      }
+      setImages((current) => [...current, ...ready].slice(0, AGENT_LIMITS.maxAttachments));
+      setPreparing((count) => Math.max(0, count - files.length));
+    })();
+  }, []);
+
+  const intakeFiles = React.useCallback(
+    (list: ArrayLike<File> | null) => {
+      if (!list) return;
+      const room = AGENT_LIMITS.maxAttachments - images.length;
+      if (room <= 0) {
+        toast.error(`一次最多带 ${AGENT_LIMITS.maxAttachments} 张图`);
+        return;
+      }
+      const picked = pickImageFiles(list, room);
+      if (picked.length < Array.from(list).length) {
+        toast.error(`一次最多带 ${AGENT_LIMITS.maxAttachments} 张图`);
+      }
+      addImages(picked);
+    },
+    [addImages, images.length],
+  );
+
   const send = React.useCallback(
-    (text: string) => {
+    (text: string, attachments: DraftImage[] = []) => {
       const message = text.trim();
-      if (!message || running) return;
+      // 可以只发图不说话；两样都空就没东西可问
+      if ((!message && attachments.length === 0) || running) return;
+      if (pendingProposal) {
+        toast.error("先处理待确认的提案，再继续提问");
+        return;
+      }
       setDraft("");
+      setImages([]);
       stickRef.current = true;
       setShowJump(false);
       void agentSessions.send(sessionKey, message, {
         modelConfigId,
+        images: attachments,
         onConversationChange,
         onRunSettled,
       });
     },
-    [running, sessionKey, modelConfigId, onConversationChange, onRunSettled],
+    [running, sessionKey, modelConfigId, onConversationChange, onRunSettled, pendingProposal],
   );
 
   const stop = React.useCallback(() => {
@@ -221,15 +316,29 @@ export function AgentChat({
     [sessionKey],
   );
 
+  /**
+   * 提交入口只留一条：Enter 与点发送按钮必须带上同一份待发图片。
+   *
+   * 之前 Enter 分支调的是 `send(draft)` —— 图片被 `setImages([])` 清掉又没进请求，
+   * 用户以为发了图，模型只能回「没有看到图片」。压缩没完也一样，先在提示处拦下。
+   */
+  const submit = React.useCallback(() => {
+    if (preparing > 0) {
+      toast.error("图片还在处理，稍等一下再发");
+      return;
+    }
+    send(draft, images);
+  }, [draft, images, preparing, send]);
+
   const onSubmit = (event: React.FormEvent) => {
     event.preventDefault();
-    send(draft);
+    submit();
   };
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
-      send(draft);
+      submit();
     }
   };
 
@@ -243,7 +352,9 @@ export function AgentChat({
         onScroll={onScroll}
         className={cn(
           "min-h-0 flex-1 overflow-y-auto",
-          compact ? "px-3 py-3" : "px-4 py-4 sm:px-6",
+          compact ? "px-3 py-3" : "py-4 pr-4 pl-4 sm:pr-6 sm:pl-6",
+          // 定位条要占住右缘那条沟，否则刻度会压在长句的尾巴上
+          showTurnNav && "pr-9 sm:pr-9",
         )}
       >
         <div ref={contentRef}>
@@ -274,6 +385,10 @@ export function AgentChat({
         </div>
       </div>
 
+      {showTurnNav && (
+        <AgentTurnNavigator scrollRef={scrollRef} turns={turns} onBeforeJump={releaseStick} />
+      )}
+
       {showJump && (
         <Button
           type="button"
@@ -283,7 +398,9 @@ export function AgentChat({
           aria-label="回到最新"
           title="回到最新"
           className={cn(
-            "absolute right-4 z-10 rounded-full bg-card/90 shadow-md backdrop-blur-md",
+            "absolute z-10 rounded-full bg-card/90 shadow-md backdrop-blur-md",
+            // 定位条亮着时按钮往左让开，不要跟刻度叠在一起
+            showTurnNav ? "right-9" : "right-4",
             "animate-in fade-in-0 slide-in-from-bottom-2 duration-[var(--motion-quick)] ease-[var(--ease-maple)]",
             compact ? "bottom-[7.5rem]" : "bottom-[8.5rem]",
           )}
@@ -296,6 +413,23 @@ export function AgentChat({
         onSubmit={onSubmit}
         className={cn("flex flex-col gap-1.5", compact ? "px-3 pt-1 pb-3" : "px-4 pt-2 pb-4 sm:px-6")}
       >
+        {pendingProposal && (
+          <p className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-md)] border border-amber-500/30 bg-amber-500/5 px-2.5 py-1.5 text-[0.7rem] leading-relaxed text-amber-700 dark:text-amber-300">
+            <span>有一条待确认的写操作，先批准或拒绝才能继续提问。</span>
+            <button
+              type="button"
+              onClick={() => {
+                document
+                  .getElementById(`agent-proposal-${pendingProposal.id}`)
+                  ?.scrollIntoView({ behavior: "smooth", block: "center" });
+              }}
+              className="shrink-0 rounded-full px-2 py-0.5 underline underline-offset-2 transition-colors hover:text-amber-900 dark:hover:text-amber-200"
+            >
+              去处理
+            </button>
+          </p>
+        )}
+
         {unavailableReason && (
           <p className="rounded-[var(--radius-md)] border border-destructive/25 bg-destructive/5 px-2.5 py-1.5 text-[0.7rem] leading-relaxed text-destructive">
             {unavailableReason}
@@ -304,6 +438,15 @@ export function AgentChat({
 
         {/* 输入区整体是一块「纸面」：聚焦反馈在容器上，textarea 自己不画框 */}
         <div
+          onDragOver={(event) => {
+            // 只接管拖图片：拖文字进来仍然交给 textarea 自己处理
+            if (event.dataTransfer.types.includes("Files")) event.preventDefault();
+          }}
+          onDrop={(event) => {
+            if (!event.dataTransfer.files.length) return;
+            event.preventDefault();
+            intakeFiles(event.dataTransfer.files);
+          }}
           className={cn(
             "mx-auto flex w-full flex-col rounded-[calc(var(--radius-lg)+0.25rem)] border border-border/70 bg-card/70 shadow-[0_1px_0_0_rgba(0,0,0,0.02)]",
             "transition-[border-color,box-shadow] duration-[var(--motion-standard)] ease-[var(--ease-maple)]",
@@ -311,12 +454,47 @@ export function AgentChat({
             compact ? "max-w-none" : "max-w-4xl",
           )}
         >
+          {(images.length > 0 || preparing > 0) && (
+            <div className="flex flex-wrap gap-1.5 px-2.5 pt-2">
+              {images.map((image, index) => (
+                <div key={`${image.name ?? "image"}-${index}`} className="relative">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={image.dataUrl}
+                    alt={`待发送的图片 ${index + 1}`}
+                    width={image.width}
+                    height={image.height}
+                    className="h-16 w-16 rounded-[var(--radius-md)] border border-border/60 object-cover"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setImages((current) => current.filter((_, at) => at !== index))}
+                    aria-label="移除这张图"
+                    title="移除"
+                    className="absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full border border-border bg-card text-muted-foreground shadow-sm transition-colors hover:text-foreground"
+                  >
+                    <XIcon className="size-3" aria-hidden />
+                  </button>
+                </div>
+              ))}
+              {preparing > 0 && (
+                <span className="grid h-16 w-16 place-items-center rounded-[var(--radius-md)] border border-dashed border-border/60 text-muted-foreground">
+                  <LoaderIcon className="size-4 animate-spin" aria-hidden />
+                </span>
+              )}
+            </div>
+          )}
+
           <Textarea
             value={draft}
             rows={1}
             maxLength={maxMessageLength}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={onKeyDown}
+            onPaste={(event) => {
+              // 截图/图片文件粘贴：不拦默认行为，纯文字粘贴照旧
+              if (event.clipboardData.files.length > 0) intakeFiles(event.clipboardData.files);
+            }}
             placeholder="问点什么…"
             aria-label="给智能体的消息"
             className={cn(
@@ -325,9 +503,37 @@ export function AgentChat({
               compact && "min-h-10 text-[0.85rem]",
             )}
           />
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/*"
+            multiple
+            tabIndex={-1}
+            className="sr-only"
+            aria-label="选择图片"
+            onChange={(event) => {
+              intakeFiles(event.target.files);
+              // 清空 value：选同一张图两次也要能触发 change
+              event.target.value = "";
+            }}
+          />
           <div className="flex items-center justify-between gap-2 px-2 pt-0.5 pb-1.5">
-            <span className="truncate pl-1.5 text-[0.65rem] text-muted-foreground">
-              {compact ? "Enter 发送" : "Enter 发送 · Shift + Enter 换行"}
+            <span className="flex min-w-0 items-center gap-1">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                onClick={() => fileRef.current?.click()}
+                disabled={running || images.length >= AGENT_LIMITS.maxAttachments}
+                aria-label="添加图片"
+                title="添加图片（也可以直接粘贴或拖进来）"
+                className="shrink-0 rounded-full text-muted-foreground"
+              >
+                <ImagePlusIcon className="size-3.5" aria-hidden />
+              </Button>
+              <span className="truncate pl-0.5 text-[0.65rem] text-muted-foreground">
+                {compact ? "Enter 发送" : "Enter 发送 · Shift + Enter 换行"}
+              </span>
             </span>
             <span className="flex items-center gap-2">
               {lengthHint && (
@@ -356,9 +562,13 @@ export function AgentChat({
                 <Button
                   type="submit"
                   size="icon-sm"
-                  disabled={!draft.trim()}
+                  disabled={
+                    (!draft.trim() && images.length === 0) ||
+                    preparing > 0 ||
+                    pendingProposal !== null
+                  }
                   aria-label="发送"
-                  title="发送"
+                  title={pendingProposal ? "先处理待确认的提案" : "发送"}
                   className="rounded-full"
                 >
                   <ArrowUpIcon className="size-3.5" aria-hidden />

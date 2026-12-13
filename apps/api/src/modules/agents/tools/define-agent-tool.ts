@@ -143,7 +143,7 @@ async function recordProposalCall(
     toolKey: definition.key,
     args: input,
     summary,
-    idempotencyKey: createIdempotencyKey(ctx.userId, definition.key, input),
+    idempotencyKey: createIdempotencyKey(ctx.userId, ctx.runId, definition.key, input),
   };
 
   try {
@@ -192,15 +192,19 @@ function safeSummary(definition: AgentToolDefinition, input: unknown): string {
 }
 
 /**
- * 幂等键：同一用户 + 同一工具 + 同一份入参 → 同一个键。
+ * 幂等键：同一用户 + 同一次 run + 同一工具 + 同一份入参 → 同一个键。
  *
- * 它的作用是「重复提交不产生第二条待确认提案」（用户把同一条消息发两遍、
- * 或模型在同一次回复里重复提议同一件事）。入参先做键排序再序列化，
- * 否则字段顺序不同会被当成两个不同的动作。
+ * 它的作用是「同一次 run 里重复提议不产生第二条待确认提案」（模型在同一次回复里
+ * 重复提议同一件事）。入参先做键排序再序列化，否则字段顺序不同会被当成两个不同的动作。
+ *
+ * 键必须带上 runId：提案一旦被拒绝 / 执行 / 过期就是历史，用户之后再次发起同一动作
+ * 应当得到一条**新的**待确认提案。若键跨 run 永久唯一，upsert 会命中那条终态旧记录，
+ * 前端弹出一张「新」卡片，点批准却撞上「提案已经是 rejected 状态」。
+ * 跨 run 的重复提交由「存在待审批提案时拒绝新消息」那条守卫挡住，不靠这个键。
  */
-export function createIdempotencyKey(userId: string, toolKey: string, args: unknown): string {
+export function createIdempotencyKey(userId: string, runId: string, toolKey: string, args: unknown): string {
   return createHash('sha256')
-    .update(`${userId}|${toolKey}|${stableStringify(args)}`)
+    .update(`${userId}|${runId}|${toolKey}|${stableStringify(args)}`)
     .digest('hex');
 }
 

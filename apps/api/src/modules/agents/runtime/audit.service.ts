@@ -1,6 +1,12 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { Prisma } from '../../../generated/prisma/client.js';
-import { AGENT_LIMITS, type AgentRunStatus, type AgentRunUsage, type AgentStepKind } from '@maple/shared';
+import {
+  AGENT_LIMITS,
+  type AgentAttachmentDto,
+  type AgentRunStatus,
+  type AgentRunUsage,
+  type AgentStepKind,
+} from '@maple/shared';
 import { PrismaService } from '../../../common/prisma/prisma.service.js';
 import { todayInZone } from '../../journal/day.util.js';
 import { previewText } from './preview.js';
@@ -58,6 +64,8 @@ export class AuditService {
     userId: string;
     conversationId: string | null;
     message: string;
+    /** 已落成图片库记录的提问配图；只存快照，data URL 不入库 */
+    attachments?: AgentAttachmentDto[];
   }): Promise<{ runId: string; recorder: RunAuditRecorder }> {
     const run = await this.prisma.agentRun.create({
       data: {
@@ -67,6 +75,7 @@ export class AuditService {
         // 存全文而不是 500 字预览：会话回放要把它当用户气泡用，截掉后半句会被当成 bug。
         // 长度已被入参校验（maxMessageLength）兜住，不会在这里失控。
         inputPreview: previewText(input.message, AGENT_LIMITS.maxMessageLength),
+        inputAttachments: input.attachments ?? [],
       },
       select: { id: true },
     });

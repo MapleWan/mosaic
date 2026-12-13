@@ -100,6 +100,10 @@ export class ProposalExecutor {
 
   async reject(viewer: Viewer, proposalId: string, note?: string): Promise<AgentProposalDto> {
     const row = await this.mustOwn(viewer, proposalId);
+    // 重复提交同一决定：把最终状态原样返回，前端才能把「提交中」收尾成确定结果
+    if (row.status === 'rejected') {
+      return toProposalDto(row);
+    }
     if (row.status !== 'pending') {
       throw new ConflictException(
         errorBody(409, ErrorCode.CONFLICT, `提案已经是 ${row.status} 状态，不能再次处理`),
@@ -121,6 +125,12 @@ export class ProposalExecutor {
    */
   async approve(viewer: Viewer, proposalId: string): Promise<AgentProposalDto> {
     const row = await this.mustOwn(viewer, proposalId);
+    // 已经执行过（applied / failed）说明这是一次重复提交：
+    // 执行只发生一次是必然的（下一次 updateMany 会抢不到），但直接把最终结果原样返回，
+    // 用户可以拿到「到底写没写进去」，而不是一句「已经是 applied 状态」的报错。
+    if (row.status === 'applied' || row.status === 'failed') {
+      return toProposalDto(row);
+    }
     if (row.status !== 'pending') {
       throw new ConflictException(
         errorBody(409, ErrorCode.CONFLICT, `提案已经是 ${row.status} 状态，不能再次处理`),
@@ -190,6 +200,8 @@ export class ProposalExecutor {
   private async mustOwn(viewer: Viewer, proposalId: string) {
     const row = await this.prisma.agentProposal.findFirst({
       where: { id: proposalId, userId: requireUserId(viewer) },
+      // 带上 run.conversationId：幂等返回的 DTO 要与正常返回同形
+      include: PROPOSAL_INCLUDE,
     });
     if (!row) {
       // 不区分「不存在」与「不是你的」，否则变成一条探测他人 id 的旁路

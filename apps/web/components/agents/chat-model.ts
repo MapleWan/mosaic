@@ -7,7 +7,14 @@
  *
  * 历史回放与直播走同一个 `ChatEntry` 形状：刷新前后看到的必须是同一条时间线。
  */
-import type { AgentProposalDto, AgentRunUsage, AgentStreamEvent, AgentRunWithStepsDto } from "@maple/shared";
+import type {
+  AgentAttachmentDto,
+  AgentProposalDto,
+  AgentRunUsage,
+  AgentStreamEvent,
+  AgentRunWithStepsDto,
+} from "@maple/shared";
+import type { DraftImage } from "@/lib/agent-image";
 
 /** 一次工具调用的轨迹；`ok === null` 表示只有 call、结果还没回（直播中） */
 export type ToolTraceItem = {
@@ -35,15 +42,37 @@ export type ProposalItem = {
    * 所以这里带上实际要写的内容；展示时按 toolKey 渲染，长文本由展示层截断。
    */
   args: unknown;
+  /** 执行结果（applied 后由服务端回填）；卡片与结果提示都从这里取 */
+  appliedResult: unknown;
 };
 
 export type AssistantRunState = "running" | "done" | "failed" | "cancelled" | "truncated";
+
+/**
+ * 一条系统提示：目前只用于「审批之后的结果」。
+ *
+ * 不当成助手气泡渲染：这不是模型说的话，标上智能体头像会让用户以为回答是模型
+ * 在审批后又追加的。居中一条细提示，既把它留在时间线末尾，又不冒充对话。
+ */
+export type NoticeEntry = {
+  kind: "notice";
+  id: string;
+  text: string;
+  tone: "success" | "error" | "muted";
+};
 
 export type ChatEntry =
   | {
       kind: "user";
       id: string;
       text: string;
+      /**
+       * 提问附带的图片。
+       *
+       * 直播中用压缩后的 data URL 直接预览，服务端落库后在历史回放里换成图片库的
+       * thumbUrl —— 两边形状相同，渲染层不必分情况。
+       */
+      attachments: AgentAttachmentDto[];
     }
   | {
       kind: "assistant";
@@ -60,10 +89,46 @@ export type ChatEntry =
       /** 子智能体回传的产物摘要；本期 direct 路径不产生 */
       artifacts: string[];
       usage: AgentRunUsage | null;
-    };
+    }
+  | NoticeEntry;
 
 export type UserEntry = Extract<ChatEntry, { kind: "user" }>;
 export type AssistantEntry = Extract<ChatEntry, { kind: "assistant" }>;
+
+/** 提问气泡在 DOM 上的锚点：右侧定位条靠它把视图拽到对应那一轮 */
+export function turnAnchorId(entryId: string): string {
+  return `agent-turn-${entryId}`;
+}
+
+/** 定位条里的一轮提问：够认出「我问过这句」就行，不必带整段原文 */
+export type ChatTurn = {
+  id: string;
+  /** 第几轮（从 1 开始，直接给用户看） */
+  index: number;
+  /** 压成一行、截断后的摘要 */
+  preview: string;
+  imageCount: number;
+};
+
+/** 摘要长度：面板里两行足够认人，长提问没必要把几千字塞进 DOM */
+const TURN_PREVIEW_LIMIT = 120;
+
+/** 按时间线取出每一轮的提问（只关心用户问了什么，回答与提示不算一轮） */
+export function collectTurns(entries: ChatEntry[]): ChatTurn[] {
+  const turns: ChatTurn[] = [];
+  for (const entry of entries) {
+    if (entry.kind !== "user") continue;
+    const text = entry.text.replace(/\s+/g, " ").trim();
+    turns.push({
+      id: entry.id,
+      index: turns.length + 1,
+      preview:
+        text.length > TURN_PREVIEW_LIMIT ? `${text.slice(0, TURN_PREVIEW_LIMIT)}…` : text,
+      imageCount: entry.attachments.length,
+    });
+  }
+  return turns;
+}
 
 let seq = 0;
 /** 本地条目 id：与服务端 cuid 不撞，仅用于 React key 与事件归位 */
@@ -72,8 +137,20 @@ export function nextLocalId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${seq}`;
 }
 
-export function userEntry(text: string): UserEntry {
-  return { kind: "user", id: nextLocalId("u"), text };
+export function userEntry(text: string, images: DraftImage[] = []): UserEntry {
+  return {
+    kind: "user",
+    id: nextLocalId("u"),
+    text,
+    attachments: images.map((image, index) => ({
+      // 本地暂用序号当 id：这一份只用于气泡 key，真 id 在服务端写完才回来
+      id: `draft-${index}`,
+      url: image.dataUrl,
+      thumbUrl: image.dataUrl,
+      width: image.width,
+      height: image.height,
+    })),
+  };
 }
 
 export function pendingAssistant(): AssistantEntry {
@@ -97,8 +174,14 @@ export function pendingAssistant(): AssistantEntry {
 export function historyToEntries(runs: AgentRunWithStepsDto[]): ChatEntry[] {
   const entries: ChatEntry[] = [];
   for (const run of runs) {
-    if (run.inputPreview) {
-      entries.push({ kind: "user", id: `${run.id}-u`, text: run.inputPreview });
+    // 只发图不说话的那一轮 inputPreview 是空串，但图还得画出来
+    if (run.inputPreview || run.attachments.length > 0) {
+      entries.push({
+        kind: "user",
+        id: `${run.id}-u`,
+        text: run.inputPreview,
+        attachments: run.attachments,
+      });
     }
     entries.push({
       kind: "assistant",
@@ -136,6 +219,13 @@ export function historyToEntries(runs: AgentRunWithStepsDto[]): ChatEntry[] {
       artifacts: [],
       usage: run.usage,
     });
+
+    // 已经处理过的提案：回放时把结果补在时间线上，刷新后仍能看到「最后到底写没写进去」。
+    // id 用提案 id 派生：与 store 追加的那条一致，重复处理时是替换而不是再叠一条。
+    for (const proposal of run.proposals) {
+      const notice = proposalOutcomeNotice(toProposalItem(proposal), `notice:${proposal.id}`);
+      if (notice) entries.push(notice);
+    }
   }
   return entries;
 }
@@ -149,7 +239,101 @@ function toProposalItem(proposal: AgentProposalDto): ProposalItem {
     expiresAt: proposal.expiresAt,
     errorMessage: proposal.errorMessage,
     args: proposal.args,
+    appliedResult: proposal.appliedResult,
   };
+}
+
+/**
+ * 把提案的最终状态翻成一条结果提示。pending / approved 返回 null（还没定论）。
+ *
+ * 文案只陈述「做了什么」而不重复模型说过的话：审批前用户已经看过摘要，
+ * 这里要回答的是「到底生效了没」。
+ */
+export function proposalOutcomeNotice(
+  proposal: Pick<ProposalItem, "summary" | "status" | "errorMessage" | "appliedResult">,
+  id = nextLocalId("n"),
+): NoticeEntry | null {
+  switch (proposal.status) {
+    case "applied":
+      return {
+        kind: "notice",
+        id,
+        tone: "success",
+        text: `已执行：${proposal.summary}${describeAppliedResult(proposal.appliedResult)}`,
+      };
+    case "failed":
+      return {
+        kind: "notice",
+        id,
+        tone: "error",
+        text: `执行失败：${proposal.errorMessage ?? "工具返回了错误，没有写入任何内容"}`,
+      };
+    case "rejected":
+      return {
+        kind: "notice",
+        id,
+        tone: "muted",
+        text: `已拒绝：${proposal.summary}${proposal.errorMessage ? `（${proposal.errorMessage}）` : ""}，没有修改任何内容`,
+      };
+    case "expired":
+      return {
+        kind: "notice",
+        id,
+        tone: "muted",
+        text: `提案已过期：${proposal.summary}`,
+      };
+    default:
+      return null;
+  }
+}
+
+/** 执行结果的一句话补充：先取可读文本，再看计数类字段，猜不出来就只报摘要 */
+const RESULT_TEXT_KEYS = ["message", "summary", "text", "title"] as const;
+/** 计数字段 → 中文量词：journal 工具的回包是 { added, skipped } 这类结构 */
+const RESULT_COUNTERS: ReadonlyArray<readonly [string, string]> = [
+  ["added", "新增"],
+  ["created", "新增"],
+  ["updated", "更新"],
+  ["deleted", "删除"],
+  ["skipped", "跳过"],
+  ["count", "共"],
+  ["total", "共"],
+];
+
+function describeAppliedResult(result: unknown): string {
+  if (result === null || result === undefined) return "";
+  if (typeof result === "string") {
+    return result.trim() ? `（${truncate(result.trim())}）` : "";
+  }
+  if (typeof result === "number" || typeof result === "boolean") {
+    return `（${String(result)}）`;
+  }
+  if (Array.isArray(result)) {
+    return result.length > 0 ? `（共 ${result.length} 项）` : "";
+  }
+  if (typeof result !== "object") return "";
+
+  const record = result as Record<string, unknown>;
+  for (const key of RESULT_TEXT_KEYS) {
+    const value = record[key];
+    if (typeof value === "string" && value.trim()) return `（${truncate(value.trim())}）`;
+  }
+
+  const counters: string[] = [];
+  for (const [key, label] of RESULT_COUNTERS) {
+    const value = record[key];
+    if (typeof value === "number" && Number.isFinite(value)) {
+      counters.push(`${label} ${value} 条`);
+    }
+  }
+  if (counters.length > 0) return `（${counters.join("，")}）`;
+
+  if (Array.isArray(record.items)) return `（共 ${record.items.length} 项）`;
+  return "";
+}
+
+function truncate(text: string, max = 80): string {
+  return text.length > max ? `${text.slice(0, max)}…` : text;
 }
 
 /**
@@ -214,6 +398,7 @@ export function applyEvent(entry: AssistantEntry, event: AgentStreamEvent): Assi
             expiresAt: event.expiresAt,
             errorMessage: null,
             args: event.args ?? null,
+            appliedResult: null,
           },
         ],
       };
@@ -230,10 +415,22 @@ export function applyEvent(entry: AssistantEntry, event: AgentStreamEvent): Assi
   }
 }
 
-/** 提案决策后同步视图模型里的状态 */
-export function withProposalStatus(entry: AssistantEntry, id: string, status: ProposalItem["status"]): AssistantEntry {
+/** 提案决策后同步视图模型里的一条：状态、失败原因与执行结果一起更新 */
+export function withProposalUpdate(
+  entry: AssistantEntry,
+  proposal: AgentProposalDto,
+): AssistantEntry {
   return {
     ...entry,
-    proposals: entry.proposals.map((item) => (item.id === id ? { ...item, status } : item)),
+    proposals: entry.proposals.map((item) =>
+      item.id === proposal.id
+        ? {
+            ...item,
+            status: proposal.status,
+            errorMessage: proposal.errorMessage,
+            appliedResult: proposal.appliedResult,
+          }
+        : item,
+    ),
   };
 }

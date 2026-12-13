@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { CheckIcon, CopyIcon, SparklesIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, FileClockIcon, SparklesIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { AgentRunStatus } from "./agent-run-status";
@@ -9,9 +9,19 @@ import { AgentToolTrace } from "./agent-tool-trace";
 import { MarkdownClient } from "@/components/markdown/markdown-client";
 import { ProposalCard } from "./proposal-card";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { copyToClipboard } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
+import type { AgentAttachmentDto } from "@maple/shared";
 import type { ChatEntry, ProposalItem } from "./chat-model";
+import { turnAnchorId } from "./chat-model";
 
 /**
  * 复制一条消息。
@@ -67,6 +77,92 @@ function CopyMessageButton({ text, label }: { text: string; label: string }) {
 }
 
 /**
+ * 提问附图：缩略图条 + 点开弹窗看大图。
+ *
+ * 不在新标签页里裸开：聊天里最常见的动作是「放大看一眼」，跳走会丢掉当前会话的
+ * 滚动位置；真要看原图时弹窗里单给一个入口。
+ */
+function AttachmentStrip({
+  attachments,
+  compact,
+}: {
+  attachments: AgentAttachmentDto[];
+  compact: boolean;
+}) {
+  const [active, setActive] = React.useState<AgentAttachmentDto | null>(null);
+
+  return (
+    <>
+      <div className="flex max-w-[88%] flex-wrap justify-end gap-1.5">
+        {attachments.map((attachment, index) => (
+          <button
+            key={attachment.id}
+            type="button"
+            onClick={() => setActive(attachment)}
+            aria-label={`预览附图 ${index + 1}`}
+            title="点击查看大图"
+            className={cn(
+              "block cursor-zoom-in overflow-hidden rounded-[var(--radius-md)] border border-border/60 bg-card/60 transition-colors",
+              "hover:border-primary/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none",
+            )}
+          >
+            {/* 图片是用户自己发的，不进 next/image 域名白名单；lazy 避免长会话一次解多张 */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={attachment.thumbUrl}
+              alt="提问附图"
+              width={attachment.width}
+              height={attachment.height}
+              loading="lazy"
+              className={cn(
+                // 保持完整画面：截图里的字不能被裁掉，等比缩到可点的大小
+                "max-h-40 w-auto max-w-[12rem] object-contain",
+                compact && "max-h-28",
+              )}
+            />
+          </button>
+        ))}
+      </div>
+
+      <Dialog
+        open={active !== null}
+        onOpenChange={(open) => {
+          if (!open) setActive(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-3xl">
+          <DialogHeader>
+            <DialogTitle>提问附图</DialogTitle>
+            <DialogDescription>
+              {active ? `${active.width}×${active.height}` : ""}
+            </DialogDescription>
+          </DialogHeader>
+          {active && (
+            <div className="overflow-hidden rounded-[var(--radius-lg)] border border-border/70 bg-muted/40">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={active.url}
+                alt="提问附图大图"
+                className="mx-auto max-h-[68vh] w-auto max-w-full object-contain"
+              />
+            </div>
+          )}
+          <DialogFooter>
+            {active && (
+              <Button asChild variant="outline" size="sm" className="rounded-full">
+                <a href={active.url} target="_blank" rel="noreferrer">
+                  在新窗口打开原图
+                </a>
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+/**
  * 一条对话气泡。
  *
  * 用户消息按纯文本渲染（那是用户自己写的话，不该被当成 Markdown 执行样式），
@@ -94,18 +190,55 @@ export function AgentMessage({
   onProposalDecision: (proposalId: string, action: "approve" | "reject") => void;
   proposalBusy: string | null;
 }) {
-  if (entry.kind === "user") {
+  if (entry.kind === "notice") {
+    const icon =
+      entry.tone === "success" ? (
+        <CheckIcon className="size-3" aria-hidden />
+      ) : entry.tone === "error" ? (
+        <XIcon className="size-3" aria-hidden />
+      ) : (
+        <FileClockIcon className="size-3" aria-hidden />
+      );
+
     return (
-      <li className={cn("group flex flex-col items-end gap-1", animateIn && "agent-entry-in")}>
-        <div
+      <li className={cn("flex justify-center", animateIn && "agent-entry-in")}>
+        <p
+          role="status"
           className={cn(
-            "max-w-[88%] rounded-[var(--radius-lg)] rounded-br-sm bg-accent/70 px-3.5 py-2 text-sm leading-relaxed break-words text-accent-foreground",
-            compact && "text-[0.82rem]",
+            "inline-flex max-w-[92%] items-start gap-1.5 rounded-[var(--radius-lg)] border px-3 py-1.5 text-[0.7rem] leading-relaxed",
+            entry.tone === "success" &&
+              "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+            entry.tone === "error" && "border-destructive/30 bg-destructive/5 text-destructive",
+            entry.tone === "muted" && "border-border/70 bg-muted/40 text-muted-foreground",
           )}
         >
-          <p className="whitespace-pre-wrap">{entry.text}</p>
-        </div>
-        <CopyMessageButton text={entry.text} label="复制这条问题" />
+          <span className="mt-0.5 shrink-0">{icon}</span>
+          <span className="break-words">{entry.text}</span>
+        </p>
+      </li>
+    );
+  }
+
+  if (entry.kind === "user") {
+    return (
+      <li
+        id={turnAnchorId(entry.id)}
+        className={cn("group flex flex-col items-end gap-1", animateIn && "agent-entry-in")}
+      >
+        {entry.attachments.length > 0 && (
+          <AttachmentStrip attachments={entry.attachments} compact={compact} />
+        )}
+        {entry.text.trim() && (
+          <div
+            className={cn(
+              "max-w-[88%] rounded-[var(--radius-lg)] rounded-br-sm bg-accent/70 px-3.5 py-2 text-sm leading-relaxed break-words text-accent-foreground",
+              compact && "text-[0.82rem]",
+            )}
+          >
+            <p className="whitespace-pre-wrap">{entry.text}</p>
+          </div>
+        )}
+        {entry.text.trim() && <CopyMessageButton text={entry.text} label="复制这条问题" />}
       </li>
     );
   }
@@ -144,13 +277,14 @@ export function AgentMessage({
           ))}
 
           {entry.proposals.map((proposal: ProposalItem) => (
-            <ProposalCard
-              key={proposal.id}
-              proposal={proposal}
-              busy={proposalBusy === proposal.id}
-              onApprove={(id) => onProposalDecision(id, "approve")}
-              onReject={(id) => onProposalDecision(id, "reject")}
-            />
+            <div key={proposal.id} id={`agent-proposal-${proposal.id}`} className="scroll-mt-24">
+              <ProposalCard
+                proposal={proposal}
+                busy={proposalBusy === proposal.id}
+                onApprove={(id) => onProposalDecision(id, "approve")}
+                onReject={(id) => onProposalDecision(id, "reject")}
+              />
+            </div>
           ))}
 
           {/* 取消也会带一句 errorMessage，但那不是故障；只有真失败才值得红框 */}

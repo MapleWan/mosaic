@@ -1,8 +1,10 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import {
   AGENT_LIMITS,
+  AgentAttachmentDtoSchema,
   AgentRunUsageSchema,
   ErrorCode,
+  type AgentAttachmentDto,
   type AgentBudgetSettingsDto,
   type AgentCatalogDto,
   type AgentConversationDetailDto,
@@ -363,6 +365,7 @@ const RUN_SELECT = {
   conversationId: true,
   status: true,
   inputPreview: true,
+  inputAttachments: true,
   answer: true,
   usage: true,
   errorCode: true,
@@ -376,6 +379,7 @@ type RunRow = {
   conversationId: string | null;
   status: string;
   inputPreview: string;
+  inputAttachments: unknown;
   answer: string;
   usage: unknown;
   errorCode: string | null;
@@ -409,6 +413,7 @@ function toRunDto(row: RunRow): AgentRunDto {
     conversationId: row.conversationId,
     status: row.status as AgentRunStatus,
     inputPreview: row.inputPreview,
+    attachments: parseAttachments(row.inputAttachments),
     answer: row.answer,
     usage: AgentRunUsageSchema.parse(row.usage ?? {}),
     errorCode: row.errorCode,
@@ -416,6 +421,15 @@ function toRunDto(row: RunRow): AgentRunDto {
     startedAt: row.startedAt.toISOString(),
     finishedAt: row.finishedAt ? row.finishedAt.toISOString() : null,
   };
+}
+
+/**
+ * inputAttachments 是 Json 列：旧行可能没有、也可能被手工改坏。
+ * 解不出来就当没有图，比起让整条会话回放 500 更合理。
+ */
+function parseAttachments(value: unknown): AgentAttachmentDto[] {
+  const parsed = AgentAttachmentDtoSchema.array().safeParse(value ?? []);
+  return parsed.success ? parsed.data : [];
 }
 
 function toStepDto(row: StepRow): AgentStepDto {

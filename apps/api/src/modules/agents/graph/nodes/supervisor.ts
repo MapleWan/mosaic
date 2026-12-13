@@ -15,7 +15,7 @@ import {
   type RoutePayload,
 } from '../../registry/supervisor/route.js';
 import { readMessageUsage } from '../usage.js';
-import { trimMessages } from '../trim.js';
+import { limitHistoryImages, trimMessages } from '../trim.js';
 import { DIRECT_PLAN_TARGET, type SupervisorStateType } from '../supervisor.state.js';
 import type { SupervisorRunDeps } from '../deps.js';
 
@@ -48,7 +48,8 @@ export function createSupervisorNode(deps: SupervisorRunDeps) {
       const bound = deps.model.bindTools([buildRouteTool()]);
       const messages = [
         new SystemMessage(buildSupervisorSystemPrompt()),
-        ...trimMessages(state.messages, DIRECT_AGENT.modelPolicy.maxContextChars),
+        // 路由只需要文字就能判断交给谁：去掉图片块，不为像素花视觉 token
+        ...trimMessages(limitHistoryImages(state.messages, 0), DIRECT_AGENT.modelPolicy.maxContextChars),
       ];
       const response = await bound.invoke(messages, { signal: deps.ctx.signal });
       usage = readMessageUsage(response);
@@ -113,7 +114,7 @@ async function routeByText(
     const response = await deps.model.invoke(
       [
         new SystemMessage(buildRouteTextPrompt(allowed)),
-        ...trimMessages(state.messages, DIRECT_AGENT.modelPolicy.maxContextChars),
+        ...trimMessages(limitHistoryImages(state.messages, 0), DIRECT_AGENT.modelPolicy.maxContextChars),
       ],
       { signal: deps.ctx.signal },
     );

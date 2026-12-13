@@ -102,6 +102,7 @@ export class AgentsController {
       await this.agents.chat({
         viewer,
         message: input.message,
+        attachments: input.attachments,
         conversationId: input.conversationId,
         agentKey: input.agentKey,
         modelConfigId: input.modelConfigId,

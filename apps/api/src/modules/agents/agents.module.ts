@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { ImagesModule } from '../images/images.module.js';
 import { JournalModule } from '../journal/journal.module.js';
 import { LlmModule } from '../llm/llm.module.js';
 import { PostsModule } from '../posts/posts.module.js';
@@ -20,13 +21,16 @@ import { ProposalExecutor } from './runtime/proposal-executor.js';
  * `journal` 提供领域服务（工具复用同一套归属收窄逻辑，不另开数据访问路径），
  * `settings` 提供站点总开关。本模块不导出任何东西 —— 它是这条依赖链的叶子。
  *
+ * `images` 只用来把提问里的图片落成私有图片库记录（会话回放要读它），
+ * 不另开一套对象存储路径。
+ *
  * `posts` 只被用来读「当天动过的文章」（生成每日日志的素材），
  * 走的仍然是 PostsService 里现成的归属收窄，不另开数据访问路径。
  *
  * `PrismaService` 来自全局的 PrismaModule，不必在此声明。
  */
 @Module({
-  imports: [LlmModule, JournalModule, PostsModule, SettingsModule],
+  imports: [LlmModule, JournalModule, PostsModule, SettingsModule, ImagesModule],
   controllers: [AgentsController, AgentBudgetController],
   providers: [
     AgentsService,
