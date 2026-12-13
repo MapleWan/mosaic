@@ -10,75 +10,76 @@ source_files:
     - apps/web/postcss.config.mjs
     - apps/web/lib/theme.ts
     - apps/web/components/theme/theme-provider.tsx
-    - apps/web/components/theme/theme-controls.tsx
+    - apps/web/package.json
     - apps/admin/src/styles/base.css
 ---
 
-## 1. 整体方案
+## 1. 使用的系统/方案
 
-仓库包含两个前端应用，各自采用不同的样式体系：
+仓库包含两个独立的前端应用，各自采用不同的样式体系：
 
-- **`apps/web`（Next.js 主站）**：基于 Tailwind CSS v4 (`tailwindcss@4.3.5`) + `@tailwindcss/postcss`，通过 `components.json` 以 shadcn/ui 的 `radix-nova` 风格初始化，组件位于 `components/ui/`。CSS 入口为 `app/globals.css`，使用 `@import "tailwindcss"`、`@import "tw-animate-css"`、`@import "shadcn/tailwind.css"`，并启用 `@plugin "@tailwindcss/typography"`。
-- **`apps/admin`（Vue3 管理后台）**：纯手写轻量 CSS，不引入 UI 框架，样式集中在 `src/styles/base.css`，配合 Vue SFC 内联 `<style>`。
+- **`apps/web`（Next.js 主站）**：基于 Tailwind CSS v4 (`tailwindcss@4.3.5`) + `@tailwindcss/postcss`，通过 shadcn/ui (`shadcn@^4.23.1`) 的 Radix Nova 风格组件集构建 UI 层；图标使用 `lucide-react`，动画使用 `tw-animate-css`，排版插件为 `@tailwindcss/typography`。CSS 入口为 `app/globals.css`，PostCSS 配置仅注册 `@tailwindcss/postcss`。
+- **`apps/admin`（Vue3 管理后台）**：纯手写轻量 CSS，不引入任何 UI 框架或 CSS 框架，所有样式集中在 `src/styles/base.css`，配合 Vue SFC 内联样式。
 
 ## 2. 关键文件
 
-- `apps/web/app/globals.css` — 全局 token、主题块、基础层、氛围层、玻璃拟态、皮肤层微调。
-- `apps/web/components.json` — shadcn/ui 配置（`style: "radix-nova"`、`baseColor: "stone"`、`cssVariables: true`、`iconLibrary: "lucide"`）。
-- `apps/web/postcss.config.mjs` — 仅注册 `@tailwindcss/postcss`。
-- `apps/web/lib/theme.ts` — 主题逻辑（色板 × 亮暗双维度、Cookie 持久化、`applyTheme` 写入 `data-theme` / `.dark` / `colorScheme`）。
-- `apps/web/components/theme/theme-provider.tsx` — React Context + `MutationObserver` 同步 DOM 主题状态。
-- `apps/web/components/theme/theme-controls.tsx` — 用户切换主题的入口。
-- `apps/admin/src/styles/base.css` — 管理后台 CSS 变量与基础组件样式。
+- `apps/web/app/globals.css` — 全局主题 token、Tailwind `@theme inline` 映射、六套同构皮肤块、基础层/氛围层/玻璃拟态/皮肤微调
+- `apps/web/components.json` — shadcn/ui 配置（`style: "radix-nova"`、`baseColor: "stone"`、`cssVariables: true`、`iconLibrary: "lucide"`）
+- `apps/web/postcss.config.mjs` — PostCSS 插件声明
+- `apps/web/lib/theme.ts` — 主题双维度模型（色板 × 模式）、Cookie 读写、`applyTheme` DOM 落盘逻辑、首帧内联脚本源码
+- `apps/web/components/theme/theme-provider.tsx` — React Context + MutationObserver 同步 DOM 主题状态
+- `apps/web/components/theme/theme-controls.tsx` — 用户切换色板/亮暗的入口
+- `apps/admin/src/styles/base.css` — 管理后台全部样式（CSS 变量 + BEM 风格类名）
 
 ## 3. 架构与约定
 
-### 3.1 主题系统（web）
+### 3.1 Tailwind v4 + CSS 变量 Token 体系
 
-- **双维度主题**：`Palette = "mint" | "kraft" | "violet"` × `Mode = "light" | "dark" | "system"`（见 `lib/theme.ts`）。默认色板 `mint`，默认模式 `system`。
-- **Token 定义方式**：`globals.css` 中用 `@theme inline { ... }` 把 CSS 变量映射到 Tailwind 命名空间（`--color-*`、`--radius-*`、`--font-*`、`--container-page` 等），随后按 `html → mint → mint.dark → kraft → kraft.dark → violet → violet.dark` 顺序逐块声明全量 CSS 变量（`--background`、`--primary`、`--chart-*`、`--sidebar-*`、`--glass-*`、`--page-glow`、`--noise-opacity`、`--motion-*`、`--ease-maple` 等）。
-- **暗色变体**：通过 `@custom-variant dark (&:where(.dark, .dark *));` 自定义，注释强调「必须在 import 之后声明」。
-- **作用域机制**：所有主题规则以 `html[data-theme="..."]` 或 `html[data-theme="..."].dark` 作为选择器前缀，避免污染 shadcn 组件默认样式。
-- **运行时切换**：`applyTheme()` 同时设置 `root.dataset.theme`、`root.classList.toggle("dark", isDark)`、`root.style.colorScheme`，三者缺一不可（注释说明否则输入框/滚动条不跟随）。
-- **首帧防闪烁**：`THEME_INIT_SCRIPT` 是内联在 HTML 中的自执行脚本，在 body 解析前读取 Cookie 并同步写 DOM；客户端 `ThemeProvider` 用 `useSyncExternalStore` + `MutationObserver` 订阅 `data-theme` / `class` 变化。
-- **过渡抑制**：切换主题时给 `body` 加 `theme-switching` class，配合 `@layer base` 中 `transition: none !important` 关闭整页过渡。
-- **无障碍回退**：多处使用 `@media (prefers-reduced-transparency: reduce)` 关闭毛玻璃效果。
+`globals.css` 通过 `@theme inline` 把 CSS 自定义属性映射到 Tailwind 命名空间（`--color-*`、`--radius-*`、`--font-*`、`--container-page` 等），从而让 `bg-background`、`text-primary`、`rounded-xl` 等 utility 直接消费 CSS 变量。Token 定义在 `html` 与 `html[data-theme="..."]` 选择器上，按顺序覆盖：兜底 → mint light → mint dark → kraft light → kraft dark → violet light → violet dark。
 
-### 3.2 设计 Token 与视觉语言
+颜色统一使用 `oklch()` 表达，保证感知均匀性；字体族以 `--font-body` / `--font-title` / `--font-code` 三组变量提供，中文回退链包含 `PingFang SC`、`Hiragino Sans GB`、`Microsoft YaHei`、`Noto Sans SC`。
 
-- **颜色模型**：全部使用 `oklch(...)` 表达，保证感知均匀的色彩空间。
-- **字体族**：`--font-body` / `--font-title` / `--font-code` 三套字体变量，随主题变化（mint/violet 用无衬线 + 中文苹方/微软雅黑/Noto Sans SC；kraft 用衬线 + 宋体/Noto Serif SC）。
-- **圆角**：`--radius` 由主题决定（mint/violet 为 `0.75rem`，kraft 为 `0.375rem`），并通过 `--radius-sm/md/lg/xl/2xl/3xl/4xl` 派生。
-- **容器宽度**：`--container-page: 86rem`，注释说明这是全站统一内容容器宽度，顶栏/各页/footer/loading 共用。
-- **动效**：`--motion-quick: 150ms`、`--motion-standard: 200ms`、`--motion-slow: 250ms`、`--ease-maple: cubic-bezier(0.22, 1, 0.36, 1)`。
-- **氛围层**：`body::before` 渲染 `--page-glow` 径向渐变辉光，`body::after` 叠加 SVG 噪点纹理（`--noise-opacity` 控制，kraft 主题开启 `0.035`）。
-- **玻璃拟态**：`.glass-panel` / `.glass-bar` / `.toc-panel` / `.editor-surface` / `.bar-pill` / `.glass-title` 等类集中定义，半透明一律使用 `color-mix(in srgb, ..., transparent)`（注释解释不能在 oklch 中与 transparent 混，否则会改变色相）。
+### 3.2 六套同构皮肤（Palette × Mode）
 
-### 3.3 shadcn/ui 集成
+主题由两个正交维度组成：
+- **色板**：`mint`（薄荷晨雾，无衬线，大圆角）、`kraft`（牛皮纸笺，衬线，小圆角）、`violet`（紫藤暮光，无衬线，玻璃质感）
+- **模式**：`light` / `dark` / `system`
 
-- 通过 `components.json` 的 `aliases` 将 `ui` 指向 `@/components/ui`，`utils` 指向 `@/lib/utils`。
-- 组件位于 `apps/web/components/ui/`（button、card、dialog、dropdown-menu、select、tabs、tooltip 等），均基于 Radix Primitive + Tailwind 工具类。
-- 皮肤层通过 `@layer utilities` 中 `html[data-theme="..."] [data-slot="card"]` 等选择器覆盖 shadcn 组件默认圆角/阴影，注释明确「不改 shadcn 组件默认」。
+`lib/theme.ts` 导出类型 `Palette = "mint" | "kraft" | "violet"`、`Mode = "light" | "dark" | "system"`，并通过 Cookie `maple_palette` / `maple_mode` 持久化（`Max-Age=60*60*24*365; SameSite=Lax`）。`applyTheme` 同时写入 `data-theme`、`.dark` class 和 `colorScheme`，注释指出三者缺一不可，否则输入框/滚动条不跟随。
 
-### 3.4 管理后台（admin）
+### 3.3 首帧防闪烁策略
 
-- 独立 CSS 变量体系（`--bg`、`--panel`、`--border`、`--text`、`--primary`、`--danger`、`--success`、`--warning`、`--radius`、`--sidebar-*`），无主题切换能力。
-- 提供 `.btn`、`.btn-secondary`、`.btn-danger`、`.btn-sm`、`.card`、`.table`、`.badge-*`、`.alert-*`、`.modal-*`、`.pager` 等基础类。
-- 表单元素统一 `input/textarea/select` 样式，focus 使用 `color-mix(in srgb, var(--primary) 30%, transparent)` 描边。
+`lib/theme.ts` 导出 `THEME_INIT_SCRIPT` 字符串，作为内联脚本在 `<body>` 解析前执行，从 Cookie 读取并同步写 DOM，避免 SSR/CSR 水合期间出现白屏闪烁。客户端 `ThemeProvider` 用 `useSyncExternalStore` + `MutationObserver` 订阅 `documentElement` 的 `data-theme` 与 `class` 变化，使任何直接改 DOM 的操作也能被 React 感知。
+
+### 3.4 玻璃拟态与氛围层
+
+`globals.css` 中定义了 `.glass-panel`、`.glass-panel-soft`、`.editor-surface`、`.toc-panel`、`.glass-bar`、`.glass-bar-inline`、`.bar-pill`、`.glass-title` 等语义类，配合 `--glass-bg`、`--glass-border`、`--glass-shadow`、`--glass-blur`、`--glass-saturate` 等 token。通过 `@supports (backdrop-filter: blur(1px))` 做能力检测降级，并通过 `prefers-reduced-transparency` 媒体查询关闭透明效果。
+
+页面背景氛围由 `body::before`（`--page-glow` 径向渐变）与 `body::after`（SVG 噪点纹理，`mix-blend-mode: multiply`，暗色下改为 `screen`）实现，噪点透明度由 `--noise-opacity` 控制。
+
+### 3.5 组件库组织
+
+shadcn/ui 组件位于 `components/ui/`（button、card、dialog、tabs、select、popover、tooltip 等约 22 个），通过 `cn()` + `class-variance-authority` 组合 className。业务组件按功能域分目录：`agents/`、`auth/`、`brand/`、`editor/`、`images/`、`journal/`、`layout/`、`markdown/`、`post/`、`search/`、`settings/`、`share/`、`social/`、`theme/`。
+
+编辑器相关样式单独放在 `components/editor/editor.css`。
+
+### 3.6 管理后台样式约定
+
+`apps/admin/src/styles/base.css` 顶部注释明确“自写轻量 CSS，不引入 UI 框架”，使用 `:root` 中的 `--bg`、`--panel`、`--border`、`--primary`、`--danger`、`--success`、`--warning`、`--radius`、`--sidebar-*` 等变量，以及 `.btn`、`.btn-secondary`、`.btn-danger`、`.btn-sm`、`.card`、`.toolbar`、`.table`、`.badge-*`、`.alert-*`、`.modal-*`、`.pager` 等类名，表单字段统一用 `.field` + `label` 结构。
 
 ## 4. 观察到的约定与约束
 
-- `globals.css` 中主题块的顺序即优先级顺序，注释要求每块必须定义全量 token，漏一个就会掉回 mint light。
-- `@custom-variant dark` 必须在 `@import` 之后声明，且需同时覆盖 `.dark` 自身与后代（`&:where(.dark, .dark *)`）。
-- `applyTheme()` 必须同时修改 `data-theme`、`.dark` class、`colorScheme` 三个位置，否则会出现输入框/滚动条不跟随的问题。
-- 半透明混合必须使用 `color-mix(in srgb, ..., transparent)`，禁止在 oklch 中与 `transparent` 混合。
-- 主题切换时通过 `body.theme-switching` 关闭所有 transition，避免整页颜色渐变。
-- 降低透明度偏好下（`prefers-reduced-transparency: reduce`）需关闭毛玻璃与噪点。
-- 管理后台不使用 UI 框架，所有样式写在 `base.css` 中，组件通过组合这些基础类构建。
-- 滚动条统一口径：WebKit 走伪元素，Firefox 走 `-moz-appearance` 特性查询，注释说明 Chrome 121+ 遇到 `scrollbar-width` 会忽略 `::-webkit-scrollbar`。
-- 卡片交互悬停效果（`card-interactive`）在 mint 与 violet 主题下上浮 + 投影，kraft 主题改为边框高亮。
-- 标题高亮在 kraft 主题下改用纸张色块而非渐变下划线（`.glass-title` 被重写）。
+- **颜色必须走 CSS 变量**：`globals.css` 中 `@theme inline` 将 `--color-*` 映射到 Tailwind 命名空间，注释强调 inline 不可省略，否则 `[data-theme]` 上的覆盖失效（如 `bg-background/80` 会坏）。
+- **皮肤块必须全量定义**：注释写明“每块必须定义全量 token，漏一个就会掉回 mint light”，即每个 `html[data-theme="..."]` 块需完整覆盖 background/foreground/card/popover/primary/secondary/muted/accent/destructive/border/input/ring/link/chart-*/sidebar-*/radius/font-* 等全部变量。
+- **暗色变体必须在 import 之后声明**：`@custom-variant dark (&:where(.dark, .dark *));` 后紧跟皮肤块，且暗色选择器形如 `html[data-theme="mint"].dark`。
+- **半透明必须用 srgb 混色**：多处注释强调“半透明一律在 srgb 空间跟 transparent 混：sRGB 预乘只降 alpha、不改色相”，禁止在 oklch 里跟 transparent 混。
+- **主题切换时抑制整页过渡**：`body.theme-switching` 及其后代 `transition: none !important`，由 `suppressTransitionOnce()` 在一帧内添加/移除。
+- **`colorScheme` 必须同步设置**：`applyTheme` 注释说明 `data-theme` + `.dark` + `colorScheme` 三个位置必须同时改，否则输入框/滚动条不跟随。
+- **响应式策略**：未使用断点媒体查询做布局响应，而是依赖 Tailwind 默认断点与容器宽度变量 `--container-page: 86rem`（注释称“调宽窄只改这一行”）。
+- **无障碍降级**：`prefers-reduced-motion` 下 `.agent-entry-in` 动画禁用；`prefers-reduced-transparency` 下玻璃拟态降级为实色卡片。
+- **滚动条口径统一**：全局 `::-webkit-scrollbar` 与 `@supports (-moz-appearance: none)` 分支分别处理 WebKit 与 Firefox，注释解释了为何不能在全局直接写 `scrollbar-width`。
+- **管理后台不使用 UI 框架**：`base.css` 首行注释为约束性说明，该应用的所有样式均手工编写。
 
-## 5. 依赖清单（web）
+## 5. 适用性判断
 
-`tailwindcss@4.3.5`、`@tailwindcss/postcss@4.3.5`、`@tailwindcss/typography@0.5.20`、`tw-animate-css@1.4.0`、`tailwind-merge@3.7.1`，以及 shadcn/ui 生成的 `shadcn/tailwind.css`。
+本仓库存在完整的前端样式体系（Tailwind v4 + shadcn/ui + OKLCH 主题 Token + 两套应用的样式组织），因此 `frontend_style` 类别适用，置信度为 high。

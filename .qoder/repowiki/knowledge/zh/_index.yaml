@@ -3,78 +3,13 @@ schema_version: 1
 locale: zh-CN
 branch: main
 nodes_managed: true
-exported_at: "2026-12-13T05:37:07Z"
+exported_at: "2026-12-13T06:12:02Z"
 modules:
     "":
-        dir_name: Mosaic 多智能体博客平台（Monorepo 根）
-        title: Mosaic 多智能体博客平台（Monorepo 根）
+        dir_name: Mosaic 全栈博客平台（Monorepo 根）
+        title: Mosaic 全栈博客平台（Monorepo 根）
         scope: []
         source_files: []
-        children:
-            - agents
+        children: []
         depends_on: []
         related_to: []
-    agents:
-        dir_name: Mosaic 智能体平台（Agents 模块）
-        title: Mosaic 智能体平台（Agents 模块）
-        scope:
-            - apps/api/src/modules/agents/
-            - apps/api/prisma/migrations/20261212073203_agents_skeleton/
-            - apps/api/prisma/migrations/20261212080301_agent_run_answer/
-            - apps/api/prisma/migrations/20261213090000_agent_budget_settings/
-            - apps/api/src/common/config/agent-defaults.ts
-            - packages/shared/src/agent-events.ts
-            - packages/shared/src/agents.ts
-        source_files: []
-        children:
-            - agents/api_surface
-            - agents/graph
-            - agents/registry_and_tools
-            - agents/runtime
-        depends_on: []
-        related_to: []
-    agents/api_surface:
-        dir_name: 智能体 API 表面层（控制器与服务）
-        title: 智能体 API 表面层（控制器与服务）
-        scope:
-            - apps/api/src/modules/agents/agents.controller.ts
-            - apps/api/src/modules/agents/agents.service.ts
-            - apps/api/src/modules/agents/agent-budget.controller.ts
-        source_files: []
-        children: []
-        depends_on: []
-        related_to:
-            - path: agents/runtime
-    agents/graph:
-        dir_name: 主智能体编排图（LangGraph StateGraph + Postgres Checkpointer）
-        title: 主智能体编排图（LangGraph StateGraph + Postgres Checkpointer）
-        scope:
-            - apps/api/src/modules/agents/graph/
-        source_files: []
-        children: []
-        depends_on: []
-        related_to:
-            - path: agents/registry_and_tools
-            - path: agents/runtime
-    agents/registry_and_tools:
-        dir_name: 智能体注册表与工具层
-        title: 智能体注册表与工具层
-        scope:
-            - apps/api/src/modules/agents/registry/
-            - apps/api/src/modules/agents/tools/
-        source_files: []
-        children: []
-        depends_on: []
-        related_to:
-            - path: agents/graph
-    agents/runtime:
-        dir_name: 智能体运行时核心（Agent Runner、预算_并发闸门、提案执行与审计）
-        title: 智能体运行时核心（Agent Runner、预算/并发闸门、提案执行与审计）
-        scope:
-            - apps/api/src/modules/agents/runtime/
-        source_files: []
-        children: []
-        depends_on: []
-        related_to:
-            - path: agents/api_surface
-            - path: agents/graph
