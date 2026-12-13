@@ -23,7 +23,7 @@
 | 软删除 | 仅 `users.disabled_at` 一个软禁用标记，其余用物理删除 + 外键级联 |
 | JSON 字段 | `social_links`、`daily_todo_templates.items` 使用 JSONB，结构由 `@maple/shared` 的 zod schema 约束 |
 
-共 **17 张表**，按业务域分为四块：
+共 **28 张表**（24 张业务表 + 4 张 LangGraph checkpoint 表），按业务域分为六块：
 
 | 域 | 表 |
 |---|---|
@@ -31,6 +31,10 @@
 | 内容创作 | `spaces`、`posts`、`tags`、`post_tags`、`series`、`share_links` |
 | 资源与站点 | `images`、`site_settings` |
 | 每日记录 | `daily_entries`、`todo_items`、`daily_templates`、`daily_todo_templates` |
+| 模型配置 | `llm_model_configs`、`embedding_model_configs` |
+| 智能体 | `agent_settings`、`agent_conversations`、`agent_runs`、`agent_steps`、`agent_proposals`，外加 `checkpoints`、`checkpoint_blobs`、`checkpoint_writes`、`checkpoint_migrations` |
+
+> 智能体域的设计动机、不变量与端点口径见 `docs/agents.md`，本节只记录表结构与约束。
 
 ---
 
@@ -208,6 +212,97 @@ erDiagram
         datetime created_at
         datetime updated_at
     }
+    LLM_MODEL_CONFIGS {
+        text id PK
+        text user_id FK
+        LlmProvider provider
+        text base_url
+        text api_key_cipher
+        text api_key_hint
+        text model_id
+        text display_name
+        int context_window
+        LlmReasoningEffort reasoning_effort
+        boolean is_default
+        datetime created_at
+        datetime updated_at
+    }
+    EMBEDDING_MODEL_CONFIGS {
+        text id PK
+        text user_id FK
+        LlmProvider provider
+        text base_url
+        text api_key_cipher
+        text api_key_hint
+        text model_id
+        text display_name
+        int dimensions
+        int max_input_tokens
+        boolean is_default
+        datetime created_at
+        datetime updated_at
+    }
+    AGENT_SETTINGS {
+        text id PK
+        text user_id FK
+        text agent_key
+        boolean enabled
+        text model_config_id FK
+        int version_pin
+        datetime created_at
+        datetime updated_at
+    }
+    AGENT_CONVERSATIONS {
+        text id PK
+        text user_id FK
+        text title
+        datetime created_at
+        datetime updated_at
+    }
+    AGENT_RUNS {
+        text id PK
+        text conversation_id FK
+        text user_id FK
+        text status
+        text input_preview
+        text answer
+        json usage
+        text error_code
+        text error_message
+        datetime started_at
+        datetime finished_at
+    }
+    AGENT_STEPS {
+        text id PK
+        text run_id FK
+        int index
+        text agent_key
+        text kind
+        text tool_key
+        text args_preview
+        text result_preview
+        boolean ok
+        int latency_ms
+        int tokens_in
+        int tokens_out
+        datetime created_at
+    }
+    AGENT_PROPOSALS {
+        text id PK
+        text run_id FK
+        text user_id FK
+        text agent_key
+        text tool_key
+        json args
+        text summary
+        text status
+        text idempotency_key
+        json applied_result
+        text error_message
+        datetime expires_at
+        datetime created_at
+        datetime updated_at
+    }
 
     USERS ||--o{ SESSIONS : "登录会话"
     USERS ||--o{ SPACES : "拥有空间"
@@ -238,6 +333,18 @@ erDiagram
 
     DAILY_ENTRIES ||--o{ TODO_ITEMS : "当天待办"
     DAILY_TEMPLATES o|--o{ DAILY_ENTRIES : "套用溯源"
+
+    USERS ||--o{ LLM_MODEL_CONFIGS : "聊天模型"
+    USERS ||--o{ EMBEDDING_MODEL_CONFIGS : "向量模型"
+    USERS ||--o{ AGENT_SETTINGS : "智能体偏好"
+    AGENT_SETTINGS o|--o| LLM_MODEL_CONFIGS : "指定模型"
+
+    USERS ||--o{ AGENT_CONVERSATIONS : "会话"
+    USERS ||--o{ AGENT_RUNS : "运行"
+    USERS ||--o{ AGENT_PROPOSALS : "提案"
+    AGENT_CONVERSATIONS ||--o{ AGENT_RUNS : "多轮"
+    AGENT_RUNS ||--o{ AGENT_STEPS : "步骤轨迹"
+    AGENT_RUNS o|--o{ AGENT_PROPOSALS : "候选写操作"
 ```
 
 ### 2.2 身份与权限域
@@ -424,6 +531,86 @@ erDiagram
     }
 ```
 
+### 2.5 智能体与 checkpoint 域
+
+上层是我们自己的审计与业务态（全部以 `user_id` 收窄），下层 4 张 `checkpoint*` 表是对话消息
+的真实状态，由 `@langchain/langgraph-checkpoint-postgres` 读写。**两者之间没有外键**，
+靠 `agent_conversations.id = checkpoints.thread_id` 逻辑对齐 —— 因此删会话不会级联删 checkpoint，
+需要两边一起清（见 `docs/agents.md` 第四节）。
+
+```mermaid
+erDiagram
+    AGENT_CONVERSATIONS {
+        text id PK
+        text user_id FK
+        text title
+        datetime updated_at
+    }
+    AGENT_RUNS {
+        text id PK
+        text conversation_id FK
+        text user_id FK
+        text status
+        json usage
+        text error_code
+    }
+    AGENT_STEPS {
+        text id PK
+        text run_id FK
+        int index
+        text kind
+        text tool_key
+    }
+    AGENT_PROPOSALS {
+        text id PK
+        text run_id FK
+        text user_id FK
+        text tool_key
+        text status
+        text idempotency_key
+    }
+    AGENT_SETTINGS {
+        text id PK
+        text user_id FK
+        text agent_key
+        boolean enabled
+    }
+    CHECKPOINTS {
+        text thread_id PK
+        text checkpoint_ns PK
+        text checkpoint_id PK
+        text parent_checkpoint_id
+        json checkpoint
+        json metadata
+    }
+    CHECKPOINT_BLOBS {
+        text thread_id PK
+        text checkpoint_ns PK
+        text channel PK
+        text version PK
+        bytes blob
+    }
+    CHECKPOINT_WRITES {
+        text thread_id PK
+        text checkpoint_ns PK
+        text checkpoint_id PK
+        text task_id PK
+        int idx PK
+        text channel
+        bytes blob
+    }
+    CHECKPOINT_MIGRATIONS {
+        int v PK
+    }
+
+    AGENT_CONVERSATIONS ||--o{ AGENT_RUNS : "多轮"
+    AGENT_RUNS ||--o{ AGENT_STEPS : "步骤"
+    AGENT_RUNS o|--o{ AGENT_PROPOSALS : "提案"
+    AGENT_CONVERSATIONS ||--o{ CHECKPOINTS : "thread_id（无外键）"
+    CHECKPOINTS ||--o{ CHECKPOINT_BLOBS : "通道值"
+    CHECKPOINTS ||--o{ CHECKPOINT_WRITES : "任务写入"
+```
+
 ---
 
 ## 三、枚举类型
@@ -433,6 +620,11 @@ erDiagram
 | `Visibility` | `public` / `private` | `spaces.visibility`、`posts.visibility`、`images.visibility` | 资源是否允许匿名访问 |
 | `PostStatus` | `draft` / `published` | `posts.status` | 草稿仅登录用户可见；已发布才可能对外 |
 | `HomeView` | `site` / `space` / `journal` | `users.home_view` | 登录后首页默认打开：社区动态 / 我的默认空间 / 每日记录 |
+| `LlmProvider` | `minimax` / `deepseek` / `qianwen` / `openai_compatible` | `llm_model_configs.provider`、`embedding_model_configs.provider` | 上游供应商，决定 reasoning / 兼容端点的参数写法 |
+| `LlmReasoningEffort` | `auto` / `none` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max` | `llm_model_configs.reasoning_effort` | 推理强度；`auto` 表示不下发该参数 |
+
+智能体相关的状态（`agent_runs.status`、`agent_steps.kind`、`agent_proposals.status`）**故意不用数据库枚举**，
+而是 text + 代码侧 zod 约束：状态机还会加值（如 `awaiting_confirm`），走枚举每次都要 `CREATE TYPE` 迁移。
 
 可见性判定规则（服务端统一执行）：
 
@@ -624,6 +816,79 @@ erDiagram
 | `daily_todo_templates` | `user_id`、`name`、`items`(jsonb)、`is_default` | 待办条目模板；`items` 为 `{text, startTime?, endTime?}[]`，顺序即套用顺序，不含完成状态 |
 
 「只有一个默认模板」不是数据库约束，而是服务层在事务内 `updateMany` 清掉其它默认项来保证。
+同一口径也用在 `llm_model_configs.is_default` 与 `embedding_model_configs.is_default` 上，
+但这两张表的 partial unique index（`WHERE "is_default"`）把「每用户至多一条默认」兜到了库层。
+
+### 4.15 `llm_model_configs` / `embedding_model_configs` — 模型配置
+
+| 字段 | 说明 |
+|---|---|
+| `provider` | `LlmProvider`，决定 reasoning 参数与端点拼接方式 |
+| `base_url` | 只存基地址；它是不可信输入，出站请求由 `safe-fetch` 拦住内网地址（防 SSRF） |
+| `api_key_cipher` | AES-256-GCM 密文 `v1:<iv>:<tag>:<cipher>`，明文永不落库也不回显；无 Key 时为 null |
+| `api_key_hint` | 只存末 4 位供界面提示；明文长度 < 8 时不存 |
+| `model_id` / `display_name` / `context_window` | 聊天模型上下文窗口参与历史裁剪 |
+| `dimensions` / `max_input_tokens` | 仅 embedding：如实记录上游实际返回的维度与单条输入上限 |
+| `reasoning_effort` | 仅聊天模型；`auto` 代表不下发该参数 |
+
+### 4.16 `agent_settings` — 智能体偏好
+
+| 字段 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| `id` | text | PK | cuid |
+| `user_id` | text | FK → `users.id`，CASCADE；与 `agent_key` 组成 UK | 主体 |
+| `agent_key` | text | | 代码侧注册表里的 key（本期只有 `assistant`） |
+| `enabled` | boolean | default true | 用户自行停用某个智能体 |
+| `model_config_id` | text | null，FK → `llm_model_configs.id`，SET NULL | 为空则回落用户的 `is_default` 配置 |
+| `version_pin` | int | null | 版本灰度预留，本期恒为空 |
+
+system prompt 与工具集**故意不落库**：可版本控制、可 review，也让代码与能力清单不会漂移。
+
+### 4.17 `agent_conversations` / `agent_runs` — 会话与运行
+
+| 表 | 关键字段 | 说明 |
+|---|---|---|
+| `agent_conversations` | `id`、`user_id`、`title`、`updated_at` | `id` 同时是 LangGraph 的 `thread_id`；标题取首条用户消息截断 |
+| `agent_runs` | `conversation_id`、`user_id`、`status`、`input_preview`、`answer`、`usage`、`error_code`、`error_message`、`started_at`、`finished_at` | 一次 run = 一条用户消息到终态；`status` 取 `queued/running/awaiting_confirm/succeeded/failed/cancelled` |
+
+回放给用户的正文一律取自 `agent_runs`（`input_preview` + `answer`），**不是** checkpoint blob：
+后者是 SDK 的内部序列化格式，不该变成对外契约。`conversation_id` 可空且 SET NULL，
+删会话不会删除审计意义上的 run 记录；取消的 run 写 `error_code = CANCELLED`，**不计为故障**。
+
+### 4.18 `agent_steps` — 步骤轨迹
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `run_id` | FK → `agent_runs.id`，CASCADE | 随 run 清理 |
+| `index` | int | run 内单调递增，回放按它排序（索引 `(run_id, index)`） |
+| `kind` | text | `model` / `tool` / `handoff` / `proposal` |
+| `tool_key` | text | 仅工具步骤 |
+| `args_preview` / `result_preview` | text | 截断 500 字；**绝不存** apiKey、baseUrl 凭据或文章正文 |
+| `ok` / `latency_ms` / `tokens_in` / `tokens_out` | | 排错与用量聚合用 |
+
+### 4.19 `agent_proposals` — 待确认的写操作
+
+工具不直接落库，先写提案；用户点「确认」才执行。关键字段：
+
+- `args`（jsonb）：工具入参原始 JSON；`approve` 时用工具**自己的 zod schema 重新解析**，不信任库里的历史形状；
+- `(user_id, idempotency_key)` UNIQUE：同一 run 里重复提交命中唯一键，复用同一行而不是多建一条提案；
+- `status`：`pending / approved / rejected / applied / failed / expired`，流转用 `updateMany` 做乐观锁，
+  条件里带 `status = 'pending'`，同一动作被执行两次在库层就被挡住；
+- `expires_at`：默认 24 小时（`AGENT_LIMITS.proposalTtlMs`），过期后先置 `expired` 再拒接确认；
+- `run_id` 可空且 SET NULL：提案比产生它的 run 活得更久，run 清理不应误删待确认的写操作。
+
+### 4.20 `checkpoint*` — LangGraph 私有表
+
+`checkpoints` / `checkpoint_blobs` / `checkpoint_writes` / `checkpoint_migrations` 四张表由
+`@langchain/langgraph-checkpoint-postgres` 读写，本系统代码从不直接访问。两个硬约束：
+
+1. **表必须由 Prisma 迁移建**，代码里绝不允许调 `PostgresSaver.setup()` —— 否则 DDL 会跑到请求路径上
+   （并发下互相抢），建表责任从迁移里被偷走；`checkpoint_migrations` 的 v=0..5 版本行也随迁移写好。
+2. 这四张表仍必须在 `schema.prisma` 里声明（列名与类型与包内 `getMigrations()` 逐字一致），
+   否则 `migrate dev` 会把它们判为 schema 漂移并生成 `DropTable`。
+
+主键都是复合键（如 `checkpoints` 为 `thread_id + checkpoint_ns + checkpoint_id`），
+没有外键指向业务表 —— 删用户不会自动清 checkpoint，需要按 `thread_id` 另行处理。
 
 ---
 
@@ -651,6 +916,13 @@ erDiagram
 | `daily_entries.template_id` | SET NULL | 删模板保留日志 |
 | `todo_items.user_id` / `todo_items.entry_id` | CASCADE | 删用户 / 删当天记录连带清理待办 |
 | `daily_templates.user_id` / `daily_todo_templates.user_id` | CASCADE | 删用户连带清理模板 |
+| `llm_model_configs.user_id` / `embedding_model_configs.user_id` | CASCADE | 删用户连带清理其模型配置与加密凭据 |
+| `agent_settings.user_id` | CASCADE | 删用户连带清理偏好 |
+| `agent_settings.model_config_id` | **SET NULL** | 删模型配置只解绑，该智能体随后回落用户的默认配置 |
+| `agent_conversations.user_id` / `agent_runs.user_id` / `agent_proposals.user_id` | CASCADE | 会话与审计随用户清理（但 `checkpoint*` 不受外键约束，见 4.20） |
+| `agent_runs.conversation_id` | **SET NULL** | run 是用量统计与审计的事实源，删会话不应把历史运行一并抹掉 |
+| `agent_steps.run_id` | CASCADE | 步骤是 run 的纯从属数据 |
+| `agent_proposals.run_id` | **SET NULL** | 提案比产生它的 run 活得更久（TTL 24h），run 清理不能误删待确认的写操作 |
 
 策略口诀：**归属类外键用 RESTRICT**（空间/图片归属者不可误删），**引用类外键用 SET NULL**
 （封面、系列、头像、默认空间、模板溯源），**纯从属数据用 CASCADE**（会话、中间表、待办、模板）。
@@ -681,6 +953,15 @@ erDiagram
 | `todo_items` | `(user_id, done)` / `entry_id` | btree | 按用户与完成状态筛选 / 按天取待办 |
 | `daily_templates` | `user_id` | btree | 列出我的模板 |
 | `daily_todo_templates` | `user_id` | btree | 同上 |
+| `llm_model_configs` / `embedding_model_configs` | `user_id` | btree | 列出我的模型配置 |
+| `llm_model_configs` / `embedding_model_configs` | `user_id` WHERE `is_default` | UNIQUE（部分） | 每用户至多一条默认配置（同分享链接的做法） |
+| `agent_settings` | `(user_id, agent_key)` | UNIQUE | 一个用户对一个智能体只有一行偏好 |
+| `agent_conversations` | `(user_id, updated_at)` | btree | 会话列表按最近活跃排序（`user_id` 已在索引前缀里） |
+| `agent_runs` | `(user_id, started_at)` | btree | 用量面板按日聚合（当日 token 上限就靠它算） |
+| `agent_runs` | `conversation_id` | btree | 会话详情取 runs |
+| `agent_steps` | `(run_id, index)` | btree | 回放按步骤顺序取轨迹 |
+| `agent_proposals` | `(user_id, idempotency_key)` | UNIQUE | 重复提交复用同一行提案 |
+| `agent_proposals` | `(user_id, status)` / `run_id` | btree | 待确认列表 / 按 run 取提案 |
 
 ---
 
@@ -723,6 +1004,13 @@ erDiagram
 | `20261208011119_daily_todo_templates` | 建 `daily_todo_templates` |
 | `20261208012519_todo_time_range` | `todo_items` 增加 `start_time` / `end_time` |
 | `20261208103000_user_home_view_default_space` | 新增 `HomeView` 枚举；`users` 增加 `default_space_id` 与 `home_view` |
+| `20261209101500_user_must_change_password` | `users` 增加 `must_change_password`，默认 `false` |
+| `20261210103000_llm_model_configs` | 新增 `LlmProvider` / `LlmReasoningEffort` 枚举与 `llm_model_configs` 表；`user_id` 索引 + 「每用户至多一条默认」部分唯一索引 |
+| `20261212021708` | 只有一条 `DROP INDEX users_default_space_id_idx`（迁移名未带说明）；该索引已由下方迁移恢复 |
+| `20261212073203_agents_skeleton` | `site_settings` 增加 `agents_enabled`（默认 `false`）；建 5 张 `agent_*` 表与 4 张 `checkpoint*` 表，并写入 `checkpoint_migrations` 的 v=0..5 |
+| `20261212080301_agent_run_answer` | `agent_runs` 增加 `answer`（会话回放的正文源，不再去解 checkpoint JSON） |
+| `20261212103000_embedding_model_configs` | 建 `embedding_model_configs` 表（含 `dimensions` / `max_input_tokens`）与两个索引 |
+| `20261212113000_restore_users_default_space_id_idx` | `CREATE INDEX IF NOT EXISTS` 恢复 `users_default_space_id_idx` |
 
 迁移约定：
 

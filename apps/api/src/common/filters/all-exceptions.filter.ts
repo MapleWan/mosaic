@@ -86,7 +86,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
         details = body.details;
       }
 
-      if (statusCode === HttpStatus.TOO_MANY_REQUESTS) {
+      if (statusCode === HttpStatus.TOO_MANY_REQUESTS && code === ErrorCode.RATE_LIMITED) {
+        // 只改写「没有业务 code」的通用限流；智能体的 429（AGENT_BUSY / AGENT_BUDGET_EXCEEDED）
+        // 自带一句能行动的提示（等一下 / 明天重置），换成「请求过于频繁」会把信息吞掉
         message = '请求过于频繁，请稍后再试';
       }
       if (statusCode === HttpStatus.PAYLOAD_TOO_LARGE) {

@@ -13,7 +13,7 @@
 #   - 库里只有管理员账号 + 初始站点设置（内容表为空），否则「库已清干净」断言会失败；
 #     测试站点用户由脚本以 admin 身份生成邀请链接后注册（verify-u-<ts>）
 #
-# 四条必须知道的设计约束（改动前请先读）：
+# 五条必须知道的设计约束（改动前请先读）：
 #   1. Secure Cookie：容器里 NODE_ENV=production，Set-Cookie 带 Secure，curl 走 http 时
 #      **既不保存也不回传** 该 Cookie。所以本脚本不用 --cookie-jar，而是从响应头解析
 #      maple_admin_session / maple_csrf / maple_share_<digest>，再自己拼 Cookie 请求头
@@ -27,6 +27,11 @@
 #      自动重试（最多 2 次），保证「连续跑两次」依然全 PASS。
 #   4. 自愈：自建数据全部带 verify-<ts> 前缀，退出时（含失败 / Ctrl-C）由 trap 清理；
 #      开头另做一次 preflight，清掉上一次崩溃留下的 verify-* 残留。
+#   5. 站点总开关：阶段 9c 会临时关掉 agents_enabled 验证「关掉即 404」，正常路径与
+#      trap 都会按原值还原（AGENTS_FLAG_PENDING）。因此该阶段需要管理员会话可用。
+#
+# 智能体阶段（9c）刻意不调用真实模型：新注册站点用户没有 LLM 配置，
+# POST /agents/chat 会在开流之前 503，正好用来锁住「失败不留 run / 不建会话」这条链。
 #
 # 兼容 bash 3.2（macOS 自带），不使用 mapfile / ${var^^} / 关联数组。
 # =============================================================================
@@ -41,7 +46,7 @@ SCRIPT_DIR=$(cd "$(dirname "$SELF")" && pwd)
 ROOT_DIR=$(cd "$SCRIPT_DIR/.." && pwd)
 
 if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
-  sed -n '2,36p' "$SELF"
+  sed -n '2,40p' "$SELF"
   exit 0
 fi
 
@@ -476,6 +481,7 @@ on_exit() {
   if [ "$FINISHED" != 1 ]; then
     printf '\n[!] 脚本未正常结束（exit=%s），执行兜底清理\n' "$code" >&2
     ABORTED=1
+    restore_agents_flag
     cleanup_data
   fi
   print_summary
@@ -1143,6 +1149,126 @@ phase_series() {
 }
 
 # ---------------------------------------------------------------------------
+# 阶段 9c · 智能体骨架（不依赖真实模型）
+# 编号用 A 前缀，避免与既有 [01]-[101] 冲突
+# ---------------------------------------------------------------------------
+AGENTS_FLAG_ORIGINAL=""
+AGENTS_FLAG_PENDING=0
+
+# 只要被改过开关就尝试还原（正常路径、失败路径、Ctrl-C 都要回到管理员原本的偏好）
+restore_agents_flag() {
+  [ "$AGENTS_FLAG_PENDING" = 1 ] || return 0
+  AGENTS_FLAG_PENDING=0
+  case "$AGENTS_FLAG_ORIGINAL" in
+    true | false) : ;;
+    *) return 0 ;;
+  esac
+  [ -z "$ADMIN_TOKEN" ] && return 0
+  local saved_mode=$COOKIE_MODE
+  COOKIE_MODE=admin
+  http PATCH "/admin/settings" -H 'Content-Type: application/json' \
+    --data-binary "$(printf '{"agentsEnabled":%s}' "$AGENTS_FLAG_ORIGINAL")"
+  printf '   · 还原站点智能体开关 %s -> HTTP %s\n' "$AGENTS_FLAG_ORIGINAL" "$HTTP_STATUS"
+  COOKIE_MODE=$saved_mode
+}
+
+phase_agents() {
+  log "阶段 9c · 智能体骨架（鉴权 / 目录 / 越权 / 开关）"
+
+  # --- 站点总开关：先记下原值，保证后续断言跑在「开」的状态 ---
+  COOKIE_MODE=admin
+  http GET "/admin/settings"
+  check_eq "[A01] GET /admin/settings -> 200" "200" "$HTTP_STATUS"
+  AGENTS_FLAG_ORIGINAL=$(json_get agentsEnabled)
+  case "$AGENTS_FLAG_ORIGINAL" in
+    true | false) pass "[A02] 站点开关当前为 ${AGENTS_FLAG_ORIGINAL}（收尾会还原）" ;;
+    *)
+      fail "[A02] 读不到 agentsEnabled（响应体：$(head -c 120 "$BODY_FILE")）"
+      return 0
+      ;;
+  esac
+  if [ "$AGENTS_FLAG_ORIGINAL" != "true" ]; then
+    http PATCH "/admin/settings" -H 'Content-Type: application/json' --data-binary '{"agentsEnabled":true}'
+    check_eq "[A03] 管理员打开智能体开关 -> 200" "200" "$HTTP_STATUS"
+  fi
+
+  # --- 鉴权：智能体没有任何匿名路径 ---
+  COOKIE_MODE=none
+  http GET "/agents/catalog"
+  check_eq "[A04] 匿名 GET /agents/catalog -> 401" "401" "$HTTP_STATUS"
+
+  # --- 能力清单：主智能体 + 只读工具 + 生效预算 ---
+  COOKIE_MODE=auth
+  http GET "/agents/catalog"
+  check_eq "[A05] 登录后 GET /agents/catalog -> 200" "200" "$HTTP_STATUS"
+  check_eq "[A06] catalog.enabled = true" "true" "$(json_get enabled)"
+  check_contains "[A07] 目录含主智能体 assistant" "$(json_list items key | tr '\n' ' ')" "assistant"
+  check_contains "[A08] 目录含只读工具 journal.getToday" "$(json_list tools key | tr '\n' ' ')" "journal.getToday"
+  check_ge "[A09] 返回生效的 maxSteps（服务端口径，不只前端默认值）" 1 "$(json_get limits.maxSteps)"
+  # 没配模型时必须给出不可用原因，前端据此把发送按钮说清楚
+  check_eq "[A10] 新用户 assistant.available = false" "false" "$(json_get items.0.available)"
+
+  # --- 历史 / 用量 / 提案：新用户一律空 ---
+  http GET "/agents/conversations"
+  check_eq "[A11] GET /agents/conversations -> 200" "200" "$HTTP_STATUS"
+  check_eq "[A12] 新用户的会话数 = 0" "0" "$(json_get total)"
+
+  http GET "/agents/usage"
+  check_eq "[A13] GET /agents/usage -> 200" "200" "$HTTP_STATUS"
+  check_eq "[A14] 今日 runs = 0" "0" "$(json_get runs)"
+
+  http GET "/agents/proposals"
+  check_eq "[A15] GET /agents/proposals -> 200" "200" "$HTTP_STATUS"
+  check_eq "[A16] 一期没有写工具，待确认提案 = 0" "0" "$(json_len "")"
+
+  # --- 越权与不存在同形：不给探测他人资源的旁路 ---
+  local fake_conv
+  fake_conv="c$(printf '%s' "$PREFIX$TS" | tr -cd 'a-z0-9' | head -c 24)"
+  http GET "/agents/conversations/not-a-cuid"
+  check_eq "[A17] 形态非法的会话 id -> 404（不查库）" "404" "$HTTP_STATUS"
+  http GET "/agents/conversations/$fake_conv"
+  check_eq "[A18] 不存在的会话 -> 404" "404" "$HTTP_STATUS"
+  check_eq "[A19] code = NOT_FOUND" "NOT_FOUND" "$(json_get code)"
+
+  http POST "/agents/proposals/$fake_conv/approve" -H 'Content-Type: application/json' --data-binary '{}'
+  check_eq "[A20] 批准一条不存在的提案 -> 404" "404" "$HTTP_STATUS"
+  http POST "/agents/runs/$fake_conv/cancel" -H 'Content-Type: application/json' --data-binary '{}'
+  check_eq "[A21] 取消一条不存在的 run -> 404" "404" "$HTTP_STATUS"
+
+  # --- 入参校验（ZodValidationPipe）---
+  http POST "/agents/chat" -H 'Content-Type: application/json' --data-binary '{"message":"   "}'
+  check_eq "[A22] 空白 message -> 400" "400" "$HTTP_STATUS"
+  check_eq "[A23] code = VALIDATION_ERROR" "VALIDATION_ERROR" "$(json_get code)"
+
+  # --- 没有模型配置：必须在开流之前就失败，且不留下任何审计痕迹 ---
+  http POST "/agents/chat" -H 'Content-Type: application/json' \
+    --data-binary "$(printf '{"message":%s}' "$(jstr "验证探针：你好")")"
+  check_eq "[A24] 没有模型配置 -> 503（而不是 200 空流）" "503" "$HTTP_STATUS"
+  check_eq "[A25] code = AGENT_MODEL_UNAVAILABLE" "AGENT_MODEL_UNAVAILABLE" "$(json_get code)"
+  check_excludes "[A26] 错误体里不透传内部堆栈" "$(head -c 2000 "$BODY_FILE")" "at AgentRunner"
+  http GET "/agents/conversations"
+  check_eq "[A27] 失败早于建会话：会话仍为 0" "0" "$(json_get total)"
+  http GET "/agents/usage"
+  check_eq "[A28] 失败的 chat 不落 run 记录" "0" "$(json_get runs)"
+
+  # --- 关掉总开关：整条路径 404，守卫排在限流与模型解析之前 ---
+  AGENTS_FLAG_PENDING=1
+  COOKIE_MODE=admin
+  http PATCH "/admin/settings" -H 'Content-Type: application/json' --data-binary '{"agentsEnabled":false}'
+  check_eq "[A29] 管理员关闭智能体开关 -> 200" "200" "$HTTP_STATUS"
+  COOKIE_MODE=auth
+  http GET "/agents/catalog"
+  check_eq "[A30] 开关关闭后 catalog -> 404" "404" "$HTTP_STATUS"
+  http POST "/agents/chat" -H 'Content-Type: application/json' \
+    --data-binary "$(printf '{"message":%s}' "$(jstr "验证探针：关闭后不该进模型")")"
+  check_eq "[A31] 开关关闭后 chat -> 404（不是 503）" "404" "$HTTP_STATUS"
+  restore_agents_flag
+  COOKIE_MODE=auth
+  http GET "/agents/catalog"
+  check_eq "[A32] 还原开关后 catalog -> 200" "200" "$HTTP_STATUS"
+}
+
+# ---------------------------------------------------------------------------
 # 阶段 10 · 清理 + 核对 + 登出
 # ---------------------------------------------------------------------------
 phase_cleanup_and_verify() {
@@ -1286,6 +1412,7 @@ main() {
   phase_share
   phase_images
   phase_series
+  phase_agents
   phase_cleanup_and_verify
   phase_db_check
   FINISHED=1

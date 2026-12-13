@@ -24,6 +24,14 @@ export const ErrorCodeSchema = z.enum([
   'LLM_SECRET_UNAVAILABLE',
   /** 拉取供应商模型列表失败（502）：上游超时 / 报错 / 返回格式不符合 OpenAI 规范 */
   'LLM_UPSTREAM_ERROR',
+  /** 智能体总开关关闭（404）：端点不可用，前端入口同样隐藏 */
+  'AGENT_DISABLED',
+  /** 智能体运行预算触顶（429）：步数 / token / 墙钟 / 日配额任一上限被撞到 */
+  'AGENT_BUDGET_EXCEEDED',
+  /** 智能体并发已满（429，带 Retry-After）：排队不如让用户稍后再发 */
+  'AGENT_BUSY',
+  /** 没有可用的聊天模型配置（503）：引导用户先去 AI 模型设置里配一个 */
+  'AGENT_MODEL_UNAVAILABLE',
   /** 未预期异常（500）；仅兜底用，业务错误必须给出更精确的 code */
   'INTERNAL_ERROR',
 ]);

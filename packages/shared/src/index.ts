@@ -18,4 +18,6 @@ export * from './profile.js';
 export * from './journal.js';
 export * from './llm.js';
 export * from './embedding.js';
+export * from './agents.js';
+export * from './agent-events.js';
 export * from './admin.js';

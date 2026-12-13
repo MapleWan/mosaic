@@ -14,3 +14,5 @@ allowBuilds:
 # 供应链冷却期豁免：本项目锁定了这些较新的精确版本
 minimumReleaseAgeExclude:
   - '@aws-sdk/client-s3@3.1181.0'
+  - '@langchain/langgraph-sdk@1.18.1'
+  - '@langchain/langgraph@1.8.0'

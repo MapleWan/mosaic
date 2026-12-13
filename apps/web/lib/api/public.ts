@@ -100,6 +100,8 @@ export function getSiteSettingsSafe(): Promise<SiteSettingsDto> {
     aboutMd: "",
     avatarImageId: null,
     socialLinks: [],
+    // API 不可达时按「没开」兜底：宁可少一个入口，不要在开关未知时把智能体摆出来
+    agentsEnabled: false,
   });
 }
 

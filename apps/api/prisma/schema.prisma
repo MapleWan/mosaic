@@ -76,6 +76,10 @@ model User {
   dailyTodoTemplates DailyTodoTemplate[]
   llmModelConfigs LlmModelConfig[]
   embeddingModelConfigs EmbeddingModelConfig[]
+  agentSettings   AgentSetting[]
+  agentConversations AgentConversation[]
+  agentRuns       AgentRun[]
+  agentProposals  AgentProposal[]
 
   avatarImageId String? @map("avatar_image_id")
   avatarImage   Image?  @relation("UserAvatar", fields: [avatarImageId], references: [id], onDelete: SetNull)
@@ -309,6 +313,8 @@ model SiteSetting {
   aboutMd         String   @default("") @map("about_md")
   avatarImageId   String?  @map("avatar_image_id")
   socialLinks     Json     @default("[]") @map("social_links")
+  /// 智能体总开关：false 时 /api/agents/* 全部 404，前端入口与浮层不渲染
+  agentsEnabled   Boolean  @default(false) @map("agents_enabled")
   updatedAt       DateTime @updatedAt @map("updated_at")
 
   avatarImage Image? @relation("SiteAvatar", fields: [avatarImageId], references: [id], onDelete: SetNull)
@@ -421,6 +427,9 @@ model LlmModelConfig {
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  /// 被哪些智能体绑定为专用模型；删除配置则解绑（回落到 is_default）
+  agentSettings AgentSetting[]
+
   @@index([userId])
   @@map("llm_model_configs")
 }
@@ -453,4 +462,193 @@ model EmbeddingModelConfig {
 
   @@index([userId])
   @@map("embedding_model_configs")
+}
+
+// ---------------------------------------------------------------------------
+// 智能体（Agents）
+//
+// 边界：
+// - agent_settings 只存「开关 + 模型绑定」，system prompt 与工具集始终在代码里（可版本控制、可 review）；
+// - agent_* 四张表只记录本系统自己的审计与业务态（会话 / run / 步骤 / 提案），
+//   对话消息的真实状态由 LangGraph checkpoint 表承载（见下方），两者以 conversationId = thread_id 对齐；
+// - 所有表都以 userId 收窄查询，任何读取都不得跨用户。
+// ---------------------------------------------------------------------------
+
+/// 用户对单个智能体的设置：启用开关 + 指定模型（prompt 不落库）
+model AgentSetting {
+  id            String   @id @default(cuid())
+  userId        String   @map("user_id")
+  agentKey      String   @map("agent_key")
+  enabled       Boolean  @default(true)
+  /// 绑定的聊天模型配置；为空则回落到用户的 is_default 配置
+  modelConfigId String?  @map("model_config_id")
+  /// 版本灰度：本期不用（恒为 null），预留字段避免后续加列迁移
+  versionPin    Int?     @map("version_pin")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  user        User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  modelConfig LlmModelConfig? @relation(fields: [modelConfigId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, agentKey])
+  @@map("agent_settings")
+}
+
+/// 一次连续对话：id 同时作为 LangGraph 的 thread_id
+model AgentConversation {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  /// 标题取首条用户消息的截断，用户可改（本期未开放改名）
+  title     String   @default("")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  runs AgentRun[]
+
+  /// 会话列表按「最近活跃」排，userId 已经在索引前缀里
+  @@index([userId, updatedAt])
+  @@map("agent_conversations")
+}
+
+/// 一次 run = 用户发一条消息到主智能体给出终态
+model AgentRun {
+  id             String   @id @default(cuid())
+  conversationId String?  @map("conversation_id")
+  userId         String   @map("user_id")
+  /// queued | running | awaiting_confirm | succeeded | failed | cancelled
+  status         String
+  /// 用户消息的截断预览（当气泡用），不存系统 prompt
+  inputPreview   String   @default("") @map("input_preview")
+  /// 助手本轮正文全文：会话回放靠它，不必去解析 LangGraph 的 checkpoint JSON
+  answer         String   @default("") @map("answer")
+  /// 用量汇总，形状见 shared 的 AgentRunUsageSchema
+  usage          Json     @default("{}")
+  errorCode      String?  @map("error_code")
+  /// 面向用户可读的失败说明，绝不存堆栈
+  errorMessage   String?  @map("error_message")
+  startedAt      DateTime @default(now()) @map("started_at")
+  finishedAt     DateTime? @map("finished_at")
+
+  user         User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversation AgentConversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  steps        AgentStep[]
+  proposals    AgentProposal[]
+
+  /// 用量面板按日期聚合当日 run
+  @@index([userId, startedAt])
+  @@index([conversationId])
+  @@map("agent_runs")
+}
+
+/// 审计步骤：每次模型调用 / 工具调用 / 交接 / 提案各一条
+model AgentStep {
+  id      String @id @default(cuid())
+  runId   String @map("run_id")
+  /// run 内单调递增，回放按它排序
+  index   Int
+  agentKey String @map("agent_key")
+  /// model | tool | handoff | proposal
+  kind     String
+  toolKey  String? @map("tool_key")
+  /// 截断 500 字符；绝不含 apiKey、baseUrl 凭据或文章正文
+  argsPreview   String? @map("args_preview")
+  resultPreview String? @map("result_preview")
+  ok            Boolean @default(true)
+  latencyMs     Int     @default(0) @map("latency_ms")
+  tokensIn      Int     @default(0) @map("tokens_in")
+  tokensOut     Int     @default(0) @map("tokens_out")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  run AgentRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@index([runId, index])
+  @@map("agent_steps")
+}
+
+/// 写操作提案：工具不直接落库，先写提案，用户确认后才执行
+model AgentProposal {
+  id     String @id @default(cuid())
+  runId  String? @map("run_id")
+  userId String  @map("user_id")
+  agentKey String @map("agent_key")
+  toolKey  String @map("tool_key")
+  /// 工具入参原始 JSON；approve 时用工具自己的 zod schema 复验（不信任库里的历史形状）
+  args     Json
+  summary  String @default("")
+  /// pending | approved | rejected | applied | failed | expired
+  status   String
+  /// 同一 run + 同一工具调用重复提交时命中唯一索引，返回同一条 Proposal
+  idempotencyKey String @map("idempotency_key")
+  appliedResult  Json?  @map("applied_result")
+  errorMessage   String? @map("error_message")
+  expiresAt      DateTime? @map("expires_at")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  user User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  run  AgentRun? @relation(fields: [runId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, status])
+  @@index([runId])
+  @@map("agent_proposals")
+}
+
+// ---------------------------------------------------------------------------
+// LangGraph checkpoint 表
+//
+// 这 4 张表由 @langchain/langgraph-checkpoint-postgres 读写，本系统代码从不直接访问。
+// 在这里声明纯粹是为了让 prisma migrate dev 不把「迁移 SQL 建的表」判为漂移而生成 DropTable
+// （既有坑：手写 SQL 建的对象必须在 schema 里声明，partial unique index 除外）。
+// 列名与类型必须与包内 getMigrations() 的 6 条语句严格一致；代码里禁止调用 setup()。
+// ---------------------------------------------------------------------------
+
+/// 包内的迁移版本号（v=0..5），setup() 以此判断已执行到哪一步
+model CheckpointMigration {
+  v Int @id
+
+  @@map("checkpoint_migrations")
+}
+
+model Checkpoint {
+  threadId           String   @map("thread_id")
+  checkpointNs       String   @default("") @map("checkpoint_ns")
+  checkpointId       String   @map("checkpoint_id")
+  parentCheckpointId String?  @map("parent_checkpoint_id")
+  type               String?  @db.Text
+  checkpoint         Json
+  metadata           Json     @default("{}")
+
+  @@id([threadId, checkpointNs, checkpointId])
+  @@map("checkpoints")
+}
+
+model CheckpointBlob {
+  threadId     String   @map("thread_id")
+  checkpointNs String   @default("") @map("checkpoint_ns")
+  channel      String   @db.Text
+  version      String   @db.Text
+  type         String   @db.Text
+  /// v4 之后该列已 DROP NOT NULL，允许为空指针（empty channel）
+  blob         Bytes?   @db.ByteA
+
+  @@id([threadId, checkpointNs, channel, version])
+  @@map("checkpoint_blobs")
+}
+
+model CheckpointWrite {
+  threadId     String   @map("thread_id")
+  checkpointNs String   @default("") @map("checkpoint_ns")
+  checkpointId String   @map("checkpoint_id")
+  taskId       String   @map("task_id")
+  idx          Int
+  channel      String   @db.Text
+  type         String?  @db.Text
+  blob         Bytes    @db.ByteA
+  /// v5 追加
+  taskPath     String   @default("") @map("task_path")
+
+  @@id([threadId, checkpointNs, checkpointId, taskId, idx])
+  @@map("checkpoint_writes")
 }

@@ -19,6 +19,7 @@ export interface SiteSettingRow {
   aboutMd: string;
   avatarImageId: string | null;
   socialLinks: unknown;
+  agentsEnabled: boolean;
 }
 
 export interface AboutDto {
@@ -48,12 +49,14 @@ export class SettingsService {
       aboutMd?: string;
       socialLinks?: SocialLinkDto[];
       avatarImageId?: string | null;
+      agentsEnabled?: boolean;
     } = {};
 
     if (input.siteTitle !== undefined) data.siteTitle = input.siteTitle;
     if (input.siteDescription !== undefined) data.siteDescription = input.siteDescription;
     if (input.aboutMd !== undefined) data.aboutMd = input.aboutMd;
     if (input.socialLinks !== undefined) data.socialLinks = input.socialLinks;
+    if (input.agentsEnabled !== undefined) data.agentsEnabled = input.agentsEnabled;
     if (input.avatarImageId !== undefined) {
       // 头像必须引用真实存在的图片：否则外键报错会变成不可读的 500
       await this.assertImageExists(input.avatarImageId);
@@ -70,6 +73,19 @@ export class SettingsService {
           });
 
     return this.toDto(row);
+  }
+
+  /**
+   * 智能体站点总开关。给守卫用，因此只读：
+   * 不能走 `getSettings()`，它会 `ensureRow()` upsert 一行——每个智能体请求都顺手写库不是守卫该做的事。
+   * 缺行按关闭处理，与 `schema.prisma` 的默认值一致。
+   */
+  async isAgentsEnabled(): Promise<boolean> {
+    const row = await this.prisma.siteSetting.findUnique({
+      where: { id: SITE_SETTING_ID },
+      select: { agentsEnabled: true },
+    });
+    return row?.agentsEnabled ?? false;
   }
 
   async getAbout(): Promise<AboutDto> {
@@ -149,6 +165,7 @@ export class SettingsService {
       aboutMd: row.aboutMd,
       avatarImageId: row.avatarImageId,
       socialLinks: parseSocialLinks(row.socialLinks),
+      agentsEnabled: row.agentsEnabled,
     };
   }
 }
@@ -159,6 +176,7 @@ const SELECT_ROW = {
   aboutMd: true,
   avatarImageId: true,
   socialLinks: true,
+  agentsEnabled: true,
 } as const;
 
 /** social_links 是 jsonb，读出来先校验再用，脏数据降级为空数组 */

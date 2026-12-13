@@ -14,6 +14,7 @@
  *   避免匿名浏览图片把单桶打满。
  */
 
+import { AGENT_LIMITS } from '@maple/shared';
 import type { ExecutionContext } from '@nestjs/common';
 
 /** 全局限流默认值：次 / 60s，可由 THROTTLE_GLOBAL_LIMIT 覆盖 */
@@ -102,6 +103,30 @@ export function shareUnlockThrottleTracker(req: unknown): string {
   const token = readStringField(params, 'token');
   return `token:${token ?? FALLBACK_THROTTLE_KEY}`;
 }
+
+/**
+ * 智能体对话：10 次 / 分钟 / 用户。
+ *
+ * 与登录同构：不能依赖 IP（伪造 XFF 就能换桶），而智能体本来就必须登录，
+ * `req.viewer.user.id` 是一个客户端无法伪造的稳定身份。上限取共享契约的默认口径，
+ * 让前端「还能发几条」与服务端实际限流是同一个数字。
+ */
+export const AGENT_CHAT_THROTTLE_TTL_MS = 60_000;
+export const AGENT_CHAT_THROTTLE_LIMIT = AGENT_LIMITS.chatPerMinute;
+
+export function agentChatThrottleTracker(req: unknown): string {
+  const userId = (req as { viewer?: { user?: { id?: string } } } | null | undefined)?.viewer?.user?.id;
+  return `user:${userId?.trim() || FALLBACK_THROTTLE_KEY}`;
+}
+
+/** 挂到 POST /agents/chat */
+export const AGENT_CHAT_THROTTLE: Record<string, ThrottleRouteOptions> = {
+  default: {
+    limit: AGENT_CHAT_THROTTLE_LIMIT,
+    ttl: AGENT_CHAT_THROTTLE_TTL_MS,
+    getTracker: agentChatThrottleTracker,
+  },
+};
 
 /**
  * `@Throttle()` 的参数形态（见 @nestjs/throttler 的 ThrottlerMethodOrControllerOptions）。

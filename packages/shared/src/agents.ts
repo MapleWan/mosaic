@@ -1,0 +1,264 @@
+import { z } from 'zod';
+import { DateTimeStringSchema } from './common.js';
+
+/**
+ * 智能体（Agents）：主智能体 + 可扩展的子智能体注册表。
+ *
+ * 契约设计遵循两条约束：
+ * - key 一律用受限字符串而非 enum —— 新增智能体只改服务端注册表，不触碰前后端契约；
+ * - 前端只消费本文件的 DTO 与 `agent-events.ts` 的事件联合类型，不感知 LangGraph 内部结构。
+ *
+ * 本期（第一期）只交付主智能体：只读工具 + Proposal 审批骨架，无任何写工具。
+ */
+
+/** 智能体标识：小写字母 / 数字 / 连字符（如 assistant、daily-digest） */
+export const AgentKeySchema = z
+  .string()
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, '智能体 key 仅允许小写字母、数字与连字符')
+  .max(64);
+export type AgentKey = z.infer<typeof AgentKeySchema>;
+
+/** 工具标识：命名空间.动作，动作部分用 camelCase（如 journal.getToday） */
+export const ToolKeySchema = z
+  .string()
+  .regex(/^[a-z][a-z0-9]*(?:\.[a-zA-Z][a-zA-Z0-9]*)+$/, '工具 key 须为 namespace.action 形式')
+  .max(96);
+export type ToolKey = z.infer<typeof ToolKeySchema>;
+
+/**
+ * 运行预算与配额的默认值（服务端可被 AGENT_* 环境变量覆盖，此处仅为前后端共用的口径基准）。
+ * 前端用它渲染「还剩多少」，服务端始终以自己的生效值为准——这里的数字只是展示默认。
+ */
+export const AGENT_LIMITS = {
+  /** 单次 run 的图步数上限（LangGraph recursionLimit 的口径） */
+  maxSteps: 12,
+  /** 单次 run 的 token 总预算（输入 + 输出） */
+  tokenBudget: 32_000,
+  /** 单次 run 的墙钟上限（毫秒） */
+  wallClockMs: 60_000,
+  /** 每用户每日 token 上限 */
+  dailyTokenLimit: 200_000,
+  /** 每用户并发 run 数 */
+  userConcurrency: 2,
+  /** 全进程并发 run 数 */
+  globalConcurrency: 8,
+  /** 每用户每分钟 chat 请求数 */
+  chatPerMinute: 10,
+  /** 审计步骤里 args / result 预览的截断长度 */
+  previewChars: 500,
+  /** 单条用户消息的长度上限 */
+  maxMessageLength: 8_000,
+  /** Proposal 待确认有效期（毫秒） */
+  proposalTtlMs: 24 * 60 * 60 * 1000,
+} as const;
+
+export const AgentRunStatusSchema = z.enum([
+  'queued',
+  'running',
+  'awaiting_confirm',
+  'succeeded',
+  'failed',
+  'cancelled',
+]);
+export type AgentRunStatus = z.infer<typeof AgentRunStatusSchema>;
+
+/** 步骤类型：模型调用 / 工具调用 / 智能体交接 / 提案落库 */
+export const AgentStepKindSchema = z.enum(['model', 'tool', 'handoff', 'proposal']);
+export type AgentStepKind = z.infer<typeof AgentStepKindSchema>;
+
+export const AgentProposalStatusSchema = z.enum([
+  'pending',
+  'approved',
+  'rejected',
+  'applied',
+  'failed',
+  'expired',
+]);
+export type AgentProposalStatus = z.infer<typeof AgentProposalStatusSchema>;
+
+/**
+ * 单次 run 的用量汇总。存 `agent_runs.usage`（Json），也是 `AgentRunDto.usage` 的形状。
+ * 写入侧宽松（历史行可能缺字段），读取侧给全默认值，避免旧数据让整页解析失败。
+ */
+export const AgentRunUsageSchema = z
+  .object({
+    steps: z.number().int().min(0).catch(0),
+    tokensIn: z.number().int().min(0).catch(0),
+    tokensOut: z.number().int().min(0).catch(0),
+    wallClockMs: z.number().int().min(0).catch(0),
+    /** 是否因预算触顶被截断，以及触顶的原因（steps / tokens / wallClock / dailyTokens） */
+    truncated: z.boolean().catch(false),
+    stopReason: z.string().nullable().optional().catch(null),
+  })
+  .partial()
+  .transform((value) => ({
+    steps: value.steps ?? 0,
+    tokensIn: value.tokensIn ?? 0,
+    tokensOut: value.tokensOut ?? 0,
+    wallClockMs: value.wallClockMs ?? 0,
+    truncated: value.truncated ?? false,
+    stopReason: value.stopReason ?? null,
+  }));
+export type AgentRunUsage = z.infer<typeof AgentRunUsageSchema>;
+
+/** 能力清单中的一项：前端据此渲染「能做什么」， unavailable 时给出原因而非静默隐藏 */
+export const AgentCatalogItemDtoSchema = z.object({
+  key: AgentKeySchema,
+  title: z.string(),
+  description: z.string(),
+  available: z.boolean(),
+  /** available=false 时的原因（如「尚未配置聊天模型」），面向用户可读 */
+  unavailableReason: z.string().optional(),
+});
+export type AgentCatalogItemDto = z.infer<typeof AgentCatalogItemDtoSchema>;
+
+/** 工具清单项：只读工具集，供 catalog 展示「主智能体能访问哪些数据」 */
+export const AgentToolItemDtoSchema = z.object({
+  key: ToolKeySchema,
+  title: z.string(),
+  description: z.string(),
+  kind: z.enum(['read', 'write']),
+});
+export type AgentToolItemDto = z.infer<typeof AgentToolItemDtoSchema>;
+
+export const AgentCatalogDtoSchema = z.object({
+  /** 站点总开关；false 时端点已 404，此字段只为前端兜底渲染 */
+  enabled: z.boolean(),
+  items: z.array(AgentCatalogItemDtoSchema),
+  tools: z.array(AgentToolItemDtoSchema),
+  /** 生效中的预算配置（可能与 AGENT_LIMITS 默认值不同，前端展示真实值） */
+  limits: z.object({
+    maxSteps: z.number().int(),
+    tokenBudget: z.number().int(),
+    wallClockMs: z.number().int(),
+    dailyTokenLimit: z.number().int(),
+    maxMessageLength: z.number().int(),
+  }),
+});
+export type AgentCatalogDto = z.infer<typeof AgentCatalogDtoSchema>;
+
+/** POST /api/agents/chat 请求体 */
+export const AgentChatInputSchema = z.object({
+  message: z.string().trim().min(1).max(AGENT_LIMITS.maxMessageLength),
+  /** 省略则新建会话；服务端以 conversationId 作为 LangGraph thread_id */
+  conversationId: z.string().min(1).max(64).optional(),
+  /** 省略则由 supervisor 决定走 direct 还是子智能体 */
+  agentKey: AgentKeySchema.optional(),
+  /** 省略则回落到 isDefault 的聊天模型配置 */
+  modelConfigId: z.string().min(1).max(64).optional(),
+});
+export type AgentChatInput = z.infer<typeof AgentChatInputSchema>;
+
+/** 审计步骤（对外）：只给截断预览，绝不包含密钥、凭据或完整正文 */
+export const AgentStepDtoSchema = z.object({
+  id: z.string(),
+  index: z.number().int(),
+  agentKey: z.string(),
+  kind: AgentStepKindSchema,
+  toolKey: z.string().nullable(),
+  argsPreview: z.string().nullable(),
+  resultPreview: z.string().nullable(),
+  ok: z.boolean(),
+  latencyMs: z.number().int(),
+  tokensIn: z.number().int(),
+  tokensOut: z.number().int(),
+  createdAt: DateTimeStringSchema,
+});
+export type AgentStepDto = z.infer<typeof AgentStepDtoSchema>;
+
+/** 写操作提案（对外）：args 为工具入参的原始 JSON，确认时由服务端用工具 zod schema 复验 */
+export const AgentProposalDtoSchema = z.object({
+  id: z.string(),
+  runId: z.string().nullable(),
+  conversationId: z.string().nullable(),
+  agentKey: z.string(),
+  toolKey: z.string(),
+  summary: z.string(),
+  status: AgentProposalStatusSchema,
+  args: z.unknown(),
+  appliedResult: z.unknown().nullable(),
+  errorMessage: z.string().nullable(),
+  expiresAt: DateTimeStringSchema.nullable(),
+  createdAt: DateTimeStringSchema,
+  updatedAt: DateTimeStringSchema,
+});
+export type AgentProposalDto = z.infer<typeof AgentProposalDtoSchema>;
+
+/** 拒绝提案时可选附一句理由，仅落审计不参与业务写入 */
+export const AgentProposalDecisionInputSchema = z.object({
+  note: z.string().trim().max(500).optional(),
+});
+export type AgentProposalDecisionInput = z.infer<typeof AgentProposalDecisionInputSchema>;
+
+export const AgentRunDtoSchema = z.object({
+  id: z.string(),
+  conversationId: z.string().nullable(),
+  status: AgentRunStatusSchema,
+  /**
+   * 用户本轮消息（当气泡用）：不截到 500 字，但受 `maxMessageLength` 约束；不含系统 prompt。
+   */
+  inputPreview: z.string(),
+  /**
+   * 助手本轮正文全文。会话回放直接读它，而不是去解 LangGraph 的 checkpoint JSON ——
+   * 那是 SDK 的内部序列化格式，不该放进对外契约。
+   */
+  answer: z.string(),
+  usage: AgentRunUsageSchema,
+  errorCode: z.string().nullable(),
+  /** 面向用户可读的失败说明；内部堆栈不出库不出接口 */
+  errorMessage: z.string().nullable(),
+  startedAt: DateTimeStringSchema,
+  finishedAt: DateTimeStringSchema.nullable(),
+});
+export type AgentRunDto = z.infer<typeof AgentRunDtoSchema>;
+
+/** 带步骤与提案的 run（GET /conversations/:id 的步骤回放用） */
+export const AgentRunWithStepsDtoSchema = AgentRunDtoSchema.extend({
+  steps: z.array(AgentStepDtoSchema),
+  proposals: z.array(AgentProposalDtoSchema),
+});
+export type AgentRunWithStepsDto = z.infer<typeof AgentRunWithStepsDtoSchema>;
+
+/** 会话列表项：不含消息体，只够渲染一条可点击的历史 */
+export const AgentConversationSummaryDtoSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  createdAt: DateTimeStringSchema,
+  updatedAt: DateTimeStringSchema,
+  runCount: z.number().int(),
+  /** 最近一次 run 的状态，用于标出「这条还在跑 / 失败了」 */
+  lastStatus: AgentRunStatusSchema.nullable(),
+});
+export type AgentConversationSummaryDto = z.infer<typeof AgentConversationSummaryDtoSchema>;
+
+export const AgentConversationListDtoSchema = z.object({
+  items: z.array(AgentConversationSummaryDtoSchema),
+  total: z.number().int(),
+});
+export type AgentConversationListDto = z.infer<typeof AgentConversationListDtoSchema>;
+
+/**
+ * 会话详情：runs 按时间正序，前端按 run 还原「用户问 → 主智能体答 → 工具轨迹」。
+ * 正文一律取自自己库里的 `agent_runs`（inputPreview + answer）而不是 LangGraph 的 checkpoint：
+ * 那是 SDK 的内部序列化格式，不该成为回放数据的来源。
+ */
+export const AgentConversationDetailDtoSchema = z.object({
+  conversation: AgentConversationSummaryDtoSchema,
+  runs: z.array(AgentRunWithStepsDtoSchema),
+});
+export type AgentConversationDetailDto = z.infer<typeof AgentConversationDetailDtoSchema>;
+
+/** GET /api/agents/usage：当日 token 消耗与剩余额度（按 Asia/Shanghai 日历日） */
+export const AgentUsageDtoSchema = z.object({
+  /** 统计口径的日历日 YYYY-MM-DD（Asia/Shanghai），与每日记录同一口径 */
+  date: z.string(),
+  tokensIn: z.number().int(),
+  tokensOut: z.number().int(),
+  totalTokens: z.number().int(),
+  runs: z.number().int(),
+  failedRuns: z.number().int(),
+  dailyTokenLimit: z.number().int(),
+  remainingTokens: z.number().int(),
+  pendingProposals: z.number().int(),
+});
+export type AgentUsageDto = z.infer<typeof AgentUsageDtoSchema>;

@@ -13,12 +13,13 @@ import { rehypeNormalizeCodeLang } from "@/lib/rehype-normalize-code-lang";
 import { cn } from "@/lib/utils";
 
 /**
- * 设置页实时预览：与阅读页 / 写作页预览同一套渲染管线。
+ * 正文渲染（客户端组件），与 markdown-renderer.tsx 同一套管线。
  *
- * 此前用同步 react-markdown 做轻量预览，代价是代码块没有 shiki 高亮。
- * rehype-pretty-code 的 transformer 是异步的，因此改用 react-markdown 10.1 的
- * MarkdownHooks（异步 rehype 插件 + fallback），让设置页预览也有代码高亮，
- * 并统一把 </br> 等残留换行标签归一成真正换行。样式复用 `prose-maple`。
+ * 阅读页那个是服务端异步组件，没法挂进客户端的流式气泡里；react-markdown 10.1 提供
+ * MarkdownHooks（异步 rehype 插件 + fallback），因此客户端也能把 rehype-pretty-code 的
+ * 双主题、heading slug、Mermaid 块、链接/图片处理原样复用 —— 智能体回复与成稿样式一致。
+ * 写作页预览另有一份（components/editor/markdown-preview.tsx），多了一套锚点与表格
+ * 无障碍处理，这里不并入，避免改动编辑器已有的渲染行为。
  */
 const prettyCodeOptions: PrettyCodeOptions = {
   theme: {
@@ -57,17 +58,17 @@ const components: Components = {
   },
 };
 
-type MarkdownPreviewProps = {
+type MarkdownClientProps = {
   content: string;
   className?: string;
   emptyHint?: string;
 };
 
-export function MarkdownPreview({
+export function MarkdownClient({
   content,
   className,
-  emptyHint = "输入 Markdown，这里会实时预览。",
-}: MarkdownPreviewProps) {
+  emptyHint = "暂无内容",
+}: MarkdownClientProps) {
   if (!content.trim()) {
     return (
       <p className={cn("text-sm text-muted-foreground", className)}>{emptyHint}</p>

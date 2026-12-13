@@ -16,6 +16,7 @@ import {
   PenLineIcon,
   SearchIcon,
   SettingsIcon,
+  SparklesIcon,
   UserRoundIcon,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -53,6 +54,8 @@ type SiteHeaderProps = {
   viewer: Viewer;
   spaces: SpaceDto[];
   siteName?: string;
+  /** 站点开关 + 已登录：app/layout 已经合好，这里只管画不画入口 */
+  agentsEnabled?: boolean;
 };
 
 function Brand({ siteName = "Mosaic" }: { siteName?: string }) {
@@ -389,10 +392,12 @@ function MobileNav({
   viewer,
   spaces,
   currentSpace,
+  agentsEnabled = false,
 }: {
   viewer: Viewer;
   spaces: SpaceDto[];
   currentSpace?: SpaceDto;
+  agentsEnabled?: boolean;
 }) {
   const [open, setOpen] = React.useState(false);
   const router = useRouter();
@@ -529,6 +534,14 @@ function MobileNav({
                   每日记录
                 </Link>
               </Button>
+              {agentsEnabled && (
+                <Button asChild variant="ghost" className="w-full justify-center gap-2">
+                  <Link href="/agents" onClick={close}>
+                    <SparklesIcon className="size-4" aria-hidden />
+                    智能体
+                  </Link>
+                </Button>
+              )}
               <Button asChild variant="ghost" className="w-full justify-center gap-2">
                 <Link href="/settings" onClick={close}>
                   <SettingsIcon className="size-4" aria-hidden />
@@ -560,7 +573,7 @@ function MobileNav({
   );
 }
 
-export function SiteHeader({ viewer, spaces, siteName = "Mosaic" }: SiteHeaderProps) {
+export function SiteHeader({ viewer, spaces, siteName = "Mosaic", agentsEnabled = false }: SiteHeaderProps) {
   const pathname = usePathname();
   const currentSpace = spaces.find(
     (space) => pathname === `/${space.slug}` || pathname.startsWith(`/${space.slug}/`),
@@ -642,6 +655,25 @@ export function SiteHeader({ viewer, spaces, siteName = "Mosaic" }: SiteHeaderPr
                 每日记录
               </Link>
             </Button>
+            {/* 智能体跟每日记录同级，但受站点总开关控制：关掉就连入口一起消失 */}
+            {agentsEnabled && (
+              <Button
+                asChild
+                variant="ghost"
+                size="sm"
+                aria-label="智能体"
+                className={cn(
+                  "gap-1.5 rounded-full text-muted-foreground hover:text-foreground",
+                  (pathname === "/agents" || pathname.startsWith("/agents/")) &&
+                    "bg-accent font-medium text-foreground",
+                )}
+              >
+                <Link href="/agents">
+                  <SparklesIcon className="size-4 shrink-0" aria-hidden />
+                  智能体
+                </Link>
+              </Button>
+            )}
           </div>
         )}
 
@@ -652,7 +684,7 @@ export function SiteHeader({ viewer, spaces, siteName = "Mosaic" }: SiteHeaderPr
           <div className="hidden md:flex">
             <AccountArea viewer={viewer} />
           </div>
-          <MobileNav viewer={viewer} spaces={spaces} currentSpace={currentSpace} />
+          <MobileNav viewer={viewer} spaces={spaces} currentSpace={currentSpace} agentsEnabled={agentsEnabled} />
         </div>
       </div>
     </header>

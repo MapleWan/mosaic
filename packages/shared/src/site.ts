@@ -174,6 +174,11 @@ export const SiteSettingsDtoSchema = z.object({
   aboutMd: z.string(),
   avatarImageId: z.string().nullable().optional(),
   socialLinks: z.array(SocialLinkSchema),
+  /**
+   * 智能体总开关：关闭时 /agents 相关端点一律 404，顶栏入口与右下角浮层不渲染。
+   * 面向访客只暴露「有没有开」，不暴露内部用量与模型配置。
+   */
+  agentsEnabled: z.boolean(),
 });
 export type SiteSettingsDto = z.infer<typeof SiteSettingsDtoSchema>;
 
@@ -184,6 +189,7 @@ export const UpdateSiteSettingsInputSchema = z.object({
   aboutMd: z.string().optional(),
   avatarImageId: z.string().nullable().optional(),
   socialLinks: z.array(SocialLinkInputSchema).max(20).optional(),
+  agentsEnabled: z.boolean().optional(),
 });
 export type UpdateSiteSettingsInput = z.infer<typeof UpdateSiteSettingsInputSchema>;
 

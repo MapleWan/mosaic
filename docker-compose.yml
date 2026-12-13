@@ -165,6 +165,17 @@ services:
       LLM_CONFIG_SECRET: ${LLM_CONFIG_SECRET:-}
       # 允许 LLM 服务地址指向本机 / 内网（默认关闭，防 SSRF）
       LLM_ALLOW_PRIVATE_BASE_URL: ${LLM_ALLOW_PRIVATE_BASE_URL:-}
+      # 智能体预算与闸门：全部留空即使用 packages/shared 的 AGENT_LIMITS 默认值；
+      # 越界的值（低于硬下限 / 非正整数 / 空串）会被忽略并回落，不会被调成「没有预算」。
+      AGENT_MAX_STEPS: ${AGENT_MAX_STEPS:-}
+      AGENT_TOKEN_BUDGET: ${AGENT_TOKEN_BUDGET:-}
+      AGENT_WALL_CLOCK_MS: ${AGENT_WALL_CLOCK_MS:-}
+      AGENT_DAILY_TOKEN_LIMIT: ${AGENT_DAILY_TOKEN_LIMIT:-}
+      AGENT_USER_CONCURRENCY: ${AGENT_USER_CONCURRENCY:-}
+      AGENT_GLOBAL_CONCURRENCY: ${AGENT_GLOBAL_CONCURRENCY:-}
+      AGENT_BUSY_RETRY_AFTER_SECONDS: ${AGENT_BUSY_RETRY_AFTER_SECONDS:-}
+      # LangGraph checkpoint 专用连接池上限（与 Prisma 主池叠加，见 docs/deploy.md）
+      AGENT_CHECKPOINT_POOL_MAX: ${AGENT_CHECKPOINT_POOL_MAX:-}
       # Cookie 的 Secure 标记：留空 = 跟随 NODE_ENV=production。
       # 站点走 http 域名时必须显式设为 false，否则浏览器会丢弃带 Secure 的
       # Cookie（Secure cookie 仅在 https / localhost 下才允许回传），登录态无法建立。

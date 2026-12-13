@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 站点设置（自主站迁移而来）：站点标题、简介、社交链接。
+ * 站点设置（自主站迁移而来）：站点标题、简介、社交链接、智能体总开关。
  * About 正文在「About 页」单独维护；头像图片需要图片库选择器，暂不在后台提供。
  */
 import { onMounted, reactive, ref } from 'vue';
@@ -27,12 +27,14 @@ const form = reactive({
   siteTitle: '',
   siteDescription: '',
   socials: [] as SocialRow[],
+  agentsEnabled: false,
 });
 
 function fillFrom(dto: SiteSettingsDto): void {
   form.siteTitle = dto.siteTitle;
   form.siteDescription = dto.siteDescription;
   form.socials = dto.socialLinks.map((l) => ({ url: l.url, icon: (l.icon ?? 'auto') as SocialLinkIcon }));
+  form.agentsEnabled = dto.agentsEnabled;
 }
 
 async function load(): Promise<void> {
@@ -65,6 +67,7 @@ async function onSave(): Promise<void> {
     socialLinks: form.socials
       .filter((s) => s.url.trim() !== '')
       .map((s) => ({ url: s.url.trim(), icon: s.icon === 'auto' ? undefined : s.icon })),
+    agentsEnabled: form.agentsEnabled,
   });
   if (!parsed.success) {
     error.value = parsed.error.issues[0]?.message ?? '输入不合法';
@@ -124,6 +127,18 @@ onMounted(load);
         </button>
       </div>
 
+      <div class="field">
+        <label for="agents-enabled">智能体</label>
+        <div class="switch-row">
+          <input id="agents-enabled" v-model="form.agentsEnabled" type="checkbox" />
+          <label for="agents-enabled">开启智能体</label>
+        </div>
+        <p class="hint">
+          开启后，已登录用户在主站顶栏看到「智能体」入口，并可在 /agents 里让主智能体读取自己的每日记录。
+          关闭时相关接口一律返回 404，入口与右下角浮层同时消失；模型配置仍由各用户在自己的设置里维护。
+        </p>
+      </div>
+
       <button class="btn" type="submit" :disabled="saving">
         {{ saving ? '保存中…' : '保存设置' }}
       </button>
@@ -153,5 +168,32 @@ onMounted(load);
 
 .add-social {
   align-self: flex-start;
+}
+
+.switch-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 全局 input 规则会给所有输入框加 padding/border，勾选框需要回到原生尺寸 */
+.switch-row input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  accent-color: var(--primary);
+}
+
+.switch-row label {
+  font-size: 14px;
+  color: var(--text);
+}
+
+.hint {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-muted);
 }
 </style>

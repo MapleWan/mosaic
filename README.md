@@ -11,6 +11,7 @@
 | 后端 | NestJS 12（ESM）+ zod 校验 |
 | 数据 | PostgreSQL 16（pgvector + zhparser + pg_trgm）+ Prisma 7（driver adapter） |
 | 对象存储 | RustFS（S3 兼容，经 API 代理读图，不暴露浏览器） |
+| 智能体 | LangGraph `StateGraph` + LangChain（均在 apps/api 内），会话记忆由 PostgresSaver 承载；默认关闭，后台手动开启 |
 | 工程 | pnpm workspace monorepo，TypeScript 6 |
 
 ## 目录结构
@@ -21,7 +22,7 @@ maple/
 ├─ apps/api/            NestJS REST API + Prisma schema / migrations / seed + Dockerfile
 ├─ packages/shared/     前后端共享的 zod schema、类型与常量（唯一契约来源）
 ├─ docker/postgres/     自建 PG 镜像（pgvector + zhparser/SCWS）与 init/00-extensions.sql
-├─ docs/                requirements.md（需求文档）、deploy.md（云服务器部署指南）与 screenshots/（界面截图）
+├─ docs/                requirements.md（需求）、database.md（表设计）、agents.md（智能体）、deploy.md（部署）与 screenshots/
 ├─ scripts/verify-api.sh  交付级 API 端到端冒烟脚本（见「验收与冒烟」）
 ├─ docker-compose.yml   postgres / db-init / rustfs / seed / api / web 六服务
 └─ pnpm-workspace.yaml
@@ -162,6 +163,11 @@ RustFS 的控制台端口 **始终映射**，但控制台进程由 `RUSTFS_CONSO
 
 云服务器部署（选型、环境准备、首次部署、验证、备份、故障排查）见 **[docs/deploy.md](docs/deploy.md)**。
 
+智能体是可选能力，**部署完不会自动开放**：总开关在管理后台「站点设置 → 智能体」
+（`site_settings.agents_enabled`，迁移默认 `false`），关掉时 `/api/agents/*` 一律 404，
+顶栏入口与右下角浮层同时消失。开启后还需要用户自己在「设置 → AI 模型」里配好默认聊天模型。
+设计与扩展指南见 **[docs/agents.md](docs/agents.md)**，预算与连接池见 `docs/deploy.md` 4.5。
+
 **暴露面**：API 只监听 `127.0.0.1:3001`（compose 端口映射）或内网地址，不直接暴露公网；对外只有 web 容器的 `3000`。
 
 **一个必须知道的事实**：Next 的 rewrites 代理（httpxy，未开启 `xfwd`）**不会追加**真实客户端 IP，客户端自带的 `X-Forwarded-For` 会原样透传给 API。也就是说，在整栈 compose 形态下 API **拿不到可信的客户端 IP**。
@@ -171,6 +177,7 @@ RustFS 的控制台端口 **始终映射**，但控制台进程由 `RUSTFS_CONSO
 | 接口 | 限流键 | 额度 |
 |---|---|---|
 | `POST /api/auth/login` | `username`（trim + lowercase，缺省退化为常量桶） | 5 / 60s |
+| `POST /api/agents/chat` | `viewer.user.id`（智能体本来就必须登录，身份不可伪造） | 10 / 60s |
 | `POST /api/share/:token/unlock` | `token` | 10 / 60s |
 | `GET /api/images/:id`、`GET /api/share/:token/images/:imageId` | — | 豁免全局限流 |
 | `GET /api/health` | — | 豁免全局限流 |

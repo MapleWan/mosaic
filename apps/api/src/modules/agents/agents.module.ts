@@ -1,0 +1,36 @@
+import { Module } from '@nestjs/common';
+import { JournalModule } from '../journal/journal.module.js';
+import { LlmModule } from '../llm/llm.module.js';
+import { SettingsModule } from '../settings/settings.module.js';
+import { AgentsController } from './agents.controller.js';
+import { AgentsEnabledGuard } from './agents-enabled.guard.js';
+import { AgentsService } from './agents.service.js';
+import { AgentContextFactory } from './runtime/agent-context.js';
+import { AgentRunner } from './runtime/agent-runner.js';
+import { AuditService } from './runtime/audit.service.js';
+import { AgentCheckpointerService } from './runtime/checkpointer.js';
+import { ProposalExecutor } from './runtime/proposal-executor.js';
+
+/**
+ * 智能体模块。
+ *
+ * 依赖方向是单向的：`llm` 提供模型工厂（ agents 永远不碰 apiKeyCipher ），
+ * `journal` 提供领域服务（工具复用同一套归属收窄逻辑，不另开数据访问路径），
+ * `settings` 提供站点总开关。本模块不导出任何东西 —— 它是这条依赖链的叶子。
+ *
+ * `PrismaService` 来自全局的 PrismaModule，不必在此声明。
+ */
+@Module({
+  imports: [LlmModule, JournalModule, SettingsModule],
+  controllers: [AgentsController],
+  providers: [
+    AgentsService,
+    AgentsEnabledGuard,
+    AgentRunner,
+    AuditService,
+    AgentCheckpointerService,
+    AgentContextFactory,
+    ProposalExecutor,
+  ],
+})
+export class AgentsModule {}

@@ -76,6 +76,20 @@ type LlmModelConfigRecord = Prisma.LlmModelConfigGetPayload<{
 }>;
 
 /**
+ * 运行期凭据：只在进程内从 Service 流向 SDK。
+ * apiKey 是明文，调用方不得写日志、不得回显、不得存进任何持久化结构。
+ */
+export type ResolvedLlmCredentials = {
+  id: string;
+  provider: LlmProvider;
+  baseUrl: string;
+  apiKey: string;
+  modelId: string;
+  reasoningEffort: LlmReasoningEffort;
+  contextWindow: number;
+};
+
+/**
  * 用户级 LLM 模型配置。
  *
  * 安全约定：
@@ -425,6 +439,81 @@ export class LlmModelConfigService {
         : null,
       sentReasoningEffort,
     };
+  }
+
+  /**
+   * 供其他模块（当前是 agents）在运行期取一份可直接调用的凭据。
+   *
+   * 为什么不给它加 HTTP 端点：明文 Key 一旦能被接口读到，就等于把用户凭据变成了
+   * 一个可跨站拉取的目标。所以它只作为服务间内部方法存在，返回值绝不进任何 DTO。
+   *
+   * 回落顺序刻意保守：显式指定 id → 用户的 isDefault 配置 → 503 引导去配置。
+   * 不自动挑「最近更新的那一条」，否则用户改过默认项后行为会很难以解释。
+   */
+  async resolveRuntimeCredentials(
+    userId: string,
+    modelConfigId?: string,
+  ): Promise<ResolvedLlmCredentials> {
+    const select = LLM_MODEL_CONFIG_SELECT;
+
+    let row: LlmModelConfigRecord | null = null;
+    if (modelConfigId) {
+      // 指向他人配置与指向不存在的配置同构返回 404，不泄露该 ID 是否存在
+      row = await this.prisma.llmModelConfig.findFirst({ where: { id: modelConfigId, userId }, select });
+      if (!row) throw this.notFound();
+    } else {
+      row = await this.prisma.llmModelConfig.findFirst({
+        where: { userId, isDefault: true },
+        select,
+      });
+    }
+
+    if (!row) {
+      throw new ServiceUnavailableException({
+        statusCode: 503,
+        code: ErrorCode.AGENT_MODEL_UNAVAILABLE,
+        message: '请先在「设置 → AI 模型」里保存一个模型配置，并设为默认。',
+      });
+    }
+
+    const preset = LLM_PROVIDER_PRESETS[row.provider];
+    const apiKey = row.apiKeyCipher ? this.decryptApiKey(row.apiKeyCipher) : '';
+    if (preset.apiKeyRequired && !apiKey) {
+      throw new ServiceUnavailableException({
+        statusCode: 503,
+        code: ErrorCode.AGENT_MODEL_UNAVAILABLE,
+        message: `模型「${row.displayName || row.modelId}」缺少 ${preset.label} 的 API Key，请在设置里补全`,
+      });
+    }
+
+    return {
+      id: row.id,
+      provider: row.provider,
+      // 运行期再校一次：保存时合法不代表现在仍合法（LLM_ALLOW_PRIVATE_BASE_URL 可能被关掉）
+      baseUrl: this.assertBaseUrlAllowed(normalizeLlmBaseUrl(row.baseUrl)),
+      apiKey,
+      modelId: row.modelId,
+      reasoningEffort: row.reasoningEffort,
+      contextWindow: row.contextWindow,
+    };
+  }
+
+  /**
+   * 只读探测：这个用户当前能不能跑智能体。给 catalog 的可用性判定用。
+   *
+   * 不复用 `resolveRuntimeCredentials()` 再 try/catch：那个方法会把 API Key 解密一次，
+   * 而一个「渲染能力清单」的 GET 不该触发解密，也不该把解密失败的真实原因吞成一个布尔值。
+   * 判定口径与那边保持一致：配置存在 + 该供应商要求 Key 时 Key 已填。
+   */
+  async hasUsableChatModel(userId: string, modelConfigId?: string): Promise<boolean> {
+    const row = await this.prisma.llmModelConfig.findFirst({
+      where: modelConfigId ? { userId, id: modelConfigId } : { userId, isDefault: true },
+      select: { provider: true, apiKeyCipher: true },
+    });
+    if (!row) {
+      return false;
+    }
+    return !LLM_PROVIDER_PRESETS[row.provider].apiKeyRequired || Boolean(row.apiKeyCipher);
   }
 
   /** 上游模型列表请求：超时、重定向、超大体量都要挡住 */

@@ -1,0 +1,137 @@
+import { AGENT_LIMITS } from '@maple/shared';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  BUDGET_STOP_MESSAGE,
+  RunBudget,
+  resolveBudgetConfig,
+  type AgentBudgetConfig,
+} from './budget.js';
+
+const LIMITS: AgentBudgetConfig = {
+  maxSteps: 4,
+  tokenBudget: 1_000,
+  wallClockMs: 10_000,
+  dailyTokenLimit: 5_000,
+};
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('resolveBudgetConfig', () => {
+  it('没有环境变量时与前端展示的 AGENT_LIMITS 同一口径', () => {
+    expect(resolveBudgetConfig({})).toEqual({
+      maxSteps: AGENT_LIMITS.maxSteps,
+      tokenBudget: AGENT_LIMITS.tokenBudget,
+      wallClockMs: AGENT_LIMITS.wallClockMs,
+      dailyTokenLimit: AGENT_LIMITS.dailyTokenLimit,
+    });
+  });
+
+  it('接受合法的收紧值', () => {
+    expect(
+      resolveBudgetConfig({
+        AGENT_MAX_STEPS: '6',
+        AGENT_TOKEN_BUDGET: '40000',
+        AGENT_WALL_CLOCK_MS: '90000',
+        AGENT_DAILY_TOKEN_LIMIT: '300000',
+      }),
+    ).toEqual({ maxSteps: 6, tokenBudget: 40_000, wallClockMs: 90_000, dailyTokenLimit: 300_000 });
+  });
+
+  it('低于硬下限的配置被忽略，宁可保守也不要「没有预算」', () => {
+    const config = resolveBudgetConfig({
+      AGENT_MAX_STEPS: '1',
+      AGENT_TOKEN_BUDGET: '10',
+      AGENT_WALL_CLOCK_MS: '100',
+      AGENT_DAILY_TOKEN_LIMIT: '0',
+    });
+    expect(config).toEqual({
+      maxSteps: AGENT_LIMITS.maxSteps,
+      tokenBudget: AGENT_LIMITS.tokenBudget,
+      wallClockMs: AGENT_LIMITS.wallClockMs,
+      dailyTokenLimit: AGENT_LIMITS.dailyTokenLimit,
+    });
+  });
+
+  it('非整数 / 负数 / 空串一律回落', () => {
+    for (const raw of ['abc', '2.5', '-3', '', ' ']) {
+      expect(resolveBudgetConfig({ AGENT_MAX_STEPS: raw }).maxSteps).toBe(AGENT_LIMITS.maxSteps);
+    }
+  });
+});
+
+describe('RunBudget', () => {
+  it('步数触顶后 reserveStep 返回 false，原因是 steps', () => {
+    const budget = new RunBudget({ ...LIMITS, wallClockMs: 10 ** 12 });
+    expect([budget.reserveStep(), budget.reserveStep(), budget.reserveStep()]).toEqual([true, true, true]);
+    expect(budget.reserveStep()).toBe(false);
+    expect(budget.check()).toBe('steps');
+  });
+
+  it('token 触顶按输入 + 输出合计', () => {
+    const budget = new RunBudget({ ...LIMITS, wallClockMs: 10 ** 12 });
+    budget.reserveStep();
+    budget.addUsage(600, 500);
+    expect(budget.check()).toBe('tokens');
+    expect(budget.snapshot().usedTokens).toBe(1_100);
+  });
+
+  it('墙钟触顶即使 token 很少也停', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-12T00:00:00.000Z'));
+    const budget = new RunBudget(LIMITS);
+    budget.reserveStep();
+    expect(budget.check()).toBeNull();
+    // 越过墙钟预算后，reserveStep 也不该再放行
+    expect(budget.check(Date.now() + LIMITS.wallClockMs + 1)).toBe('wallClock');
+    expect(budget.snapshot(Date.now() + LIMITS.wallClockMs + 1).wallClockMs).toBe(
+      LIMITS.wallClockMs + 1,
+    );
+  });
+
+  it('日配额是跨 run 累计的，且能在开跑之前就把人挡下', () => {
+    const spent = new RunBudget(LIMITS, 5_000);
+    expect(spent.isDailyQuotaExhausted()).toBe(true);
+    expect(spent.check()).toBe('dailyTokens');
+
+    const fresh = new RunBudget(LIMITS, 4_800);
+    expect(fresh.isDailyQuotaExhausted()).toBe(false);
+    fresh.reserveStep();
+    fresh.addUsage(150, 100);
+    expect(fresh.check()).toBe('dailyTokens');
+    expect(fresh.dailyUsedBeforeRun).toBe(4_800);
+  });
+
+  it('首个触顶的原因会被记住，后续更严重的越界不改口', () => {
+    const budget = new RunBudget({ ...LIMITS, maxSteps: 1, wallClockMs: 10 ** 12 });
+    budget.reserveStep();
+    expect(budget.check()).toBe('steps');
+    budget.addUsage(99_999, 99_999);
+    expect(budget.check()).toBe('steps');
+  });
+
+  it('负数与小数用量被截成非负整数，不会把计数带偏', () => {
+    const budget = new RunBudget(LIMITS);
+    budget.addUsage(-500, 10.9);
+    expect(budget.snapshot().usedTokens).toBe(10);
+  });
+
+  it('snapshot 是纯数据，可以直接进 checkpoint', () => {
+    const budget = new RunBudget({ ...LIMITS, wallClockMs: 10 ** 12 });
+    budget.reserveStep();
+    budget.addUsage(120, 30);
+    const snapshot = budget.snapshot();
+    expect(JSON.parse(JSON.stringify(snapshot))).toEqual(snapshot);
+  });
+
+  it('四种停止原因都有面向用户的说法，不出现「预算」这类内部词', () => {
+    expect(Object.keys(BUDGET_STOP_MESSAGE).sort()).toEqual(
+      ['dailyTokens', 'steps', 'tokens', 'wallClock'],
+    );
+    for (const message of Object.values(BUDGET_STOP_MESSAGE)) {
+      expect(message).not.toMatch(/budget|tokenBudget|wallClockMs/i);
+      expect(message.length).toBeGreaterThan(8);
+    }
+  });
+});

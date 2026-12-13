@@ -1,11 +1,15 @@
+import { AGENT_LIMITS } from '@maple/shared';
 import { describe, expect, it } from 'vitest';
 import {
+  AGENT_CHAT_THROTTLE,
+  AGENT_CHAT_THROTTLE_LIMIT,
   DEFAULT_GLOBAL_THROTTLE_LIMIT,
   FALLBACK_THROTTLE_KEY,
   LOGIN_THROTTLE,
   LOGIN_THROTTLE_LIMIT,
   SHARE_UNLOCK_THROTTLE,
   SHARE_UNLOCK_THROTTLE_LIMIT,
+  agentChatThrottleTracker,
   loginThrottleTracker,
   resolveGlobalThrottleLimit,
   shareUnlockThrottleTracker,
@@ -108,6 +112,28 @@ describe('shareUnlockThrottleTracker：按 token 计数，与 IP 无关', () => 
   });
 });
 
+describe('agentChatThrottleTracker：按登录用户计数，与 IP 无关', () => {
+  it('同一用户永远同桶，不同用户不同桶', () => {
+    expect(agentChatThrottleTracker({ viewer: { user: { id: 'u1' } } })).toBe('user:u1');
+    expect(agentChatThrottleTracker({ viewer: { user: { id: 'u2' } } })).toBe('user:u2');
+  });
+
+  it('伪造 X-Forwarded-For / 不同 socket IP 不影响桶', () => {
+    const withSpoofedIp = { viewer: { user: { id: 'u1' } }, ip: '1.2.3.4' };
+    expect(agentChatThrottleTracker(withSpoofedIp)).toBe('user:u1');
+  });
+
+  it('匿名 / 缺 viewer / 空 id → 常量桶（不能靠“不带身份”逃逸）', () => {
+    expect(agentChatThrottleTracker({})).toBe(`user:${FALLBACK_THROTTLE_KEY}`);
+    expect(agentChatThrottleTracker({ viewer: { authenticated: false } })).toBe(
+      `user:${FALLBACK_THROTTLE_KEY}`,
+    );
+    expect(agentChatThrottleTracker({ viewer: { user: { id: '   ' } } })).toBe(
+      `user:${FALLBACK_THROTTLE_KEY}`,
+    );
+  });
+});
+
 describe('路由级限流常量：限额与文档一致', () => {
   it('登录 5 / 60s，分享解锁 10 / 60s，且都带自定义 tracker', () => {
     expect(LOGIN_THROTTLE.default?.limit).toBe(5);
@@ -119,5 +145,11 @@ describe('路由级限流常量：限额与文档一致', () => {
     expect(SHARE_UNLOCK_THROTTLE.default?.ttl).toBe(60_000);
     expect(SHARE_UNLOCK_THROTTLE_LIMIT).toBe(10);
     expect(SHARE_UNLOCK_THROTTLE.default?.getTracker).toBe(shareUnlockThrottleTracker);
+
+    // 智能体对话：10 / 60s / 用户，与共享契约的 AGENT_LIMITS.chatPerMinute 同一个口径
+    expect(AGENT_CHAT_THROTTLE.default?.limit).toBe(10);
+    expect(AGENT_CHAT_THROTTLE.default?.ttl).toBe(60_000);
+    expect(AGENT_CHAT_THROTTLE_LIMIT).toBe(AGENT_LIMITS.chatPerMinute);
+    expect(AGENT_CHAT_THROTTLE.default?.getTracker).toBe(agentChatThrottleTracker);
   });
 });

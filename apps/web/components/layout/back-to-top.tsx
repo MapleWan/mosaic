@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 /** 阅读到一定位置后出现，避免在页首与主要内容争抢注意力。 */
-export function BackToTop() {
+export function BackToTop({ raised = false }: { raised?: boolean }) {
   const [visible, setVisible] = React.useState(false);
 
   React.useEffect(() => {
@@ -32,7 +32,9 @@ export function BackToTop() {
       aria-hidden={!visible}
       onClick={scrollToTop}
       className={cn(
-        "fixed right-4 bottom-5 z-30 rounded-full border-border/70 bg-card/85 px-3 shadow-sm backdrop-blur-md sm:right-6",
+        "fixed right-4 z-30 rounded-full border-border/70 bg-card/85 px-3 shadow-sm backdrop-blur-md sm:right-6",
+        // 右下角已经有智能体浮层按钮时往上让一档，两个按钮不能叠在一起
+        raised ? "bottom-[4.25rem]" : "bottom-5",
         "transition-all duration-[var(--motion-standard)] ease-[var(--ease-maple)]",
         visible ? "opacity-100" : "pointer-events-none opacity-0",
       )}

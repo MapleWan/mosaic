@@ -243,6 +243,68 @@ openssl rand -hex 32   # LLM_CONFIG_SECRET
   `10.x` / `192.168.x` / `169.254.x` 等内网地址（防 SSRF）；
   只有自建本地模型（如 Ollama）时才设为 `true`。
 
+### 4.4 智能体（可选，部署完默认不开放）
+
+智能体（`/agents` 工作台 + 全站右下角浮层）随镜像一起构建，但**不会因为你部署了就出现在站点上**——
+它由一个数据库开关控制，部署后想开就去后台点一下，不想开什么都不用配：
+
+- **总开关**：管理后台 → 站点设置 → 智能体（字段 `site_settings.agents_enabled`，迁移默认 `false`）。
+  关闭时 `/api/agents/*` 9 个端点一律 `404`，主站顶栏入口与右下角浮层同时消失。
+  入口还额外要求「已登录」，匿名访客本来就看不到入口，也不会去打一个必然 401 的接口。
+- **前置条件**：开关打开只解决「让不让你用」，能不能跑起来还取决于模型。
+  用户要在自己的「设置 → AI 模型」里配好一个聊天模型并设为默认（见 4.3），
+  否则发一句话会拿到 `503 AGENT_MODEL_UNAVAILABLE`。智能体**不另建**一套模型配置。
+- **数据库无需手工操作**：5 张 `agent_*` 表与 4 张 LangGraph `checkpoint*` 表都由启动时的
+  `prisma migrate deploy` 建好；运行期代码里不会执行任何 DDL（`PostgresSaver.setup()` 被明确禁用）。
+- 设计与端点细节见 `docs/agents.md`。这一期只交付了骨架 + 主智能体（只读工具），
+  写操作需要用户点「确认」的链路已铺好但没有工具接入。
+
+### 4.5 智能体预算、连接池与反向代理
+
+全部可选，留空即用默认值；`docker-compose.yml` 已把 8 个变量透传给 api 容器。
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `AGENT_MAX_STEPS` | 12 | 单次 run 的图步数上限（硬下限 2） |
+| `AGENT_TOKEN_BUDGET` | 32000 | 单次 run 的 token 总预算，输入 + 输出（硬下限 1000） |
+| `AGENT_WALL_CLOCK_MS` | 60000 | 单次 run 的墙钟上限（硬下限 5000） |
+| `AGENT_DAILY_TOKEN_LIMIT` | 200000 | 每用户每自然日（Asia/Shanghai）的 token 上限（硬下限 1000） |
+| `AGENT_USER_CONCURRENCY` | 2 | 同一用户可同时跑的 run 数 |
+| `AGENT_GLOBAL_CONCURRENCY` | 8 | 全进程可同时跑的 run 数 |
+| `AGENT_BUSY_RETRY_AFTER_SECONDS` | 5 | 撞并发闸门时 `Retry-After` 的秒数 |
+| `AGENT_CHECKPOINT_POOL_MAX` | 5 | checkpoint 专用 pg 池上限，合法区间 1–20 |
+
+- **配置写错不会把功能关掉**：非正整数、空串、低于硬下限的值一律被忽略并回落默认，
+  不存在「调成 0 结果谁都进不来」这种事故。默认值的技术口径见
+  `packages/shared/src/agents.ts` 的 `AGENT_LIMITS`。
+- 每用户每分钟 chat 次数（10）与单条消息长度（8000 字）目前写死在 `AGENT_LIMITS`，
+  刻意不开放为环境变量。
+
+**连接数总账**：一次 chat 会同时用到两个池 —— Prisma 主池（默认 `CPU 核数 × 2 + 1`）与
+`AGENT_CHECKPOINT_POOL_MAX` 这条独立的 pg 池。2 核机型约 `5 + 5 = 10`，加上 web / admin / seed
+与手工 `psql` 会话，仍远在 PostgreSQL 默认 `max_connections=100` 之内。
+要放大并发时请**同时**评估这两个数与 `max_connections`，只调 `AGENT_GLOBAL_CONCURRENCY`
+会得到「排队等连接」而不是「跑得更慢」的诡异现象。
+
+**反向代理不能缓冲 SSE**：`/api/agents/chat` 是逐帧流式响应，被中间层攒齐再发就等于功能坏了。
+站点主链路是「宿主代理 → web:3000 → Next rewrites → api:3001」，
+Next 这一跳**已实测逐帧透传**（`next dev` 与 `next start` 都是），所以只需要管好宿主这一层：
+
+```nginx
+# 宿主 nginx 直接反代 web 的形态
+location /api/agents/ {
+    proxy_pass http://127.0.0.1:3000;
+    proxy_http_version 1.1;
+    proxy_set_header Connection '';
+    proxy_buffering off;          # 应用也发了 X-Accel-Buffering: no，显式写更稳
+    proxy_read_timeout 180s;      # 大于 AGENT_WALL_CLOCK_MS（默认 60s）即可
+}
+```
+
+Caddy 站在前面时对 `Content-Type: text/event-stream` 默认就是即时 flush，一般无需改动；
+只有你显式配过 `flush_interval` 时才需要给这条路径回 `-1`。另外别对 SSE 开 `encode`
+（gzip 会攒块，破坏逐帧到达）。
+
 ---
 
 ## 五、首次部署
@@ -375,7 +437,7 @@ curl -fsS http://127.0.0.1:3000/ | grep -o '<title>[^<]*</title>'
 
 ### 6.1 端到端冒烟
 
-仓库自带 134 项断言的冒烟脚本，可直接对部署实例跑：
+仓库自带 140+ 项断言的冒烟脚本（含智能体阶段 9c），可直接对部署实例跑：
 
 ```bash
 cd /opt/mosaic
@@ -385,6 +447,31 @@ BASE_URL=http://127.0.0.1:3001/api pnpm verify:api
 > 脚本会创建带 `verify-<时间戳>` 前缀的临时数据并在退出时清理。
 > 它读 `.env` 的 `ADMIN_USERNAME` / `ADMIN_PASSWORD`（**不会打印密码**），
 > 并以 `.env` 的 `NEXT_PUBLIC_SITE_URL` 作为 CSRF 的 Origin —— 所以这个值必须填对。
+>
+> 智能体阶段不依赖真实模型：它只断言端点语义（未登录 401、catalog 内容、越权与
+> 不存在同为 404、无可用模型时 503 且**不留 run / 不建会话**、总开关关掉后一律 404），
+> 并在收尾把 `agents_enabled` 还原为原值。跑完不会改变你的开关状态。
+
+### 6.2 流式输出冒烟（只在看得到智能体入口时有意义）
+
+接口返不返 200 只能证明链路通，**证明不了「逐帧到达」**——被代理攒齐再发也是 200。
+所以开一次浏览器实测：
+
+1. 后台打开站点开关，登录一个配好默认模型的站点用户；
+2. 访问 `/agents` 发一句话，打开 DevTools → Network → 选中 `chat` 请求；
+3. 看 Response 是否随时间增长（或 EventStream 标签里的帧逐条出现）。
+   若是等全部内容完成后一次性出现，就是宿主代理在缓冲，回到 4.5 的代理配置。
+
+命令行形态（需要自己带站点用户的 Cookie 与 CSRF 头，适合调试代理）：
+
+```bash
+curl -N -X POST http://127.0.0.1:3001/api/agents/chat \
+  -H 'Content-Type: application/json' -H "X-CSRF-Token: <csrf>" \
+  -H "Cookie: maple_session=<session>; maple_csrf=<csrf>" \
+  --data '{"message":"今天记了什么"}'
+```
+
+> `-N` 关闭 curl 自身缓冲，否则你看到的「一次性吐完」可能是 curl 而不是代理。
 
 ---
 
@@ -574,3 +661,7 @@ blog.example.com {
 | 中文搜索无结果 | 扩展未装 | `docker compose run --rm db-init` 幂等补装 |
 | 页面图片 404 | RustFS 桶为空或凭据不符 | 检查 `.env` 的 `S3_*` 与 `docker compose logs rustfs` |
 | 触发 429 限流 | 未开 `TRUST_PROXY` 时所有访客共用一个桶 | 调大 `THROTTLE_GLOBAL_LIMIT` |
+| 站点上看不到智能体入口 | `site_settings.agents_enabled` 仍为默认 `false`，或未登录 | 后台 → 站点设置 → 智能体 打开（见 4.4） |
+| 发一句话返 `503 AGENT_MODEL_UNAVAILABLE` | 当前用户没有可用的聊天模型 | 去「设置 → AI 模型」配好并设为默认（见 4.3） |
+| 智能体回复不流式、等全部完成才出现 | 宿主代理缓冲了 SSE | 按 4.5 关掉该路径的 `proxy_buffering` / 排除 `encode` |
+| 日志里频繁 `too many connections` | Prisma 主池 + checkpoint 池超出 `max_connections` | 按 4.5 的连接数总账重新分配 |
