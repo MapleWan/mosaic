@@ -34,3 +34,6 @@ test-results/
 
 # 编辑器 / 系统
 .DS_Store
+
+# Qoder IDE 本地数据
+.qoder/
