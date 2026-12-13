@@ -21,7 +21,8 @@ import { cn } from "cn";
  * - 数据只在组件态里维护，每次变更乐观合并服务端返回的 DTO；
  * - 编辑走 700ms 防抖自动保存，与日志面板（today-log-panel）同一套手感；
  * - 「转为待办」复用 POST /journal/todos，day 取服务端给出的今天；
- * - 删除撤销 = 用同样内容重新创建（id 会变，换来零后端成本）。
+ * - 删除撤销 = 用同样内容重新创建（id 会变，换来零后端成本）；
+ * - 墙面质感（.note-wall）+ 胶带 / 图钉装饰都在 CSS 里，姿态同样由 dice 派生。
  */
 
 /** 排序档位：置顶永远在前，与 API 的 orderBy 口径一致 */
@@ -324,19 +325,24 @@ export function NotesWall({
           </p>
         </div>
       ) : (
-        <div className="columns-1 gap-4 md:columns-2 xl:columns-3">
-          {visible.map((note) => (
-            <NoteCard
-              key={note.id}
-              note={note}
-              query={query}
-              onPatch={patchNote}
-              onTogglePin={() => void togglePinned(note)}
-              onChangeColor={(color) => void changeColor(note, color)}
-              onConvert={() => void convertTodo(note)}
-              onRemove={() => void removeNote(note)}
-            />
-          ))}
+        /* 墙面容器：padding 刻意不对称——顶部宽给胶带 / 图钉让位，右缘比左缘
+           松一档，底部留足呼吸位（卡片自带不规则下边距，再收太紧会显得贴边），
+           四边不匀才像随手贴的墙，而不是排版整齐的盒子 */
+        <div className="note-wall pt-7 pr-6 pb-5 pl-5 sm:pt-8 sm:pr-8 sm:pb-6 sm:pl-6">
+          <div className="columns-1 gap-4 md:columns-2 xl:columns-3">
+            {visible.map((note) => (
+              <NoteCard
+                key={note.id}
+                note={note}
+                query={query}
+                onPatch={patchNote}
+                onTogglePin={() => void togglePinned(note)}
+                onChangeColor={(color) => void changeColor(note, color)}
+                onConvert={() => void convertTodo(note)}
+                onRemove={() => void removeNote(note)}
+              />
+            ))}
+          </div>
         </div>
       )}
     </section>
@@ -410,16 +416,33 @@ function NoteCard({
   const statusText =
     status === "saving" ? "保存中…" : status === "saved" ? "已自动保存" : status === "error" ? "保存失败" : null;
 
+  /* 贴墙姿态：置顶 = 图钉；其余按 id 哈希在居中胶带 / 双角胶带 / 单角胶带里三选一，
+     与 scatterFor 同一套 dice，筛选排序后不换贴法 */
+  const tapePose = dice(note.id, 53) % 3;
+
   return (
     <article
       data-note-color={note.color}
+      data-pinned={note.pinned || undefined}
       style={scatterFor(note.id)}
       className={cn(
         "note-paper group relative break-inside-avoid rounded-[calc(var(--radius-lg)-2px)] p-3.5",
         "rotate-[var(--tilt)] hover:rotate-0 group-focus-within:rotate-0",
-        "hover:z-10 hover:-translate-y-0.5 hover:shadow-[var(--glass-shadow)]",
+        "hover:z-10 hover:-translate-y-0.5",
       )}
     >
+      {note.pinned ? (
+        <span aria-hidden className="note-pin" />
+      ) : tapePose === 0 ? (
+        <span aria-hidden className="note-tape" />
+      ) : tapePose === 1 ? (
+        <>
+          <span aria-hidden className="note-tape" data-tape="left" />
+          <span aria-hidden className="note-tape" data-tape="right" />
+        </>
+      ) : (
+        <span aria-hidden className="note-tape" data-tape="left" />
+      )}
       <header className="mb-1.5 flex min-h-6 items-center gap-2 text-xs text-muted-foreground">
         <time dateTime={note.updatedAt}>{formatRelative(note.updatedAt)}</time>
         {note.pinned && (

@@ -886,7 +886,18 @@ html.dark body::after {
      会把色相拽向暖黄的坑见编辑器沉浸式的提交说明）。 */
   .note-paper {
     background-color: color-mix(in srgb, var(--note-hue, var(--muted)) 12%, var(--card));
+    /* 纸面光影：左上受光一层薄高光、底边微微积影，暗示纸不是完全平贴、
+       下缘有一点翘起；配合下面的分层落影，读起来是「贴在墙上」而非「铺在桌上」 */
+    background-image:
+      linear-gradient(168deg, color-mix(in srgb, white 7%, transparent), transparent 48%),
+      radial-gradient(120% 34% at 50% 116%, color-mix(in srgb, var(--foreground) 8%, transparent), transparent 72%);
     border: 1px solid color-mix(in srgb, var(--note-hue, var(--muted)) 38%, var(--border));
+    /* 三层落影：接触层锐而薄 → 中距 → 环境层软而宽，越往下越松，
+       像纸在室内光下投给墙面的影子（半透明一律 srgb 混色） */
+    box-shadow:
+      0 1px 1px color-mix(in srgb, var(--foreground) 7%, transparent),
+      0 5px 12px -6px color-mix(in srgb, var(--foreground) 16%, transparent),
+      0 14px 22px -16px color-mix(in srgb, var(--foreground) 22%, transparent);
     /* Tailwind v4 的 rotate/translate 是独立属性，过渡不能只写 transform；
        rotate 供便笺卡片的随机微倾斜回正用（无倾斜的卡片零开销） */
     transition:
@@ -896,9 +907,39 @@ html.dark body::after {
       rotate var(--motion-standard) var(--ease-maple);
   }
 
+  /* 悬停 / 编辑时「按平揭起」：影子松一档，位移交给 Tailwind 的 hover:-translate-y */
+  .note-paper:hover,
+  .note-paper:focus-within {
+    box-shadow:
+      0 2px 3px color-mix(in srgb, var(--foreground) 8%, transparent),
+      0 10px 20px -8px color-mix(in srgb, var(--foreground) 22%, transparent),
+      0 22px 34px -18px color-mix(in srgb, var(--foreground) 30%, transparent);
+  }
+
+  /* 置顶的便签挂在图钉上：旋转支点移到顶部中心，微倾斜像绕着钉子轻摆 */
+  .note-paper[data-pinned] {
+    transform-origin: 50% 0;
+  }
+
   html.dark .note-paper {
     background-color: color-mix(in srgb, var(--note-hue, var(--muted)) 16%, var(--card));
+    background-image:
+      linear-gradient(168deg, color-mix(in srgb, white 4%, transparent), transparent 48%),
+      radial-gradient(120% 34% at 50% 116%, color-mix(in srgb, black 22%, transparent), transparent 72%);
     border-color: color-mix(in srgb, var(--note-hue, var(--muted)) 45%, var(--border));
+    /* 暗色下 foreground 是浅色，影子不能再用它混，改纯黑 alpha */
+    box-shadow:
+      0 1px 1px rgb(0 0 0 / 0.35),
+      0 5px 12px -6px rgb(0 0 0 / 0.45),
+      0 14px 22px -16px rgb(0 0 0 / 0.5);
+  }
+
+  html.dark .note-paper:hover,
+  html.dark .note-paper:focus-within {
+    box-shadow:
+      0 2px 3px rgb(0 0 0 / 0.4),
+      0 10px 20px -8px rgb(0 0 0 / 0.5),
+      0 22px 34px -18px rgb(0 0 0 / 0.6);
   }
 
   .note-paper[data-note-color="plain"] { --note-hue: var(--muted); }
@@ -926,6 +967,145 @@ html.dark body::after {
   .note-swatch[data-note-color="violet"] { --note-hue: oklch(0.74 0.15 300); }
   .note-swatch[data-note-color="rose"] { --note-hue: oklch(0.76 0.14 15); }
   .note-swatch[data-note-color="moss"] { --note-hue: oklch(0.72 0.12 135); }
+
+  /* 便笺墙面：比页面深一档的抹灰墙，细颗粒噪点 + 顶部受光 + 内凹暗角，
+     给便签一个「贴上去」的载体。卡片自身的随机倾斜 / 边距不变，墙只当背景。
+     噪点复用氛围层同一张 SVG，铺得更细一档；半透明一律 srgb 混色。 */
+  .note-wall {
+    position: relative;
+    border-radius: var(--radius-xl);
+    border: 1px solid color-mix(in srgb, var(--foreground) 7%, transparent);
+    background-color: color-mix(in srgb, var(--muted) 42%, var(--background));
+    background-image: linear-gradient(180deg, color-mix(in srgb, var(--card) 60%, transparent), transparent 20rem);
+    box-shadow:
+      inset 0 1px 0 0 color-mix(in srgb, var(--card) 75%, transparent),
+      inset 0 2px 16px color-mix(in srgb, var(--foreground) 5%, transparent);
+  }
+
+  .note-wall::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0.4;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.86' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+    background-size: 120px 120px;
+    mix-blend-mode: multiply;
+  }
+
+  html.dark .note-wall {
+    border-color: rgb(255 255 255 / 0.08);
+  }
+
+  html.dark .note-wall::before {
+    mix-blend-mode: screen;
+    opacity: 0.25;
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    .note-wall::before {
+      display: none;
+    }
+  }
+
+  /* 胶带：一条半透明和纸胶带——暖白纸色透出底下纸色，横向细纤维噪点
+     （代替硬竖纹），短边细碎手撕口。关键：clip-path 会把 box-shadow 一并裁掉，
+     落影必须用 filter: drop-shadow（裁剪后才应用），否则胶带像贴死的塑料片。
+     居中 / 双角 / 单角三种姿态由 id 哈希派生（见 notes-wall 的 dice），
+     排序筛选后同一张卡不换贴法；纯装饰不拦截点击。 */
+  .note-tape {
+    position: absolute;
+    z-index: 1;
+    pointer-events: none;
+    width: 4.75rem;
+    height: 1.15rem;
+    top: -0.55rem;
+    left: 50%;
+    translate: -50% 0;
+    rotate: -2deg;
+    background-color: color-mix(in srgb, oklch(0.95 0.03 85) 62%, transparent);
+    background-image:
+      linear-gradient(180deg, rgb(255 255 255 / 0.35), rgb(255 255 255 / 0.08) 45%, rgb(0 0 0 / 0.05)),
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.012 0.4' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.05 0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23f)'/%3E%3C/svg%3E");
+    background-size: auto, 120px 120px;
+    filter: drop-shadow(0 1px 1px color-mix(in srgb, var(--foreground) 18%, transparent));
+    clip-path: polygon(
+      1% 0%, 99% 1.5%,
+      100% 9%, 99.2% 24%, 100% 41%, 99.1% 58%, 100% 76%, 98.8% 100%,
+      1.2% 98.5%, 0% 89%, 0.9% 71%, 0% 53%, 1% 35%, 0% 17%
+    );
+  }
+
+  .note-tape[data-tape="left"],
+  .note-tape[data-tape="right"] {
+    width: 3.1rem;
+    top: -0.5rem;
+  }
+
+  .note-tape[data-tape="left"] {
+    left: -0.8rem;
+    translate: 0 0;
+    rotate: -40deg;
+  }
+
+  .note-tape[data-tape="right"] {
+    left: auto;
+    right: -0.8rem;
+    translate: 0 0;
+    rotate: 43deg;
+  }
+
+  html.dark .note-tape {
+    background-color: color-mix(in srgb, var(--foreground) 13%, transparent);
+    background-image:
+      linear-gradient(180deg, rgb(255 255 255 / 0.16), rgb(255 255 255 / 0.04) 45%, rgb(0 0 0 / 0.14)),
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.012 0.4' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.05 0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23f)'/%3E%3C/svg%3E");
+    filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.45));
+  }
+
+  /* 图钉（置顶便签专用）：钉头径向高光 + 双层投影，颜色跟纸色混一点主题色，
+     素白纸回落 primary，保证在墙上醒目 */
+  .note-pin {
+    position: absolute;
+    z-index: 1;
+    pointer-events: none;
+    top: -0.45rem;
+    left: 50%;
+    translate: -50% 0;
+    width: 0.95rem;
+    height: 0.95rem;
+    border-radius: 9999px;
+    --pin-color: color-mix(in srgb, var(--note-hue, var(--primary)) 55%, var(--primary));
+    background: radial-gradient(
+      circle at 32% 28%,
+      color-mix(in srgb, white 70%, var(--pin-color)) 0 16%,
+      var(--pin-color) 52%,
+      color-mix(in srgb, black 26%, var(--pin-color)) 100%
+    );
+    box-shadow:
+      0 2px 3px color-mix(in srgb, var(--foreground) 30%, transparent),
+      0 6px 9px -4px color-mix(in srgb, var(--foreground) 30%, transparent);
+  }
+
+  /* 钉针落在纸上的一小段影子，暗示钉子真的「钉穿」了纸 */
+  .note-pin::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 82%;
+    width: 0.24rem;
+    height: 0.5rem;
+    translate: -50% 0;
+    border-radius: 9999px;
+    background: linear-gradient(180deg, color-mix(in srgb, var(--foreground) 28%, transparent), transparent);
+  }
+
+  html.dark .note-pin {
+    box-shadow:
+      0 2px 3px rgb(0 0 0 / 0.5),
+      0 6px 9px -4px rgb(0 0 0 / 0.5);
+  }
 
   /* 玻璃文字（标题渐变光泽） */
   .glass-title {
