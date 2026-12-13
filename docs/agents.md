@@ -265,13 +265,16 @@ catalog、模型可见工具集、审计、提案执行器都会自动跟上，*
 
 ## 十、配置
 
-环境变量（`AGENT_*`，全部可选，留空即用 `AGENT_LIMITS` 默认值）与 docker-compose 透传见
-`docs/deploy.md` 4.5 与 `.env.example`。要点：
+环境变量（`AGENT_*`，全部可选）现在只是「引导默认值」：管理后台的站点级配置（`site_settings.agent_*`）
+会覆盖它们，且每次 run 开始时读库、改完即生效。优先级：**用户值 → 站点值（DB）→ env → `AGENT_LIMITS` 默认**。
+详见 `docs/deploy.md` 4.5 与 `.env.example`。要点：
 
 - 越界值一律回落，不会把闸门调成 0 让谁都进不来；
-- 硬下限见 `runtime/budget.ts` 的 `FLOOR`（宁可保守也不要「没有预算」）；
+- 硬下限与合法区间见 `packages/shared/src/agents.ts` 的 `AGENT_SETTING_BOUNDS`（宁可保守也不要「没有预算」）；
+- `tokenBudget` / `dailyTokenLimit` 开放给用户在自己的「设置 → AI → 智能体额度」收紧（`users.agent_*` 两列），
+  生效值 = clamp(用户值 ?? 站点上限, 硬下限, 站点上限)；其余项只有站点级；
 - `AGENT_CHECKPOINT_POOL_MAX` 是**独立于 Prisma 主池**的 pg 池上限（默认 5，合法区间 1–20），
-  连接数总账见 `docs/deploy.md` 4.5。
+  进程内容量不可热改，保持纯 env；连接数总账见 `docs/deploy.md` 4.5。
 
 ---
 

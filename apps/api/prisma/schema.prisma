@@ -93,6 +93,11 @@ model User {
   /// 管理员重置密码后置 true：用户必须自行设置新密码（前端弹出不可关闭的改密弹窗）
   mustChangePassword Boolean @default(false) @map("must_change_password")
 
+  /// 用户级智能体 token 预算（BYO Key，费用自担）；null = 未自定义，跟随站点默认（= 站点上限）
+  /// 生效值 = clamp(本字段 ?? cap, 硬下限, cap)，超限写入时由接口拒绝
+  agentTokenBudget    Int? @map("agent_token_budget")
+  agentDailyTokenLimit Int? @map("agent_daily_token_limit")
+
   // 该索引最初由 20261208103000 的手写 SQL 创建，但当时没有在 schema 里声明，
   // 导致 20261212021708 被 migrate dev 判为漂移并自动 drop；此处补上声明，与迁移历史保持一致。
   @@index([defaultSpaceId])
@@ -315,6 +320,15 @@ model SiteSetting {
   socialLinks     Json     @default("[]") @map("social_links")
   /// 智能体总开关：false 时 /api/agents/* 全部 404，前端入口与浮层不渲染
   agentsEnabled   Boolean  @default(false) @map("agents_enabled")
+  /// 站点级智能体预算与闸门：null = 未自定义，回落 AGENT_* 环境变量，再回落 AGENT_LIMITS 默认。
+  /// tokenBudget / dailyTokenLimit 两项的语义是「站点天花板」：既是用户未设置时的默认，也是用户可自定义值的上限。
+  agentMaxSteps               Int? @map("agent_max_steps")
+  agentWallClockMs            Int? @map("agent_wall_clock_ms")
+  agentUserConcurrency        Int? @map("agent_user_concurrency")
+  agentGlobalConcurrency      Int? @map("agent_global_concurrency")
+  agentBusyRetryAfterSeconds  Int? @map("agent_busy_retry_after_seconds")
+  agentTokenBudgetCap         Int? @map("agent_token_budget_cap")
+  agentDailyTokenLimitCap     Int? @map("agent_daily_token_limit_cap")
   updatedAt       DateTime @updatedAt @map("updated_at")
 
   avatarImage Image? @relation("SiteAvatar", fields: [avatarImageId], references: [id], onDelete: SetNull)

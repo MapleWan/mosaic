@@ -652,6 +652,8 @@ erDiagram
 | `avatar_image_id` | text | FK → `images.id`，SET NULL | 头像 |
 | `default_space_id` | text | FK → `spaces.id`，SET NULL | 首页视图为 `space` 时打开的空间 |
 | `home_view` | HomeView | default `site` | 首页默认视图 |
+| `agent_token_budget` | int | null | 用户自定义的单次 run token 预算；null = 跟随站点默认（= 站点上限），生效值受 `[硬下限, 站点上限]` clamp |
+| `agent_daily_token_limit` | int | null | 用户自定义的每日 token 额度，口径同上 |
 
 ### 4.2 `sessions` / `admin_sessions` — 登录会话
 
@@ -780,6 +782,8 @@ erDiagram
 | `about_md` | text | default `''` |
 | `avatar_image_id` | text | FK → `images.id`，SET NULL |
 | `social_links` | jsonb | default `[]` |
+| `agents_enabled` | boolean | default `false`，智能体总开关 |
+| `agent_max_steps` … `agent_daily_token_limit_cap` | int | null | 智能体站点级预算/闸门覆盖共 7 列（`agent_max_steps`、`agent_wall_clock_ms`、`agent_user_concurrency`、`agent_global_concurrency`、`agent_busy_retry_after_seconds`、`agent_token_budget_cap`、`agent_daily_token_limit_cap`）；null = 回落 `AGENT_*` 环境变量；两个 cap 列同时是用户自定义值的天花板 |
 | `updated_at` | datetime | `@updatedAt` |
 
 ### 4.12 `daily_entries` — 每日记录
@@ -1011,6 +1015,7 @@ system prompt 与工具集**故意不落库**：可版本控制、可 review，�
 | `20261212080301_agent_run_answer` | `agent_runs` 增加 `answer`（会话回放的正文源，不再去解 checkpoint JSON） |
 | `20261212103000_embedding_model_configs` | 建 `embedding_model_configs` 表（含 `dimensions` / `max_input_tokens`）与两个索引 |
 | `20261212113000_restore_users_default_space_id_idx` | `CREATE INDEX IF NOT EXISTS` 恢复 `users_default_space_id_idx` |
+| `20261213090000_agent_budget_settings` | `users` 增加 `agent_token_budget` / `agent_daily_token_limit`；`site_settings` 增加 7 个 `agent_*` 覆盖列；全部可空 Int、无新增索引 |
 
 迁移约定：
 

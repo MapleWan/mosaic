@@ -1,10 +1,12 @@
 import { AGENT_LIMITS } from '@maple/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  applyUserBudgetOverrides,
   BUDGET_STOP_MESSAGE,
   RunBudget,
   resolveBudgetConfig,
   type AgentBudgetConfig,
+  type AgentSiteLimits,
 } from './budget.js';
 
 const LIMITS: AgentBudgetConfig = {
@@ -58,6 +60,55 @@ describe('resolveBudgetConfig', () => {
     for (const raw of ['abc', '2.5', '-3', '', ' ']) {
       expect(resolveBudgetConfig({ AGENT_MAX_STEPS: raw }).maxSteps).toBe(AGENT_LIMITS.maxSteps);
     }
+  });
+
+  it('高于防呆上限的 env 也被忽略：配置写错不会把预算变成天文数字', () => {
+    expect(resolveBudgetConfig({ AGENT_TOKEN_BUDGET: '999999999' }).tokenBudget).toBe(
+      AGENT_LIMITS.tokenBudget,
+    );
+  });
+});
+
+describe('applyUserBudgetOverrides', () => {
+  const SITE: AgentSiteLimits = {
+    maxSteps: 12,
+    wallClockMs: 60_000,
+    userConcurrency: 2,
+    globalConcurrency: 8,
+    busyRetryAfterSeconds: 5,
+    tokenBudgetCap: 32_000,
+    dailyTokenLimitCap: 200_000,
+  };
+
+  it('用户未设置时跟随站点默认（= 上限）', () => {
+    expect(applyUserBudgetOverrides(SITE, { tokenBudget: null, dailyTokenLimit: null })).toEqual({
+      maxSteps: 12,
+      wallClockMs: 60_000,
+      tokenBudget: 32_000,
+      dailyTokenLimit: 200_000,
+    });
+  });
+
+  it('用户只能收紧：步数与墙钟始终用站点值', () => {
+    const merged = applyUserBudgetOverrides(SITE, {
+      tokenBudget: 8_000,
+      dailyTokenLimit: 50_000,
+    });
+    expect(merged.tokenBudget).toBe(8_000);
+    expect(merged.dailyTokenLimit).toBe(50_000);
+    expect(merged.maxSteps).toBe(SITE.maxSteps);
+    expect(merged.wallClockMs).toBe(SITE.wallClockMs);
+  });
+
+  it('站点上限被调低后，历史用户值以当次 cap 为准；脏数据不会击穿硬下限', () => {
+    const stale = applyUserBudgetOverrides({ ...SITE, tokenBudgetCap: 16_000 }, {
+      tokenBudget: 32_000,
+      dailyTokenLimit: null,
+    });
+    expect(stale.tokenBudget).toBe(16_000);
+    const dirty = applyUserBudgetOverrides(SITE, { tokenBudget: 1, dailyTokenLimit: 0 });
+    expect(dirty.tokenBudget).toBe(1_000);
+    expect(dirty.dailyTokenLimit).toBe(1_000);
   });
 });
 

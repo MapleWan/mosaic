@@ -9,6 +9,7 @@ import {
 } from '@maple/shared';
 import { PrismaService } from '../../../common/prisma/prisma.service.js';
 import { ChatModelFactory } from '../../llm/chat-model.factory.js';
+import { SettingsService } from '../../settings/settings.service.js';
 import { DIRECT_AGENT } from '../registry/index.js';
 import { buildSupervisorGraph } from '../graph/supervisor.graph.js';
 import type { SupervisorStateType } from '../graph/supervisor.state.js';
@@ -16,7 +17,13 @@ import type { ProposalRecorder, SupervisorRunDeps } from '../graph/deps.js';
 import { AuditService, type RunAuditRecorder } from './audit.service.js';
 import { AgentCheckpointerService } from './checkpointer.js';
 import { AgentContextFactory } from './agent-context.js';
-import { resolveBudgetConfig, RunBudget, type BudgetSnapshot } from './budget.js';
+import {
+  applyUserBudgetOverrides,
+  RunBudget,
+  type AgentBudgetConfig,
+  type AgentSiteLimits,
+  type BudgetSnapshot,
+} from './budget.js';
 import { AgentConcurrencyLimiter } from './concurrency.js';
 import { previewText } from './preview.js';
 import { ProposalExecutor } from './proposal-executor.js';
@@ -36,7 +43,6 @@ import { ProposalExecutor } from './proposal-executor.js';
 export class AgentRunner {
   private readonly logger = new Logger(AgentRunner.name);
   private readonly limiter = new AgentConcurrencyLimiter();
-  private readonly budgetConfig = resolveBudgetConfig();
   /**
    * 本进程内正在跑的 run。取消要靠它，但它同时是「这个 run 已经结束」的证据：
    * 收尾时必须删掉，否则 `POST /runs/:id/cancel` 会对一条早就落库的 run 再 abort 一次。
@@ -50,15 +56,31 @@ export class AgentRunner {
     private readonly contexts: AgentContextFactory,
     private readonly checkpointer: AgentCheckpointerService,
     private readonly proposals: ProposalExecutor,
+    private readonly settings: SettingsService,
   ) {}
-
-  /** 生效中的预算配置，catalog 与排障共用一个口径 */
-  get limits() {
-    return this.budgetConfig;
-  }
 
   get concurrency() {
     return this.limiter.snapshot();
+  }
+
+  /**
+   * 某用户当前生效的 run 预算：站点（DB → env → 默认）+ 用户自定义 clamp。
+   * catalog / usage / 开跑前的闸门都走这里，保证前后端看到的是同一个口径。
+   */
+  async effectiveBudget(userId: string): Promise<AgentBudgetConfig> {
+    const site = await this.settings.getAgentRuntimeLimits();
+    return this.budgetFor(userId, site);
+  }
+
+  private async budgetFor(userId: string, site: AgentSiteLimits): Promise<AgentBudgetConfig> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { agentTokenBudget: true, agentDailyTokenLimit: true },
+    });
+    return applyUserBudgetOverrides(site, {
+      tokenBudget: user?.agentTokenBudget ?? null,
+      dailyTokenLimit: user?.agentDailyTokenLimit ?? null,
+    });
   }
 
   /**
@@ -86,7 +108,13 @@ export class AgentRunner {
     }
     const userId = viewerUser.id;
 
-    const acquired = this.limiter.tryAcquire(userId);
+    // 并发闸门阈值已入库（管理后台可改），每次开跑前读当前生效值，改完下一个请求就生效
+    const site = await this.settings.getAgentRuntimeLimits();
+    const acquired = this.limiter.tryAcquire(userId, {
+      userConcurrency: site.userConcurrency,
+      globalConcurrency: site.globalConcurrency,
+      retryAfterSeconds: site.busyRetryAfterSeconds,
+    });
     if (!acquired.acquired) {
       throw new AgentBusyError(acquired.reason, acquired.retryAfterSeconds);
     }
@@ -102,7 +130,7 @@ export class AgentRunner {
     }
 
     try {
-      await this.runGuarded(request, userId, controller);
+      await this.runGuarded(request, userId, controller, site);
     } finally {
       request.signal.removeEventListener('abort', relayAbort);
       acquired.lease.release();
@@ -113,10 +141,14 @@ export class AgentRunner {
     request: AgentRunRequest,
     userId: string,
     controller: AbortController,
+    site: AgentSiteLimits,
   ): Promise<void> {
     const signal = controller.signal;
-    const daily = await this.audit.sumDailyUsage(userId);
-    const budget = new RunBudget(this.budgetConfig, daily.tokensIn + daily.tokensOut);
+    const [daily, budgetConfig] = await Promise.all([
+      this.audit.sumDailyUsage(userId),
+      this.budgetFor(userId, site),
+    ]);
+    const budget = new RunBudget(budgetConfig, daily.tokensIn + daily.tokensOut);
     if (budget.isDailyQuotaExhausted()) {
       throw new HttpException(
         {
@@ -228,7 +260,8 @@ export class AgentRunner {
           // thread_id = conversationId：会话记忆的唯一锚点，也因此必须校验归属后才能用它
           configurable: { thread_id: conversationId },
           streamMode: ['values', 'custom'],
-          recursionLimit: this.budgetConfig.maxSteps + 10,
+          // 图层面的防死循环红线：比业务预算宽一档，让 RunBudget 先触顶给出可读文案
+          recursionLimit: budget.limitsSnapshot.maxSteps + 10,
           signal,
         },
       );

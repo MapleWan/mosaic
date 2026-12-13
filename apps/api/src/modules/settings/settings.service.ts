@@ -2,6 +2,8 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import {
   ErrorCode,
   SocialLinkSchema,
+  type AdminSiteSettingsDto,
+  type AdminUpdateSiteSettingsInput,
   type SiteSettingsDto,
   type SitemapEntry,
   type SocialLinkDto,
@@ -9,6 +11,8 @@ import {
 } from '@maple/shared';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { PostAccessService } from '../../common/visibility/post-access.service.js';
+import { resolveAgentEnvDefaults } from '../../common/config/agent-defaults.js';
+import type { AgentSiteLimits } from '../agents/runtime/budget.js';
 
 /** site_settings 单行记录主键固定为 'site' */
 const SITE_SETTING_ID = 'site';
@@ -20,6 +24,13 @@ export interface SiteSettingRow {
   avatarImageId: string | null;
   socialLinks: unknown;
   agentsEnabled: boolean;
+  agentMaxSteps: number | null;
+  agentWallClockMs: number | null;
+  agentUserConcurrency: number | null;
+  agentGlobalConcurrency: number | null;
+  agentBusyRetryAfterSeconds: number | null;
+  agentTokenBudgetCap: number | null;
+  agentDailyTokenLimitCap: number | null;
 }
 
 export interface AboutDto {
@@ -86,6 +97,70 @@ export class SettingsService {
       select: { agentsEnabled: true },
     });
     return row?.agentsEnabled ?? false;
+  }
+
+  /**
+   * 站点级智能体预算与闸门的生效值：DB 自定义 → AGENT_* 环境变量 → AGENT_LIMITS 默认。
+   *
+   * 同样只读不 ensureRow：每次 run 开跑前都会被查，缺行时全量回落 env 默认即可。
+   * tokenBudgetCap / dailyTokenLimitCap 的语义是天花板：用户未设置时的默认 + 可自定义值的上限。
+   */
+  async getAgentRuntimeLimits(): Promise<AgentSiteLimits> {
+    const row = await this.prisma.siteSetting.findUnique({
+      where: { id: SITE_SETTING_ID },
+      select: AGENT_LIMITS_SELECT,
+    });
+    return this.mergeAgentLimits(row);
+  }
+
+  /** 后台读取：公开字段 + 自定义原值 + 当前生效值（供 placeholder） */
+  async getAdminSettings(): Promise<AdminSiteSettingsDto> {
+    const row = await this.ensureRow();
+    return {
+      ...this.toDto(row),
+      agentLimits: {
+        maxSteps: row.agentMaxSteps,
+        wallClockMs: row.agentWallClockMs,
+        userConcurrency: row.agentUserConcurrency,
+        globalConcurrency: row.agentGlobalConcurrency,
+        busyRetryAfterSeconds: row.agentBusyRetryAfterSeconds,
+        tokenBudgetCap: row.agentTokenBudgetCap,
+        dailyTokenLimitCap: row.agentDailyTokenLimitCap,
+      },
+      agentDefaults: this.mergeAgentLimits(row),
+    };
+  }
+
+  /** 后台更新：基础字段沿用公开口径，agentLimits 按键增量写（undefined 跳过，null 清除自定义） */
+  async updateAdminSettings(input: AdminUpdateSiteSettingsInput): Promise<AdminSiteSettingsDto> {
+    if (input.agentLimits !== undefined) {
+      const limits = input.agentLimits;
+      // 先就地校验区间：zod 已保证 min/max，这里只补「0 个字段也没关系」的空补丁语义
+      const data: Record<string, number | null> = {};
+      if (limits.maxSteps !== undefined) data.agentMaxSteps = limits.maxSteps;
+      if (limits.wallClockMs !== undefined) data.agentWallClockMs = limits.wallClockMs;
+      if (limits.userConcurrency !== undefined) data.agentUserConcurrency = limits.userConcurrency;
+      if (limits.globalConcurrency !== undefined) data.agentGlobalConcurrency = limits.globalConcurrency;
+      if (limits.busyRetryAfterSeconds !== undefined) {
+        data.agentBusyRetryAfterSeconds = limits.busyRetryAfterSeconds;
+      }
+      if (limits.tokenBudgetCap !== undefined) data.agentTokenBudgetCap = limits.tokenBudgetCap;
+      if (limits.dailyTokenLimitCap !== undefined) data.agentDailyTokenLimitCap = limits.dailyTokenLimitCap;
+      if (Object.keys(data).length > 0) {
+        await this.prisma.siteSetting.upsert({
+          where: { id: SITE_SETTING_ID },
+          update: data,
+          create: { id: SITE_SETTING_ID, ...data },
+        });
+      }
+    }
+    // 基础字段交给公开口径的 updateSettings 写，写完后统一从库里重组 DTO
+    const rest: UpdateSiteSettingsInput = { ...input };
+    delete (rest as { agentLimits?: unknown }).agentLimits;
+    if (Object.keys(rest).length > 0) {
+      await this.updateSettings(rest);
+    }
+    return this.getAdminSettings();
   }
 
   async getAbout(): Promise<AboutDto> {
@@ -158,6 +233,28 @@ export class SettingsService {
     }
   }
 
+  /** DB 原值 → env 引导值 → AGENT_LIMITS 默认，逐字段兜底 */
+  private mergeAgentLimits(row: {
+    agentMaxSteps: number | null;
+    agentWallClockMs: number | null;
+    agentUserConcurrency: number | null;
+    agentGlobalConcurrency: number | null;
+    agentBusyRetryAfterSeconds: number | null;
+    agentTokenBudgetCap: number | null;
+    agentDailyTokenLimitCap: number | null;
+  } | null): AgentSiteLimits {
+    const env = resolveAgentEnvDefaults();
+    return {
+      maxSteps: row?.agentMaxSteps ?? env.maxSteps,
+      wallClockMs: row?.agentWallClockMs ?? env.wallClockMs,
+      userConcurrency: row?.agentUserConcurrency ?? env.userConcurrency,
+      globalConcurrency: row?.agentGlobalConcurrency ?? env.globalConcurrency,
+      busyRetryAfterSeconds: row?.agentBusyRetryAfterSeconds ?? env.busyRetryAfterSeconds,
+      tokenBudgetCap: row?.agentTokenBudgetCap ?? env.tokenBudgetCap,
+      dailyTokenLimitCap: row?.agentDailyTokenLimitCap ?? env.dailyTokenLimitCap,
+    };
+  }
+
   private toDto(row: SiteSettingRow): SiteSettingsDto {
     return {
       siteTitle: row.siteTitle,
@@ -177,6 +274,24 @@ const SELECT_ROW = {
   avatarImageId: true,
   socialLinks: true,
   agentsEnabled: true,
+  agentMaxSteps: true,
+  agentWallClockMs: true,
+  agentUserConcurrency: true,
+  agentGlobalConcurrency: true,
+  agentBusyRetryAfterSeconds: true,
+  agentTokenBudgetCap: true,
+  agentDailyTokenLimitCap: true,
+} as const;
+
+/** 预算/闸门字段的独立 select：守卫与 run 热路径不需要拉 aboutMd 这种大字段 */
+const AGENT_LIMITS_SELECT = {
+  agentMaxSteps: true,
+  agentWallClockMs: true,
+  agentUserConcurrency: true,
+  agentGlobalConcurrency: true,
+  agentBusyRetryAfterSeconds: true,
+  agentTokenBudgetCap: true,
+  agentDailyTokenLimitCap: true,
 } as const;
 
 /** social_links 是 jsonb，读出来先校验再用，脏数据降级为空数组 */

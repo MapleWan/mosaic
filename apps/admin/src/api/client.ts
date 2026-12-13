@@ -15,9 +15,9 @@ import type {
   AdminUserListItemDto,
   AdminViewerDto,
   InvitationDto,
-  SiteSettingsDto,
+  AdminSiteSettingsDto,
   SocialLinkDto,
-  UpdateSiteSettingsInput,
+  AdminUpdateSiteSettingsInput,
 } from '@maple/shared';
 import type { Paginated } from '@maple/shared';
 
@@ -162,9 +162,9 @@ export const invitationsApi = {
 // ---------------------------------------------------------------------------
 
 export const settingsApi = {
-  get: () => request<SiteSettingsDto>('GET', '/admin/settings'),
-  update: (input: UpdateSiteSettingsInput) =>
-    request<SiteSettingsDto>('PATCH', '/admin/settings', input),
+  get: () => request<AdminSiteSettingsDto>('GET', '/admin/settings'),
+  update: (input: AdminUpdateSiteSettingsInput) =>
+    request<AdminSiteSettingsDto>('PATCH', '/admin/settings', input),
   getAbout: () => request<AdminAboutDto>('GET', '/admin/about'),
   updateAbout: (aboutMd: string) =>
     request<AdminAboutDto>('PATCH', '/admin/about', { aboutMd }),

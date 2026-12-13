@@ -26,7 +26,7 @@ export const ToolKeySchema = z
 export type ToolKey = z.infer<typeof ToolKeySchema>;
 
 /**
- * 运行预算与配额的默认值（服务端可被 AGENT_* 环境变量覆盖，此处仅为前后端共用的口径基准）。
+ * 运行预算与配额的默认值（部署时可被 AGENT_* 环境变量引导、管理后台覆盖，此处仅为前后端共用的口径基准）。
  * 前端用它渲染「还剩多少」，服务端始终以自己的生效值为准——这里的数字只是展示默认。
  */
 export const AGENT_LIMITS = {
@@ -50,6 +50,39 @@ export const AGENT_LIMITS = {
   maxMessageLength: 8_000,
   /** Proposal 待确认有效期（毫秒） */
   proposalTtlMs: 24 * 60 * 60 * 1000,
+} as const;
+
+/**
+ * 可配置预算/闸门的合法区间（前后端共用同一份边界做输入校验）。
+ *
+ * - min 即历史上服务端 budget.ts 里的硬下限：允许调紧，不允许调成「没有预算」；
+ * - max 是防呆上限：输入框 / 接口拒绝离谱值，而不是让它们静默生效。
+ * 站点级（管理后台）与用户级（AI 设置）提交的值都必须落在 [min, max]，
+ * 用户级的 tokenBudget / dailyTokenLimit 还额外受站点上限（cap）约束。
+ */
+export const AGENT_SETTING_BOUNDS = {
+  maxSteps: { min: 2, max: 64 },
+  wallClockMs: { min: 5_000, max: 600_000 },
+  tokenBudget: { min: 1_000, max: 2_000_000 },
+  dailyTokenLimit: { min: 1_000, max: 10_000_000 },
+  userConcurrency: { min: 1, max: 16 },
+  globalConcurrency: { min: 1, max: 64 },
+  busyRetryAfterSeconds: { min: 1, max: 300 },
+} as const;
+
+function boundedInt(bounds: { min: number; max: number }) {
+  return z.number().int().min(bounds.min).max(bounds.max);
+}
+
+/** 可写成 null（未自定义，回落默认）的预算字段 */
+export const NullableAgentBoundIntSchema = {
+  maxSteps: boundedInt(AGENT_SETTING_BOUNDS.maxSteps).nullable(),
+  wallClockMs: boundedInt(AGENT_SETTING_BOUNDS.wallClockMs).nullable(),
+  tokenBudget: boundedInt(AGENT_SETTING_BOUNDS.tokenBudget).nullable(),
+  dailyTokenLimit: boundedInt(AGENT_SETTING_BOUNDS.dailyTokenLimit).nullable(),
+  userConcurrency: boundedInt(AGENT_SETTING_BOUNDS.userConcurrency).nullable(),
+  globalConcurrency: boundedInt(AGENT_SETTING_BOUNDS.globalConcurrency).nullable(),
+  busyRetryAfterSeconds: boundedInt(AGENT_SETTING_BOUNDS.busyRetryAfterSeconds).nullable(),
 } as const;
 
 export const AgentRunStatusSchema = z.enum([
@@ -262,3 +295,43 @@ export const AgentUsageDtoSchema = z.object({
   pendingProposals: z.number().int(),
 });
 export type AgentUsageDto = z.infer<typeof AgentUsageDtoSchema>;
+
+/**
+ * 用户级 token 预算设置（GET /api/agent-budget）。
+ *
+ * 智能体走 BYO Key（用户的 LlmModelConfig），token 费用由用户自担，
+ * 所以单次预算与日额度允许用户自定义；站点值既是默认也是天花板（cap），
+ * 生效值 = clamp(用户值 ?? cap, floor, cap)。用户只能在区间内调紧，不能越权放宽。
+ */
+export const AgentBudgetSettingsDtoSchema = z.object({
+  /** 用户自定义值；null = 未设置，跟随站点默认（= 站点上限） */
+  tokenBudget: z.number().int().nullable(),
+  dailyTokenLimit: z.number().int().nullable(),
+  /** 按上面规则算出的当前生效值，与 run 时服务端口径一致 */
+  effective: z.object({
+    tokenBudget: z.number().int(),
+    dailyTokenLimit: z.number().int(),
+  }),
+  /** 站点天花板（管理后台可配，未配则等于 AGENT_LIMITS 默认） */
+  caps: z.object({
+    tokenBudget: z.number().int(),
+    dailyTokenLimit: z.number().int(),
+  }),
+  /** 硬下限，供输入框做即时校验 */
+  floors: z.object({
+    tokenBudget: z.number().int(),
+    dailyTokenLimit: z.number().int(),
+  }),
+});
+export type AgentBudgetSettingsDto = z.infer<typeof AgentBudgetSettingsDtoSchema>;
+
+/** PATCH /api/agent-budget：字段省略 = 不修改；null = 清除自定义、跟随站点默认 */
+export const UpdateAgentBudgetInputSchema = z
+  .object({
+    tokenBudget: NullableAgentBoundIntSchema.tokenBudget.optional(),
+    dailyTokenLimit: NullableAgentBoundIntSchema.dailyTokenLimit.optional(),
+  })
+  .refine((value) => value.tokenBudget !== undefined || value.dailyTokenLimit !== undefined, {
+    message: '至少提交一个字段',
+  });
+export type UpdateAgentBudgetInput = z.infer<typeof UpdateAgentBudgetInputSchema>;

@@ -1,14 +1,17 @@
-import { AGENT_LIMITS } from '@maple/shared';
+import { AGENT_SETTING_BOUNDS } from '@maple/shared';
+import { resolveAgentEnvDefaults } from '../../../common/config/agent-defaults.js';
 
 /**
  * run 级预算。
  *
  * 四重上限，任一触顶就停止继续喂模型：
  * 步数（防工具死循环）、单次 token（防长上下文滚雪球）、墙钟（防上游卡死把连接挂着不放）、
- * 每用户日 token（防一个人的失控脚本把整站额度烧光）。
+ * 每用户日 token（防一个人的失控脚本整天空转上游）。
  *
- * 默认值取共享契约里的 `AGENT_LIMITS`（前端展示同一口径），部署时可用 `AGENT_*` 环境变量覆盖；
- * 覆盖值非法（非正整数 / 低于硬下限）时忽略并回落到默认，宁可保守也不要配置写错就没预算。
+ * 配置来源分三层（优先级从高到低）：
+ * 1. 用户级 `users.agent_token_budget / agent_daily_token_limit`（BYO Key，费用自担，只收紧不放宽）；
+ * 2. 站点级 `site_settings.agent_*`（管理后台维护，token 两项的语义是天花板 = 默认值 + 上限）；
+ * 3. `AGENT_*` 环境变量引导值，最终兜底到共享契约的 `AGENT_LIMITS` 默认。
  */
 
 export type AgentBudgetConfig = {
@@ -39,45 +42,68 @@ export const BUDGET_STOP_MESSAGE: Record<BudgetStopReason, string> = {
   dailyTokens: '你今天用到的模型额度已经用完，明天会重置。',
 };
 
-/** 下限：允许调紧，但不允许调成「没有预算」 */
+/** 下限：允许调紧，但不允许调成「没有预算」；与共享契约的输入边界同源 */
 const FLOOR: AgentBudgetConfig = {
-  maxSteps: 2,
-  tokenBudget: 1_000,
-  wallClockMs: 5_000,
-  dailyTokenLimit: 1_000,
+  maxSteps: AGENT_SETTING_BOUNDS.maxSteps.min,
+  tokenBudget: AGENT_SETTING_BOUNDS.tokenBudget.min,
+  wallClockMs: AGENT_SETTING_BOUNDS.wallClockMs.min,
+  dailyTokenLimit: AGENT_SETTING_BOUNDS.dailyTokenLimit.min,
 };
 
-const OVERRIDES: ReadonlyArray<readonly [keyof AgentBudgetConfig, string]> = [
-  ['maxSteps', 'AGENT_MAX_STEPS'],
-  ['tokenBudget', 'AGENT_TOKEN_BUDGET'],
-  ['wallClockMs', 'AGENT_WALL_CLOCK_MS'],
-  ['dailyTokenLimit', 'AGENT_DAILY_TOKEN_LIMIT'],
-];
+/** 站点级生效值：由 SettingsService 按 DB → env → AGENT_LIMITS 兜底链算出 */
+export type AgentSiteLimits = {
+  maxSteps: number;
+  wallClockMs: number;
+  userConcurrency: number;
+  globalConcurrency: number;
+  busyRetryAfterSeconds: number;
+  tokenBudgetCap: number;
+  dailyTokenLimitCap: number;
+};
 
+/** 用户自定义覆盖；null = 未设置，跟随站点默认（= 站点上限） */
+export type UserBudgetOverrides = {
+  tokenBudget: number | null;
+  dailyTokenLimit: number | null;
+};
+
+/**
+ * 合成某用户真正生效的 run 预算。
+ *
+ * tokenBudget / dailyTokenLimit 用 min(user ?? cap, cap) 而不是信任存储值：
+ * 站点上限可能在用户保存后被调低，生效口径永远以当次读取的 cap 为准；
+ * max 兜底 clamp 到 FLOOR，保证历史脏数据不会把预算变成「没有预算」。
+ */
+export function applyUserBudgetOverrides(
+  site: AgentSiteLimits,
+  user: UserBudgetOverrides,
+): AgentBudgetConfig {
+  return {
+    maxSteps: site.maxSteps,
+    wallClockMs: site.wallClockMs,
+    tokenBudget: clamp(user.tokenBudget ?? site.tokenBudgetCap, FLOOR.tokenBudget, site.tokenBudgetCap),
+    dailyTokenLimit: clamp(user.dailyTokenLimit ?? site.dailyTokenLimitCap, FLOOR.dailyTokenLimit, site.dailyTokenLimitCap),
+  };
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), max);
+}
+
+/**
+ * 环境变量层的预算默认（站点配置未自定义时的回落）。
+ * 运行期真正的生效值请走 SettingsService.getAgentRuntimeLimits() + applyUserBudgetOverrides。
+ */
 export function resolveBudgetConfig(
   env: NodeJS.ProcessEnv = process.env,
 ): AgentBudgetConfig {
-  const config: AgentBudgetConfig = {
-    maxSteps: AGENT_LIMITS.maxSteps,
-    tokenBudget: AGENT_LIMITS.tokenBudget,
-    wallClockMs: AGENT_LIMITS.wallClockMs,
-    dailyTokenLimit: AGENT_LIMITS.dailyTokenLimit,
+  const defaults = resolveAgentEnvDefaults(env);
+  return {
+    maxSteps: defaults.maxSteps,
+    tokenBudget: defaults.tokenBudgetCap,
+    wallClockMs: defaults.wallClockMs,
+    dailyTokenLimit: defaults.dailyTokenLimitCap,
   };
-  for (const [key, name] of OVERRIDES) {
-    const value = readPositiveInt(env[name]);
-    if (value !== null && value >= FLOOR[key]) {
-      config[key] = value;
-    }
-  }
-  return config;
-}
-
-function readPositiveInt(raw: string | undefined): number | null {
-  if (!raw) {
-    return null;
-  }
-  const value = Number(raw);
-  return Number.isInteger(value) && value > 0 ? value : null;
 }
 
 /**

@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { DateTimeStringSchema, PostStatusSchema, VisibilitySchema } from './common.js';
+import { NullableAgentBoundIntSchema } from './agents.js';
+import { SiteSettingsDtoSchema, UpdateSiteSettingsInputSchema } from './site.js';
 
 /** 管理员登录（/admin/auth/login），字段口径与站点登录一致 */
 export const AdminLoginInputSchema = z.object({
@@ -108,6 +110,48 @@ export const AdminUpdateAboutInputSchema = z.object({
   aboutMd: z.string().max(100_000),
 });
 export type AdminUpdateAboutInput = z.infer<typeof AdminUpdateAboutInputSchema>;
+
+/**
+ * 站点级智能体预算与闸门（仅后台可见可改）。
+ *
+ * 每一字段 null / 省略 = 未自定义，回落 AGENT_* 环境变量引导值，再回落 AGENT_LIMITS 默认。
+ * tokenBudget / dailyTokenLimit 两项在这里的语义是「站点天花板」：
+ * 同时作为用户未设置时的默认值与用户可自定义值的上限。
+ * 不进公开的 SiteSettingsDto：用量配置不该暴露给匿名访客。
+ */
+export const AdminAgentLimitsSchema = z.object({
+  maxSteps: NullableAgentBoundIntSchema.maxSteps,
+  wallClockMs: NullableAgentBoundIntSchema.wallClockMs,
+  userConcurrency: NullableAgentBoundIntSchema.userConcurrency,
+  globalConcurrency: NullableAgentBoundIntSchema.globalConcurrency,
+  busyRetryAfterSeconds: NullableAgentBoundIntSchema.busyRetryAfterSeconds,
+  tokenBudgetCap: NullableAgentBoundIntSchema.tokenBudget,
+  dailyTokenLimitCap: NullableAgentBoundIntSchema.dailyTokenLimit,
+});
+export type AdminAgentLimits = z.infer<typeof AdminAgentLimitsSchema>;
+
+/** 后台读取（GET /admin/settings）：基础站点设置 + 自定义原值 + 当前生效值 */
+export const AdminSiteSettingsDtoSchema = SiteSettingsDtoSchema.extend({
+  /** 库里存的原值；null = 未自定义 */
+  agentLimits: AdminAgentLimitsSchema,
+  /** 按 DB → env → AGENT_LIMITS 兜底链算出的生效值，供输入框做 placeholder */
+  agentDefaults: z.object({
+    maxSteps: z.number().int(),
+    wallClockMs: z.number().int(),
+    userConcurrency: z.number().int(),
+    globalConcurrency: z.number().int(),
+    busyRetryAfterSeconds: z.number().int(),
+    tokenBudgetCap: z.number().int(),
+    dailyTokenLimitCap: z.number().int(),
+  }),
+});
+export type AdminSiteSettingsDto = z.infer<typeof AdminSiteSettingsDtoSchema>;
+
+/** 后台更新（PATCH /admin/settings）：agentLimits 整体替换语义，null = 清除自定义 */
+export const AdminUpdateSiteSettingsInputSchema = UpdateSiteSettingsInputSchema.extend({
+  agentLimits: AdminAgentLimitsSchema.partial().optional(),
+});
+export type AdminUpdateSiteSettingsInput = z.infer<typeof AdminUpdateSiteSettingsInputSchema>;
 
 /** 后台概览统计 */
 export const AdminStatsDtoSchema = z.object({

@@ -1,4 +1,4 @@
-import { AGENT_LIMITS } from '@maple/shared';
+import { resolveAgentEnvDefaults } from '../../../common/config/agent-defaults.js';
 
 /**
  * run 并发闸门（进程内信号量）。
@@ -8,6 +8,9 @@ import { AGENT_LIMITS } from '@maple/shared';
  *
  * 单实例部署下进程内计数就够用；将来多副本要换成 Redis 信号量，只需替换这个类的实现，
  * 调用方（agent-runner）看到的接口不变。
+ *
+ * 闸门阈值不固定在构造期：配置已入库（管理后台可改），每次 tryAcquire 由调用方
+ * 传入当前生效值，改完下一个请求就生效，不需要重启。
  */
 
 export type ConcurrencyConfig = {
@@ -21,19 +24,16 @@ export type AgentLease = {
   release(): void;
 };
 
+/** 环境变量层的并发默认（站点配置未自定义时的回落） */
 export function resolveConcurrencyConfig(
   env: NodeJS.ProcessEnv = process.env,
 ): ConcurrencyConfig {
+  const defaults = resolveAgentEnvDefaults(env);
   return {
-    userConcurrency: readPositive(env.AGENT_USER_CONCURRENCY, AGENT_LIMITS.userConcurrency),
-    globalConcurrency: readPositive(env.AGENT_GLOBAL_CONCURRENCY, AGENT_LIMITS.globalConcurrency),
-    retryAfterSeconds: readPositive(env.AGENT_BUSY_RETRY_AFTER_SECONDS, 5),
+    userConcurrency: defaults.userConcurrency,
+    globalConcurrency: defaults.globalConcurrency,
+    retryAfterSeconds: defaults.busyRetryAfterSeconds,
   };
-}
-
-function readPositive(raw: string | undefined, fallback: number): number {
-  const value = Number(raw);
-  return Number.isInteger(value) && value > 0 ? value : fallback;
 }
 
 export type AcquireResult =
@@ -44,16 +44,14 @@ export class AgentConcurrencyLimiter {
   private readonly perUser = new Map<string, number>();
   private global = 0;
 
-  constructor(private readonly config: ConcurrencyConfig = resolveConcurrencyConfig()) {}
-
   /** 瞬时判定，不等待：拿不到就返回原因，由调用方翻译成 429 */
-  tryAcquire(userId: string): AcquireResult {
+  tryAcquire(userId: string, config: ConcurrencyConfig): AcquireResult {
     const userCount = this.perUser.get(userId) ?? 0;
-    if (userCount >= this.config.userConcurrency) {
-      return { acquired: false, reason: 'user', retryAfterSeconds: this.config.retryAfterSeconds };
+    if (userCount >= config.userConcurrency) {
+      return { acquired: false, reason: 'user', retryAfterSeconds: config.retryAfterSeconds };
     }
-    if (this.global >= this.config.globalConcurrency) {
-      return { acquired: false, reason: 'global', retryAfterSeconds: this.config.retryAfterSeconds };
+    if (this.global >= config.globalConcurrency) {
+      return { acquired: false, reason: 'global', retryAfterSeconds: config.retryAfterSeconds };
     }
     this.perUser.set(userId, userCount + 1);
     this.global += 1;

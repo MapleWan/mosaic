@@ -3,6 +3,7 @@ import { JournalModule } from '../journal/journal.module.js';
 import { LlmModule } from '../llm/llm.module.js';
 import { SettingsModule } from '../settings/settings.module.js';
 import { AgentsController } from './agents.controller.js';
+import { AgentBudgetController } from './agent-budget.controller.js';
 import { AgentsEnabledGuard } from './agents-enabled.guard.js';
 import { AgentsService } from './agents.service.js';
 import { AgentContextFactory } from './runtime/agent-context.js';
@@ -22,7 +23,7 @@ import { ProposalExecutor } from './runtime/proposal-executor.js';
  */
 @Module({
   imports: [LlmModule, JournalModule, SettingsModule],
-  controllers: [AgentsController],
+  controllers: [AgentsController, AgentBudgetController],
   providers: [
     AgentsService,
     AgentsEnabledGuard,

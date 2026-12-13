@@ -1,12 +1,12 @@
 <script setup lang="ts">
 /**
- * 站点设置（自主站迁移而来）：站点标题、简介、社交链接、智能体总开关。
+ * 站点设置（自主站迁移而来）：站点标题、简介、社交链接、智能体总开关与预算/闸门。
  * About 正文在「About 页」单独维护；头像图片需要图片库选择器，暂不在后台提供。
  */
 import { onMounted, reactive, ref } from 'vue';
 import {
-  UpdateSiteSettingsInputSchema,
-  type SiteSettingsDto,
+  AdminUpdateSiteSettingsInputSchema,
+  type AdminSiteSettingsDto,
   type SocialLinkIcon,
   SOCIAL_LINK_ICONS,
 } from '@maple/shared';
@@ -17,24 +17,64 @@ interface SocialRow {
   icon: SocialLinkIcon;
 }
 
+/** 预算/闸门输入：空串 = 未自定义（null，回落 env/默认） */
+interface AgentLimitsForm {
+  maxSteps: string;
+  wallClockMs: string;
+  userConcurrency: string;
+  globalConcurrency: string;
+  busyRetryAfterSeconds: string;
+  tokenBudgetCap: string;
+  dailyTokenLimitCap: string;
+}
+
+/** 提交时的转换：空串→null（清除自定义），其余转数字交给 zod 校验区间 */
+function toNullableNumber(value: string): number | null {
+  const trimmed = value.trim();
+  if (trimmed === '') return null;
+  const parsed = Number(trimmed);
+  return Number.isInteger(parsed) ? parsed : Number.NaN;
+}
+
 const loading = ref(true);
 const saving = ref(false);
 const error = ref<string | null>(null);
 const done = ref<string | null>(null);
-const current = ref<SiteSettingsDto | null>(null);
+const current = ref<AdminSiteSettingsDto | null>(null);
 
 const form = reactive({
   siteTitle: '',
   siteDescription: '',
   socials: [] as SocialRow[],
   agentsEnabled: false,
+  limits: {
+    maxSteps: '',
+    wallClockMs: '',
+    userConcurrency: '',
+    globalConcurrency: '',
+    busyRetryAfterSeconds: '',
+    tokenBudgetCap: '',
+    dailyTokenLimitCap: '',
+  } as AgentLimitsForm,
 });
 
-function fillFrom(dto: SiteSettingsDto): void {
+function fillFrom(dto: AdminSiteSettingsDto): void {
   form.siteTitle = dto.siteTitle;
   form.siteDescription = dto.siteDescription;
   form.socials = dto.socialLinks.map((l) => ({ url: l.url, icon: (l.icon ?? 'auto') as SocialLinkIcon }));
   form.agentsEnabled = dto.agentsEnabled;
+  form.limits.maxSteps = dto.agentLimits.maxSteps?.toString() ?? '';
+  form.limits.wallClockMs = dto.agentLimits.wallClockMs?.toString() ?? '';
+  form.limits.userConcurrency = dto.agentLimits.userConcurrency?.toString() ?? '';
+  form.limits.globalConcurrency = dto.agentLimits.globalConcurrency?.toString() ?? '';
+  form.limits.busyRetryAfterSeconds = dto.agentLimits.busyRetryAfterSeconds?.toString() ?? '';
+  form.limits.tokenBudgetCap = dto.agentLimits.tokenBudgetCap?.toString() ?? '';
+  form.limits.dailyTokenLimitCap = dto.agentLimits.dailyTokenLimitCap?.toString() ?? '';
+}
+
+/** placeholder 展示当前生效默认，管理员能分辨「留空会发生什么」 */
+function defaults(key: keyof AgentLimitsForm): string {
+  return String(current.value?.agentDefaults[key as keyof AdminSiteSettingsDto['agentDefaults']] ?? '');
 }
 
 async function load(): Promise<void> {
@@ -61,13 +101,27 @@ function removeSocial(index: number): void {
 async function onSave(): Promise<void> {
   error.value = null;
   done.value = null;
-  const parsed = UpdateSiteSettingsInputSchema.safeParse({
+  const agentLimits = {
+    maxSteps: toNullableNumber(form.limits.maxSteps),
+    wallClockMs: toNullableNumber(form.limits.wallClockMs),
+    userConcurrency: toNullableNumber(form.limits.userConcurrency),
+    globalConcurrency: toNullableNumber(form.limits.globalConcurrency),
+    busyRetryAfterSeconds: toNullableNumber(form.limits.busyRetryAfterSeconds),
+    tokenBudgetCap: toNullableNumber(form.limits.tokenBudgetCap),
+    dailyTokenLimitCap: toNullableNumber(form.limits.dailyTokenLimitCap),
+  };
+  if (Object.values(agentLimits).some((v) => Number.isNaN(v))) {
+    error.value = '智能体预算/闸门必须是整数；留空表示跟随默认';
+    return;
+  }
+  const parsed = AdminUpdateSiteSettingsInputSchema.safeParse({
     siteTitle: form.siteTitle.trim(),
     siteDescription: form.siteDescription.trim(),
     socialLinks: form.socials
       .filter((s) => s.url.trim() !== '')
       .map((s) => ({ url: s.url.trim(), icon: s.icon === 'auto' ? undefined : s.icon })),
     agentsEnabled: form.agentsEnabled,
+    agentLimits,
   });
   if (!parsed.success) {
     error.value = parsed.error.issues[0]?.message ?? '输入不合法';
@@ -77,7 +131,7 @@ async function onSave(): Promise<void> {
   try {
     current.value = await settingsApi.update(parsed.data);
     fillFrom(current.value);
-    done.value = '已保存，主站将随缓存刷新逐步生效';
+    done.value = '已保存；预算与闸门在下一次智能体 run 开始时生效，无需重启';
   } catch (err) {
     error.value = (err as { message?: string }).message ?? '保存失败';
   } finally {
@@ -139,6 +193,45 @@ onMounted(load);
         </p>
       </div>
 
+      <div v-if="form.agentsEnabled" class="field">
+        <label>智能体预算与闸门（站点级）</label>
+        <p class="hint">
+          留空 = 跟随 AGENT_* 环境变量或内置默认（见各输入框 placeholder）。
+          token 两项是用户侧的天花板：既是用户未设置时的默认额度，也是用户可在「设置 → AI」里自定义的上限。
+          保存后下一次 run 开始即生效，无需重启；checkpoint 连接池仍由 AGENT_CHECKPOINT_POOL_MAX 环境变量控制。
+        </p>
+        <div class="limits-grid">
+          <label class="limit-item">
+            <span>单次步数上限</span>
+            <input v-model="form.limits.maxSteps" type="number" :placeholder="defaults('maxSteps')" min="2" max="64" />
+          </label>
+          <label class="limit-item">
+            <span>单次墙钟上限（ms）</span>
+            <input v-model="form.limits.wallClockMs" type="number" :placeholder="defaults('wallClockMs')" min="5000" max="600000" />
+          </label>
+          <label class="limit-item">
+            <span>单次 token 上限</span>
+            <input v-model="form.limits.tokenBudgetCap" type="number" :placeholder="defaults('tokenBudgetCap')" min="1000" max="2000000" />
+          </label>
+          <label class="limit-item">
+            <span>每日 token 上限</span>
+            <input v-model="form.limits.dailyTokenLimitCap" type="number" :placeholder="defaults('dailyTokenLimitCap')" min="1000" max="10000000" />
+          </label>
+          <label class="limit-item">
+            <span>每用户并发</span>
+            <input v-model="form.limits.userConcurrency" type="number" :placeholder="defaults('userConcurrency')" min="1" max="16" />
+          </label>
+          <label class="limit-item">
+            <span>全进程并发</span>
+            <input v-model="form.limits.globalConcurrency" type="number" :placeholder="defaults('globalConcurrency')" min="1" max="64" />
+          </label>
+          <label class="limit-item">
+            <span>撞闸重试提示（秒）</span>
+            <input v-model="form.limits.busyRetryAfterSeconds" type="number" :placeholder="defaults('busyRetryAfterSeconds')" min="1" max="300" />
+          </label>
+        </div>
+      </div>
+
       <button class="btn" type="submit" :disabled="saving">
         {{ saving ? '保存中…' : '保存设置' }}
       </button>
@@ -188,6 +281,24 @@ onMounted(load);
 .switch-row label {
   font-size: 14px;
   color: var(--text);
+}
+
+.limits-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 10px 14px;
+  margin-top: 8px;
+}
+
+.limit-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.limit-item span {
+  color: var(--text-muted);
 }
 
 .hint {

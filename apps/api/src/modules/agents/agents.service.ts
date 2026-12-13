@@ -1,8 +1,10 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import {
   AGENT_LIMITS,
+  AGENT_SETTING_BOUNDS,
   AgentRunUsageSchema,
   ErrorCode,
+  type AgentBudgetSettingsDto,
   type AgentCatalogDto,
   type AgentConversationDetailDto,
   type AgentConversationListDto,
@@ -12,6 +14,7 @@ import {
   type AgentStepDto,
   type AgentStepKind,
   type AgentUsageDto,
+  type UpdateAgentBudgetInput,
   type Viewer,
 } from '@maple/shared';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
@@ -21,6 +24,7 @@ import { allAgentDefinitions, DIRECT_AGENT } from './registry/index.js';
 import { listAgentToolCatalog } from './tools/registry.js';
 import { AgentRunner, RUN_CANCELLED_CODE, type AgentRunRequest } from './runtime/agent-runner.js';
 import { AuditService } from './runtime/audit.service.js';
+import { applyUserBudgetOverrides } from './runtime/budget.js';
 import { requireUserId } from './runtime/agent-context.js';
 import { ProposalExecutor, toProposalDto } from './runtime/proposal-executor.js';
 
@@ -72,7 +76,8 @@ export class AgentsService {
       userId,
       byKey.get(DIRECT_AGENT.key)?.modelConfigId ?? undefined,
     );
-    const limits = this.runner.limits;
+    // 预算已按用户分层（站点默认 + 用户自定义），catalog 展示的是该用户的生效值
+    const limits = await this.runner.effectiveBudget(userId);
 
     return {
       enabled,
@@ -239,12 +244,13 @@ export class AgentsService {
 
   async getUsage(viewer: Viewer): Promise<AgentUsageDto> {
     const userId = requireUserId(viewer);
-    const [daily, pendingProposals] = await Promise.all([
+    const [daily, pendingProposals, limits] = await Promise.all([
       this.audit.sumDailyUsage(userId),
       this.proposals.countPending(viewer),
+      this.runner.effectiveBudget(userId),
     ]);
     const totalTokens = daily.tokensIn + daily.tokensOut;
-    const limit = this.runner.limits.dailyTokenLimit;
+    const limit = limits.dailyTokenLimit;
 
     return {
       date: daily.date,
@@ -256,6 +262,88 @@ export class AgentsService {
       dailyTokenLimit: limit,
       remainingTokens: Math.max(0, limit - totalTokens),
       pendingProposals,
+    };
+  }
+
+  /**
+   * 用户级 token 预算设置（GET /agent-budget）。
+   *
+   * 智能体走 BYO Key，token 费用由用户自担，所以单次预算与日额度允许用户在站点天花板内自定义；
+   * 生效值在服务端统一由 applyUserBudgetOverrides 合成，这里只是把同一口径暴露给设置页。
+   */
+  async getBudgetSettings(viewer: Viewer): Promise<AgentBudgetSettingsDto> {
+    const userId = requireUserId(viewer);
+    const [site, user] = await Promise.all([
+      this.settings.getAgentRuntimeLimits(),
+      this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { agentTokenBudget: true, agentDailyTokenLimit: true },
+      }),
+    ]);
+    return this.toBudgetDto(site, user);
+  }
+
+  /** PATCH /agent-budget：null = 清除自定义跟随站点默认；超站点上限直接 400，不静默夹取 */
+  async updateBudgetSettings(
+    viewer: Viewer,
+    input: UpdateAgentBudgetInput,
+  ): Promise<AgentBudgetSettingsDto> {
+    const userId = requireUserId(viewer);
+    const site = await this.settings.getAgentRuntimeLimits();
+    const data: { agentTokenBudget?: number | null; agentDailyTokenLimit?: number | null } = {};
+    if (input.tokenBudget !== undefined) {
+      if (input.tokenBudget !== null && input.tokenBudget > site.tokenBudgetCap) {
+        throw new BadRequestException({
+          statusCode: 400,
+          code: ErrorCode.VALIDATION_ERROR,
+          message: `单次预算不能超过站点上限 ${site.tokenBudgetCap}`,
+        });
+      }
+      data.agentTokenBudget = input.tokenBudget;
+    }
+    if (input.dailyTokenLimit !== undefined) {
+      if (input.dailyTokenLimit !== null && input.dailyTokenLimit > site.dailyTokenLimitCap) {
+        throw new BadRequestException({
+          statusCode: 400,
+          code: ErrorCode.VALIDATION_ERROR,
+          message: `每日额度不能超过站点上限 ${site.dailyTokenLimitCap}`,
+        });
+      }
+      data.agentDailyTokenLimit = input.dailyTokenLimit;
+    }
+    if (Object.keys(data).length > 0) {
+      await this.prisma.user.update({ where: { id: userId }, data });
+    }
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { agentTokenBudget: true, agentDailyTokenLimit: true },
+    });
+    return this.toBudgetDto(site, user);
+  }
+
+  private toBudgetDto(
+    site: Awaited<ReturnType<SettingsService['getAgentRuntimeLimits']>>,
+    user: { agentTokenBudget: number | null; agentDailyTokenLimit: number | null } | null,
+  ): AgentBudgetSettingsDto {
+    const effective = applyUserBudgetOverrides(site, {
+      tokenBudget: user?.agentTokenBudget ?? null,
+      dailyTokenLimit: user?.agentDailyTokenLimit ?? null,
+    });
+    return {
+      tokenBudget: user?.agentTokenBudget ?? null,
+      dailyTokenLimit: user?.agentDailyTokenLimit ?? null,
+      effective: {
+        tokenBudget: effective.tokenBudget,
+        dailyTokenLimit: effective.dailyTokenLimit,
+      },
+      caps: {
+        tokenBudget: site.tokenBudgetCap,
+        dailyTokenLimit: site.dailyTokenLimitCap,
+      },
+      floors: {
+        tokenBudget: AGENT_SETTING_BOUNDS.tokenBudget.min,
+        dailyTokenLimit: AGENT_SETTING_BOUNDS.dailyTokenLimit.min,
+      },
     };
   }
 
