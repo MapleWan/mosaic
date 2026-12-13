@@ -7,6 +7,7 @@ import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
 import { SkipLink } from "@/components/layout/skip-link";
 import { AgentLauncher } from "@/components/agents/agent-launcher";
+import { NotesLauncher } from "@/components/notes/notes-launcher";
 import { MustChangePasswordDialog } from "@/components/auth/must-change-password-dialog";
 import { ThemeProvider } from "@/components/theme/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
@@ -95,6 +96,8 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
               <BackToTop raised={agentsEnabled} />
               <SiteFooter siteName={siteName} tagline={tagline} viewer={viewer} />
               {agentsEnabled && <AgentLauncher />}
+              {/* 便笺速记浮层：左下角与智能体按钮对称，仅登录用户可见（接口本就 SessionGuard 保护） */}
+              {viewer.authenticated && <NotesLauncher />}
               {/* 管理员重置密码后：临时密码用户被不可关闭的弹窗强制改密 */}
               <MustChangePasswordDialog required={viewer.user?.mustChangePassword === true} />
             </TooltipProvider>

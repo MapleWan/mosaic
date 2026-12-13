@@ -879,6 +879,50 @@ html.dark body::after {
     box-shadow: 0 1px 3px color-mix(in srgb, var(--primary) 40%, transparent);
   }
 
+  /* 便笺纸色。7 档色相刻意与 mint/kraft/violet 六套色板解耦：
+     每张卡只带一个 --note-hue，纸面与 --card 混、描边与 --border 混——
+     换主题 / 明暗时底色边框自动跟随，不必给每个主题块维护一套 7 色 token。
+     一律 in srgb 且只与实色 token 混，不与 transparent 混（OKLCH 混 transparent
+     会把色相拽向暖黄的坑见编辑器沉浸式的提交说明）。 */
+  .note-paper {
+    background-color: color-mix(in srgb, var(--note-hue, var(--muted)) 12%, var(--card));
+    border: 1px solid color-mix(in srgb, var(--note-hue, var(--muted)) 38%, var(--border));
+    transition:
+      box-shadow var(--motion-standard) var(--ease-maple),
+      transform var(--motion-standard) var(--ease-maple);
+  }
+
+  html.dark .note-paper {
+    background-color: color-mix(in srgb, var(--note-hue, var(--muted)) 16%, var(--card));
+    border-color: color-mix(in srgb, var(--note-hue, var(--muted)) 45%, var(--border));
+  }
+
+  .note-paper[data-note-color="plain"] { --note-hue: var(--muted); }
+  .note-paper[data-note-color="amber"] { --note-hue: oklch(0.75 0.14 92); }
+  .note-paper[data-note-color="mint"] { --note-hue: oklch(0.76 0.13 165); }
+  .note-paper[data-note-color="sky"] { --note-hue: oklch(0.74 0.13 235); }
+  .note-paper[data-note-color="violet"] { --note-hue: oklch(0.74 0.15 300); }
+  .note-paper[data-note-color="rose"] { --note-hue: oklch(0.76 0.14 15); }
+  .note-paper[data-note-color="moss"] { --note-hue: oklch(0.72 0.12 135); }
+
+  /* 色板圆点（速记条 / 换色弹层 / 筛选 chips 共用）：swatch 自身也带
+     data-note-color，直接吃上面同一组 --note-hue，明暗两端都可见 */
+  .note-swatch {
+    --note-hue: var(--muted);
+    background-color: color-mix(in srgb, var(--note-hue) 70%, var(--card));
+    border: 1px solid color-mix(in srgb, var(--foreground) 18%, transparent);
+    transition: transform var(--motion-quick) var(--ease-maple);
+  }
+
+  .note-swatch:hover { transform: scale(1.15); }
+
+  .note-swatch[data-note-color="amber"] { --note-hue: oklch(0.75 0.14 92); }
+  .note-swatch[data-note-color="mint"] { --note-hue: oklch(0.76 0.13 165); }
+  .note-swatch[data-note-color="sky"] { --note-hue: oklch(0.74 0.13 235); }
+  .note-swatch[data-note-color="violet"] { --note-hue: oklch(0.74 0.15 300); }
+  .note-swatch[data-note-color="rose"] { --note-hue: oklch(0.76 0.14 15); }
+  .note-swatch[data-note-color="moss"] { --note-hue: oklch(0.72 0.12 135); }
+
   /* 玻璃文字（标题渐变光泽） */
   .glass-title {
     background: linear-gradient(

@@ -16,6 +16,7 @@ export * from './site.js';
 export * from './invitations.js';
 export * from './profile.js';
 export * from './journal.js';
+export * from './notes.js';
 export * from './llm.js';
 export * from './embedding.js';
 export * from './agents.js';

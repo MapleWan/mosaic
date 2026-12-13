@@ -29,6 +29,7 @@ import type {
   SitemapEntry,
   SocialLinkDto,
   SpaceDto,
+  StickyNoteDto,
   InviteInfoDto,
   TagListDto,
   Viewer,
@@ -269,4 +270,11 @@ export function getJournalTemplates(): Promise<DailyTemplateDto[]> {
 /** 自己的每日待办模板清单（默认模板排最前） */
 export function getJournalTodoTemplates(): Promise<DailyTodoTemplateDto[]> {
   return apiGet<DailyTodoTemplateDto[]>("/journal/todo-templates");
+}
+
+/* --------------------------------- 便笺 --------------------------------- */
+
+/** 自己的全部便笺（置顶优先、最近更新在前）；量小不分页 */
+export function getNotes(): Promise<StickyNoteDto[]> {
+  return apiGet<StickyNoteDto[]>("/notes");
 }

@@ -2,18 +2,19 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboardIcon, ListChecksIcon, NotebookPenIcon } from "lucide-react";
+import { LayoutDashboardIcon, ListChecksIcon, NotebookPenIcon, StickyNoteIcon } from "lucide-react";
 
 const ITEMS = [
   { href: "/journal", label: "总览", icon: LayoutDashboardIcon, exact: true },
   { href: "/journal/log", label: "工作日志", icon: NotebookPenIcon, exact: false },
   { href: "/journal/todos", label: "今日待办", icon: ListChecksIcon, exact: false },
+  { href: "/journal/notes", label: "便笺", icon: StickyNoteIcon, exact: false },
 ] as const;
 
 /**
- * 每日记录区横向导航：总览 / 工作日志 / 今日待办。
+ * 每日记录区横向导航：总览 / 工作日志 / 今日待办 / 便笺。
  *
- * 三个入口是三条独立路由（页签状态写进 URL，刷新与分享都能停在同一个页签）；
+ * 四个入口是四条独立路由（页签状态写进 URL，刷新与分享都能停在同一个页签）；
  * 外框与胶囊样式由 .glass-bar-inline / .bar-pill 提供，这里只负责顺序与当前项判定。
  */
 export function JournalNav() {

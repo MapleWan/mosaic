@@ -81,6 +81,7 @@ model User {
   todoItems      TodoItem[]
   dailyTemplates DailyTemplate[]
   dailyTodoTemplates DailyTodoTemplate[]
+  stickyNotes    StickyNote[]
   llmModelConfigs LlmModelConfig[]
   embeddingModelConfigs EmbeddingModelConfig[]
   agentSettings   AgentSetting[]
@@ -389,6 +390,24 @@ model TodoItem {
   @@index([userId, done])
   @@index([entryId])
   @@map("todo_items")
+}
+
+/// 便笺：按用户隔离的速记内容；不挂自然日、不进时间轴，只做念头收集
+model StickyNote {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  content   String
+  /// 纸色标记（plain/amber/mint/sky/violet/rose/moss），存字符串便于后续加色免迁移
+  color     String   @default("plain")
+  pinned    Boolean  @default(false)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// 列表主查询路径：按用户取全部，置顶优先、最近更新在前
+  @@index([userId, pinned, updatedAt])
+  @@map("sticky_notes")
 }
 
 /// 每日模板：每用户各自管理；isDefault 用于新建当日记录时预填正文
