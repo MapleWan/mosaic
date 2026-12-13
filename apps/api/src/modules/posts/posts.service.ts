@@ -3,15 +3,18 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import {
   ErrorCode,
+  MAX_POST_ACTIVITY_ITEMS,
   type AssignSeriesInput,
   type AssignSeriesResultDto,
   type AutosaveInput,
   type CreatePostInput,
   type FeedQuery,
   type Paginated,
+  type PostActivityDto,
   type PostDetailDto,
   type PostListItemDto,
   type PostListQuery,
@@ -23,6 +26,7 @@ import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { selectProvidedFields } from '../../common/patch/provided-fields.js';
 import { PostAccessService } from '../../common/visibility/post-access.service.js';
 import { SpaceAccessService } from '../../common/visibility/space-access.service.js';
+import { dayRangeInZone, isInDayRange, todayInAppZone } from '../../common/date/day-range.js';
 import { findAvailableSlug, normalizeSlug, slugifyName, slugifyTitle } from '../../common/slug/slug.util.js';
 import { SearchIndexService } from '../search/search-index.service.js';
 import { SpacesService } from '../spaces/spaces.service.js';
@@ -180,6 +184,78 @@ export class PostsService {
     ]);
 
     return toPostDetailDto(post, viewer, prev, next);
+  }
+
+  /**
+   * 某一天的文章活动：当前用户自己空间里、当天有变动的文章。
+   *
+   * 用途是给智能体生成每日日志当素材，因此只给标题、状态与短摘录，不回正文全文；
+   * 归属靠 `space.ownerId` 收窄，别人的文章一律不出现（哪怕是公开文章）。
+   */
+  async listActivity(
+    viewer: Viewer,
+    query: { day?: string; limit?: number } = {},
+  ): Promise<PostActivityDto> {
+    const userId = viewer.user?.id;
+    if (!viewer.authenticated || !userId) {
+      throw new UnauthorizedException({
+        statusCode: 401,
+        code: ErrorCode.UNAUTHORIZED,
+        message: '需要登录后才能查看文章动态',
+      });
+    }
+
+    const day = query.day ?? todayInAppZone();
+    const range = dayRangeInZone(day);
+    if (!range) {
+      throw new BadRequestException({
+        statusCode: 400,
+        code: ErrorCode.VALIDATION_ERROR,
+        message: '日期不合法，应为真实存在的 YYYY-MM-DD',
+      });
+    }
+
+    const limit = Math.min(
+      Math.max(query.limit ?? MAX_POST_ACTIVITY_ITEMS, 1),
+      MAX_POST_ACTIVITY_ITEMS,
+    );
+
+    const rows = await this.prisma.post.findMany({
+      where: {
+        space: { ownerId: userId },
+        updatedAt: { gte: range.start, lt: range.end },
+      },
+      select: {
+        id: true,
+        title: true,
+        slug: true,
+        status: true,
+        visibility: true,
+        summary: true,
+        contentMd: true,
+        updatedAt: true,
+        publishedAt: true,
+        space: { select: { slug: true } },
+      },
+      orderBy: { updatedAt: 'desc' },
+      take: limit,
+    });
+
+    return {
+      day,
+      items: rows.map((row) => ({
+        id: row.id,
+        title: row.title,
+        slug: row.slug,
+        spaceSlug: row.space.slug,
+        status: row.status,
+        visibility: row.visibility,
+        updatedAt: row.updatedAt.toISOString(),
+        publishedAt: row.publishedAt ? row.publishedAt.toISOString() : null,
+        publishedToday: isInDayRange(row.publishedAt, range),
+        excerpt: buildExcerpt(row.summary, row.contentMd),
+      })),
+    };
   }
 
   async create(spaceSlug: string, input: CreatePostInput, viewer: Viewer): Promise<PostDetailDto> {
@@ -670,4 +746,23 @@ export class PostsService {
       message: '文章不存在',
     });
   }
+}
+
+/**
+ * 文章活动里的短摘录：优先用作者自己写的摘要，没有就取正文开头一段。
+ *
+ * 只给片段而不是全文：生成日志的素材只需要知道「今天动了哪几篇、动了什么」，
+ * 把全文塞进模型上下文既费 token 也让模型容易照抄原文而不是自己组织语言。
+ */
+function buildExcerpt(summary: string, contentMd: string): string {
+  const trimmedSummary = summary.trim();
+  if (trimmedSummary) {
+    return trimmedSummary;
+  }
+  const plain = contentMd
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/[#>*_`\[\]()!-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return plain.length > 160 ? `${plain.slice(0, 160)}…` : plain;
 }

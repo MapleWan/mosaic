@@ -1,6 +1,6 @@
 # Mosaic 智能体（Agents）设计与实现说明
 
-> 适用范围：本期交付的是**多智能体平台的骨架 + 主智能体**。
+> 适用范围：平台骨架 + 主智能体 + **第一个子智能体（每日记录管家 journal-keeper）**。
 > 平台的名字取自马赛克：一块块能力（工具 / 子智能体）拼成同一个入口。
 >
 > 相关文档：需求见 `docs/requirements.md`，部署与环境变量落地见 `docs/deploy.md` 4.4 与 4.5，
@@ -11,15 +11,19 @@
 ## 一、这一期做了什么、没做什么
 
 **已经能跑通的链路**：登录用户从主站顶栏（或右下角浮层）发一句话 → 服务端以 LangGraph
-`StateGraph` 编排一次 run → 主智能体调用只读工具 `journal.getToday` 读取**自己**当天的每日记录
-→ 逐 token 流式回吐 → run 与会话落库 → 刷新页面后按同样顺序回放。
+`StateGraph` 编排一次 run → `intake` / `supervisor` 决定交给谁 → 执行者调用工具 →
+逐 token 流式回吐 → run 与会话落库 → 刷新页面后按同样顺序回放。
+
+**子智能体（已交付）**：`journal-keeper`（每日记录管家）是注册表里的第一个子智能体。
+它既能读（今天的待办与日志、历史记录、固定待办模板、当天的文章动态），
+也能写（新增 / 推荐待办、生成日志、改与删待办、打卡、套用模板）——
+但**所有写入都只生成待用户确认的提案**，用户点「批准执行」之后才真正落库。
 
 **刻意没有做的**（不是遗漏，是范围）：
 
 | 未做 | 现状 | 接的时候要先动哪里 |
 | --- | --- | --- |
-| 子智能体 | `SUB_AGENTS` 是空数组，`intake` 因此恒走 direct fast-path，路由模型一次都不调用 | `registry/index.ts` 注册一项即可，编排图零改动 |
-| 写工具 / Proposal UI | `propose` 节点、`proposal-executor`、`proposal-card.tsx` 全都在，但没有任何工具声明 `confirm:'proposal'`，所以这条链只被单测覆盖 | 见第九节 |
+| 子智能体的显式选择入口 | 前端可以显式点名智能体（`requestedAgentKey`），但工作台 UI 还没有「选一个智能体」的下拉 | `apps/web/components/agents/` 里把 catalog 的 items 渲染成选择器 |
 | 知识库 / RAG 检索 | 无 | 检索应作为工具接进来，而不是新节点 |
 | 管理后台的用量看板 | admin 只有站点开关一个入口 | `GET /api/agents/usage` 是按当前用户统计的，做全站看板需要新端点 |
 | 长期记忆 / 评测 / 可观测平台 | 无 | — |
@@ -50,8 +54,12 @@ apps/api/src/modules/agents/
 ├── registry/
 │   ├── index.ts                 # DIRECT_AGENT / SUB_AGENTS / 能力清单文本
 │   ├── types.ts                 # AgentDefinition
-│   ├── assistant/assistant.agent.ts
-│   └── supervisor/supervisor.prompt.ts
+│   ├── create-agent.ts          # 按定义装配 agent（读工具 + 提案工具）
+│   ├── assistant/assistant.agent.ts   # 主智能体：工具集是显式白名单（只挂 getToday）
+│   ├── journal-keeper/journal-keeper.agent.ts   # 每日记录管家
+│   └── supervisor/
+│       ├── supervisor.prompt.ts   # 路由 prompt 与路由结论的 schema
+│       └── route.ts               # 路由工具声明 + 参数宽松解析 + 纯文本兜底
 ├── runtime/
 │   ├── agent-runner.ts          # 装配 → 预算 → 并发 → 跑图 → 收尾（唯一退场路径是 finally）
 │   ├── agent-context.ts         # ctx 组装点：身份只能来自 viewer
@@ -64,7 +72,8 @@ apps/api/src/modules/agents/
 └── tools/
     ├── define-agent-tool.ts     # 一份定义同时喂给模型（LangChain tool）和服务端（confirm/kind）
     ├── registry.ts              # AGENT_TOOLS 常量数组 = 唯一的工具清单
-    ├── journal.tools.ts         # journal.getToday（只读）
+    ├── journal.tools.ts         # journal.*：4 个只读 + 6 个待确认写
+    ├── posts.tools.ts           # posts.listActivity（只读，生成日志的素材）
     ├── tool-context.ts          # AgentToolContext + assertToolContext
     └── define-agent-tool.spec.ts
 
@@ -107,7 +116,16 @@ POST /api/agents/chat
 - `intake` —— 接进 state 并尽量当场定路由。三条 fast-path，`SUB_AGENTS` 为空时必然 direct，
   **一次模型调用都不多花**。
 - `supervisor` —— 唯一有权决定「这轮交给谁」的地方。`intake` 已定 plan 时它一步不做；
-  结构化输出失败一律降级 direct（路由是优化项，不能因为一次解析失败就把用户请求打回）。
+  路由失败一律降级 direct（路由是优化项，不能因为一次解析失败就把用户请求打回）。
+  路由结论**不走 `withStructuredOutput`**：它的基类实现要求 tool_call 参数严格符合 zod schema，
+  而实测 MiniMax（OpenAI 兼容端点）会把参数写成裸字符串 `"journal-keeper"`，
+  在它那里就变成一次静默降级 —— 子智能体永远不被调用。
+  现在由 `registry/supervisor/route.ts` 自己声明路由工具、自己宽松解析
+  （对象 / JSON 字符串 / 裸值 / 正文兜底四种形态），next 是否合法仍按候选白名单判定。
+  还有一层**纯文本兜底**：端点把 tool_call 参数写成非法 JSON 时，LangChain 会在 `invoke`
+  内部就抛错（参数还没到我们手里，宽松解析够不着），这时改为不带工具再问一次
+  「只要一个词」，从正文里取候选名 —— 不产生 tool_call，就没有参数可解析。
+  两层都失败才降级 direct，并把失败记进审计（`ok=false`）。
 - `worker` —— 执行被选中的智能体，把内层流式输出接回外层 SSE。三个 spike 实测出来的约束见该文件注释，
   最关键的一条：**内层 agent 不给 checkpointer**，会话记忆只由外层图承担，避免同一 thread_id 双写漂移。
 - `propose` —— 把候选写操作变成待确认提案，**只落库不执行**。一期恒为空跑。
@@ -196,8 +214,9 @@ POST /api/agents/chat
 ## 七、SSE 协议
 
 - 帧格式：`id: <序号>\nevent: <类型>\ndata: <json>\n\n`，类型见 `packages/shared/src/agent-events.ts`。
-- 事件顺序（一期实际会出现的）：`run.started` → `agent.started` → `tool.call` / `tool.result`*
-  → `token`* → `run.finished` | `run.failed`；`artifact` / `proposal.created` 属于预留。
+- 事件顺序（实际会出现的）：`run.started` → `agent.started` → `tool.call` / `tool.result`*
+  → `token`* → `proposal.created`* → `run.finished` | `run.failed`；
+  `proposal.created` 带 `args`（即将写入的内容，已做深度截断），供前端渲染提案卡。
 - 心跳：每 15 秒 `event: heartbeat`，只保活（长工具调用期间没有任何字节流出，中间层会掐连接），前端忽略即可。
 - **不支持断线续传**：POST + fetch 流不会自动重连，事件也没有服务端缓冲。真需要恢复时靠的是
   「run 已落库 → 重新 `GET /conversations/:id` 回放」，而不是重放这条流。
@@ -236,7 +255,9 @@ agentsEnabled = 站点总开关 === true && 已登录
 2. `tools/*.tools.ts` 里 `defineAgentTool({ key, title, description, kind:'read', confirm:'none', schema, run })`；
 3. 把它加进 `tools/registry.ts` 的 `AGENT_TOOLS`。
 
-catalog、模型可见工具集、审计、提案执行器都会自动跟上，**主智能体不需要改**。
+catalog、模型可见工具集、审计、提案执行器都会自动跟上，**主智能体不会自动拿到它** ——
+主智能体的工具集是显式白名单（见 `registry/assistant/assistant.agent.ts`），
+只读工具默认归子智能体，需要时手动加进白名单。
 入参 schema 里永远不要出现 `userId` / `ownerId`——归属一律来自 `ctx.viewer`。
 
 ### 9.2 加一个子智能体
@@ -248,11 +269,19 @@ catalog、模型可见工具集、审计、提案执行器都会自动跟上，*
 `hasRoutableAgents()` 一旦为真，`intake` 的 fast-path 自动失效，`supervisor` 节点开始产生路由调用；
 编排图代码零改动（`supervisor.graph.spec.ts` 里注册假智能体即可证明）。
 
+已落地的例子：`journal-keeper`（每日记录管家），它同时拿到了读工具与写工具——
+装配时两者都在模型可见集合里，但写工具走的是 `buildProposalTools`（只登记候选，不执行）。
+
 ### 9.3 接第一个写工具（Proposal 链）
 
 工具声明 `kind:'write', confirm:'proposal'` 后：它**不会**进模型可直接调用的集合
-（`buildAgentTools` 只收 `confirm:'none'`），worker 会把候选塞进 `pendingProposals`，
-`propose` 节点落提案并发 `proposal.created` 事件，run 以 `awaiting_confirm` 收尾，前端弹 `ProposalCard`。
+（`buildAgentTools` 只收 `confirm:'none'`），而是进 `buildProposalTools`——
+模型调用它只会把 `{ toolKey, args, summary, idempotencyKey }` 登记成候选，
+worker 把候选塞进 `pendingProposals`，`propose` 节点落提案并发 `proposal.created` 事件，
+run 以 `awaiting_confirm` 收尾，前端弹 `ProposalCard`。
+
+幂等键 = `sha256(userId | toolKey | 键排序后的 args)`：同一用户重复提交同一动作会复用同一条提案，
+不会产生第二个待确认。
 
 `approve` 的三条安全约束（已在 `proposal-executor.spec.ts` 锁住）：
 
@@ -260,6 +289,20 @@ catalog、模型可见工具集、审计、提案执行器都会自动跟上，*
 2. 用工具**自己的 zod schema 重新解析**库里的 args，不信任历史形状；
 3. 执行用的 ctx 来自点「确认」那一刻的 viewer，而不是产生提案的那个 run；
    状态流转用 `updateMany` 做乐观锁，同一动作被执行两次在库层面就被挡住。
+
+### 9.4 已接入的写工具
+
+| 工具 | 作用 | 备注 |
+| --- | --- | --- |
+| `journal.addTodos` | 批量追加待办 | 与套用模板共用追加语义：完全相同的未完成项自动跳过 |
+| `journal.saveEntry` | 写入日志正文 | `mode` 默认 `append`（追加到已有正文之后），`replace` 只在用户明确要求覆盖时用 |
+| `journal.updateTodo` | 改文本 / 完成状态 / 时间 | PATCH 语义，未提供的字段保持不变 |
+| `journal.deleteTodo` | 删除待办 | |
+| `journal.checkin` | 打卡 / 取消打卡 | 连续天数随之重算 |
+| `journal.applyTodoTemplate` | 套用固定待办模板 | |
+
+读工具：`journal.getToday` / `journal.getDay` / `journal.getTimeline` / `journal.listTodoTemplates`
+/ `posts.listActivity`（当天动过的文章，给生成日志当素材）。
 
 ---
 
@@ -286,8 +329,9 @@ pnpm typecheck && pnpm build                 # 全量
 bash scripts/verify-api.sh                   # 端到端（含阶段 9c）
 ```
 
-- `define-agent-tool.spec.ts` —— 工具适配层：事件、失败归一化、字符预算、ctx 错配
-- `supervisor.graph.spec.ts` —— 编排图：fast-path 不调模型、路由降级、预算触顶收尾
+- `define-agent-tool.spec.ts` —— 工具适配层：事件、失败归一化、字符预算、ctx 错配、提案登记不执行
+- `supervisor.graph.spec.ts` —— 编排图：fast-path 不调模型、路由到子智能体、预算触顶收尾、写工具只登记候选；
+  路由参数形态异常（裸字符串 / 整体抛错）时仍能路由到子智能体，两层兜底都失败才降级 direct
 - `budget.spec.ts` —— 四道闸 + 停止原因 sticky + 面向用户文案
 - `concurrency.spec.ts` —— 用户/全局两级闸门、release 幂等（双路径重复调用不得把计数减穿）
 - `proposal-executor.spec.ts` —— 幂等、越权 404、过期、乐观锁、确认时刻复验

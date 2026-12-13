@@ -9,8 +9,8 @@ import {
   toolNameForKey,
   type AgentToolDefinition,
 } from './define-agent-tool.js';
-import type { AgentToolContext } from './tool-context.js';
-import { buildAgentTools, findAgentTool, listAgentToolCatalog } from './registry.js';
+import type { AgentProposalCandidate, AgentToolContext } from './tool-context.js';
+import { buildAgentTools, buildProposalTools, findAgentTool, listAgentToolCatalog } from './registry.js';
 
 const TODAY: JournalTodayDto = {
   today: '2026-12-12',
@@ -24,6 +24,32 @@ const TODAY: JournalTodayDto = {
   stats: { currentStreak: 3, longestStreak: 9, totalDays: 40, todosDoneToday: 1, todosOpenToday: 1 },
 };
 
+/**
+ * 假服务面。
+ *
+ * 工具层只依赖 `AgentToolServices` 这一个结构化接口，所以单测里塞一份全量的假实现即可：
+ * 新增工具方法时这里补一行，工具集就能继续被完整装配。
+ */
+function fakeServices() {
+  return {
+    journal: {
+      getToday: vi.fn().mockResolvedValue(TODAY),
+      getDay: vi.fn().mockResolvedValue({ day: '2026-12-12', entry: TODAY.entry }),
+      getTimeline: vi.fn().mockResolvedValue({ items: [], page: 1, pageSize: 7, total: 0, totalPages: 0 }),
+      listTodoTemplates: vi.fn().mockResolvedValue([]),
+      createTodos: vi.fn().mockResolvedValue({ entry: TODAY.entry!, added: 1, skipped: 0 }),
+      saveDay: vi.fn().mockResolvedValue(TODAY.entry!),
+      updateTodo: vi.fn().mockResolvedValue(TODAY.entry!.todos[0]),
+      deleteTodo: vi.fn().mockResolvedValue(undefined),
+      checkin: vi.fn().mockResolvedValue({ entry: TODAY.entry!, streak: 4 }),
+      applyTodoTemplate: vi.fn().mockResolvedValue({ entry: TODAY.entry!, added: 0, skipped: 0 }),
+    },
+    posts: {
+      listActivity: vi.fn().mockResolvedValue({ day: '2026-12-12', items: [] }),
+    },
+  };
+}
+
 function makeContext(overrides: Partial<AgentToolContext> = {}): AgentToolContext {
   const user = { id: 'u1', username: 'maple' };
   const viewer: Viewer = { authenticated: true, user, canEdit: true };
@@ -33,7 +59,7 @@ function makeContext(overrides: Partial<AgentToolContext> = {}): AgentToolContex
     runId: 'r1',
     conversationId: 'c1',
     agentKey: 'assistant',
-    services: { journal: { getToday: vi.fn().mockResolvedValue(TODAY) } },
+    services: fakeServices(),
     signal: new AbortController().signal,
     ...overrides,
   };
@@ -200,10 +226,14 @@ describe('createLangChainTool', () => {
 });
 
 describe('工具注册表', () => {
-  it('catalog 暴露只读工具', () => {
-    expect(listAgentToolCatalog()).toEqual([
-      expect.objectContaining({ key: 'journal.getToday', kind: 'read' }),
-    ]);
+  it('catalog 同时暴露只读工具与需确认的写工具', () => {
+    const catalog = listAgentToolCatalog();
+    expect(catalog).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ key: 'journal.getToday', kind: 'read' }),
+        expect.objectContaining({ key: 'journal.addTodos', kind: 'write' }),
+      ]),
+    );
   });
 
   it('只装配 confirm=none 的工具，allowedKeys 只能收窄不能放宽', () => {
@@ -218,10 +248,40 @@ describe('工具注册表', () => {
     });
     expect(gated.confirm).toBe('proposal');
     // 注册表里的工具名字即模型可见集合；需要确认的写工具永远进不来
-    expect(buildAgentTools(makeContext()).map((item) => item.name)).toEqual(['journal_getToday']);
+    const names = buildAgentTools(makeContext()).map((item) => item.name);
+    expect(names).toContain('journal_getToday');
+    expect(names).not.toContain('journal_addTodos');
     expect(buildAgentTools(makeContext(), ['journal.getToday', gated.key]).map((i) => i.name)).toEqual([
       'journal_getToday',
     ]);
     expect(buildAgentTools(makeContext(), ['does.notExist'])).toHaveLength(0);
+  });
+
+  it('写工具只装配到提案通道，调用时登记候选而不执行', async () => {
+    const ctx = makeContext();
+    const collected: AgentProposalCandidate[] = [];
+    const tools = buildProposalTools(ctx, undefined, (candidate) => collected.push(candidate));
+    const names = tools.map((item) => item.name);
+    expect(names).toContain('journal_addTodos');
+    expect(names).not.toContain('journal_getToday');
+
+    const addTodos = tools.find((item) => item.name === 'journal_addTodos')!;
+    const message = await addTodos.invoke({
+      type: 'tool_call',
+      id: 'call_1',
+      name: 'journal_addTodos',
+      args: { day: '2026-12-12', items: [{ text: '写完日报' }] },
+    });
+    const result = JSON.parse(String((message as { content: unknown }).content));
+
+    expect(result).toMatchObject({ ok: true, proposed: true });
+    expect(collected).toHaveLength(1);
+    expect(collected[0]).toMatchObject({
+      toolKey: 'journal.addTodos',
+      args: { day: '2026-12-12', items: [{ text: '写完日报' }] },
+    });
+    expect(collected[0].idempotencyKey).toHaveLength(64);
+    // 关键：提案阶段绝不真正写入
+    expect(ctx.services.journal.createTodos).not.toHaveBeenCalled();
   });
 });

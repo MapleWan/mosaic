@@ -1,8 +1,9 @@
 import { HttpException, Logger } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import { tool, type ToolRuntime } from '@langchain/core/tools';
 import { ToolKeySchema, type ToolKey } from '@maple/shared';
 import { z } from 'zod';
-import type { AgentToolContext } from './tool-context.js';
+import type { AgentProposalCandidate, AgentToolContext } from './tool-context.js';
 import { assertToolContext } from './tool-context.js';
 import { previewText } from '../runtime/preview.js';
 
@@ -41,6 +42,13 @@ export type AgentToolDefinition<TInput extends z.ZodType = z.ZodType> = {
   confirm: AgentToolConfirm;
   schema: TInput;
   run: (ctx: AgentToolContext, input: z.infer<TInput>) => Promise<unknown>;
+  /**
+   * 提案卡上给用户看的一句话摘要（仅 confirm:'proposal' 的工具有意义）。
+   *
+   * 用户是在卡片上做「批不批」的决定的，所以摘要必须说清「要往哪里写什么」；
+   * 缺省会退化成工具标题，用户只能看到一句「待办」。
+   */
+  proposalSummary?: (input: z.infer<TInput>) => string;
 };
 
 /**
@@ -72,6 +80,141 @@ export function createLangChainTool(definition: AgentToolDefinition, ctx: AgentT
       schema: definition.schema,
     },
   );
+}
+
+/**
+ * 写工具（confirm:'proposal'）给模型看的那一份。
+ *
+ * 与只读工具的差别只有一个：**它不执行**。调用只会把一条候选写操作交给编排层，
+ * 由 propose 节点落成提案记录；用户点了「批准执行」之后，才由 proposal-executor
+ * 用同一份 zod schema 复验入参并真正调用 definition.run。
+ *
+ * 之所以让模型能「看到」写工具：模型必须先把要写的内容组织出来（正文、待办条目），
+ * 才能形成一条待确认的提案；把写工具藏起来就等于让它编造内容而没有提案载体。
+ */
+export function createProposalLangChainTool(
+  definition: AgentToolDefinition,
+  ctx: AgentToolContext,
+  collect: (candidate: AgentProposalCandidate) => void,
+) {
+  return tool(
+    async (input: z.infer<typeof definition.schema>, runtime: ToolRuntime) =>
+      recordProposalCall(definition, ctx, input, runtime, collect),
+    {
+      name: toolNameForKey(definition.key),
+      description: definition.description,
+      schema: definition.schema,
+    },
+  );
+}
+
+async function recordProposalCall(
+  definition: AgentToolDefinition,
+  ctx: AgentToolContext,
+  input: unknown,
+  runtime: ToolRuntime,
+  collect: (candidate: AgentProposalCandidate) => void,
+): Promise<unknown> {
+  const startedAt = Date.now();
+  const callId = runtime?.toolCallId ?? `${ctx.runId}:${Date.now()}`;
+  const write = (event: unknown) => writeCustomEvent(runtime, event);
+
+  try {
+    assertToolContext(ctx);
+  } catch (error) {
+    logger.error(`工具上下文校验失败 tool=${definition.key} ${describe(error)}`);
+    return { ok: false, error: '工具上下文校验失败', retryable: false };
+  }
+
+  write({
+    type: 'tool.call',
+    callId,
+    toolKey: definition.key,
+    agentKey: ctx.agentKey,
+    argsPreview: previewText(input),
+  });
+
+  if (ctx.signal.aborted) {
+    return { ok: false, error: '本次运行已被取消', retryable: false };
+  }
+
+  const summary = safeSummary(definition, input);
+  const candidate: AgentProposalCandidate = {
+    toolKey: definition.key,
+    args: input,
+    summary,
+    idempotencyKey: createIdempotencyKey(ctx.userId, definition.key, input),
+  };
+
+  try {
+    collect(candidate);
+  } catch (error) {
+    logger.warn(`提案登记失败 tool=${definition.key} ${describe(error)}`);
+    return { ok: false, error: '提案暂时没能登记，稍后再试', retryable: true };
+  }
+
+  const latencyMs = Date.now() - startedAt;
+  write({
+    type: 'tool.result',
+    callId,
+    toolKey: definition.key,
+    ok: true,
+    latencyMs,
+    resultPreview: '已生成待确认提案',
+  });
+  await ctx.onStep?.({
+    toolKey: definition.key,
+    args: input,
+    result: `待确认提案：${summary}`,
+    ok: true,
+    latencyMs,
+  });
+
+  return {
+    ok: true,
+    proposed: true,
+    summary,
+    note: '已生成一条待确认提案，内容在提案卡上；用户确认后才会真正写入。请提醒用户去卡片里确认，不要声称已经写入。',
+  };
+}
+
+/** 提案摘要：工具自己给的就用它，没给就用标题兜底 */
+function safeSummary(definition: AgentToolDefinition, input: unknown): string {
+  try {
+    const summary = definition.proposalSummary?.(input as never);
+    if (typeof summary === 'string' && summary.trim()) {
+      return previewText(summary.trim(), 200);
+    }
+  } catch (error) {
+    logger.debug(`提案摘要生成失败 tool=${definition.key} ${describe(error)}`);
+  }
+  return definition.title;
+}
+
+/**
+ * 幂等键：同一用户 + 同一工具 + 同一份入参 → 同一个键。
+ *
+ * 它的作用是「重复提交不产生第二条待确认提案」（用户把同一条消息发两遍、
+ * 或模型在同一次回复里重复提议同一件事）。入参先做键排序再序列化，
+ * 否则字段顺序不同会被当成两个不同的动作。
+ */
+export function createIdempotencyKey(userId: string, toolKey: string, args: unknown): string {
+  return createHash('sha256')
+    .update(`${userId}|${toolKey}|${stableStringify(args)}`)
+    .digest('hex');
+}
+
+/** 键排序的 JSON 序列化：同一个对象无论字段顺序如何都得到同一串 */
+function stableStringify(value: unknown): string {
+  if (value === null || typeof value !== 'object') {
+    return JSON.stringify(value) ?? 'null';
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => stableStringify(item)).join(',')}]`;
+  }
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record).sort();
+  return `{${keys.map((key) => `${JSON.stringify(key)}:${stableStringify(record[key])}`).join(',')}}`;
 }
 
 async function executeToolCall(

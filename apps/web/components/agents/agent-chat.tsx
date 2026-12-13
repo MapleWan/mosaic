@@ -68,7 +68,28 @@ export function AgentChat({
 }: AgentChatProps) {
   const compact = variant === "compact";
   const maxMessageLength = catalog?.limits.maxMessageLength ?? 8_000;
-  const agentTitle = catalog?.items.find((item) => item.available)?.title;
+
+  /**
+   * 气泡标题按「这条 run 是谁跑的」来查，而不是拿目录里的第一个可用项。
+   *
+   * 子智能体（journal-keeper）接手后，直播流里有 agent.started 事件带着标题；
+   * 历史回放没有这个事件，只能从 run.steps 里反推 agentKey 再回目录查 ——
+   * 查不到时宁可显示通用称谓，也不要把子智能体的活儿标成「主智能体」。
+   */
+  const agentTitles = React.useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of catalog?.items ?? []) map.set(item.key, item.title);
+    return map;
+  }, [catalog]);
+  const fallbackAgentTitle = agentTitles.get("assistant");
+  const titleFor = React.useCallback(
+    (entry: ChatEntry): string | undefined => {
+      if (entry.kind !== "assistant") return undefined;
+      if (entry.agentKey) return agentTitles.get(entry.agentKey);
+      return fallbackAgentTitle;
+    },
+    [agentTitles, fallbackAgentTitle],
+  );
 
   const [entries, setEntries] = React.useState<ChatEntry[]>(() =>
     detail ? historyToEntries(detail.runs) : [],
@@ -272,7 +293,7 @@ export function AgentChat({
                 key={entry.id}
                 entry={entry}
                 compact={compact}
-                agentTitle={agentTitle}
+                agentTitle={titleFor(entry)}
                 cancelling={cancelling}
                 onCancel={() => void stop()}
                 onProposalDecision={(id, action) => void decideProposal(id, action)}

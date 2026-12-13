@@ -20,7 +20,7 @@ export type ToolTraceItem = {
   error?: string;
 };
 
-/** 提案的渲染态：本期没有写工具，链路骨架先进视图模型 */
+/** 提案的渲染态：待确认的写操作，args 是「即将写入的内容」 */
 export type ProposalItem = {
   id: string;
   toolKey: string;
@@ -28,6 +28,13 @@ export type ProposalItem = {
   status: AgentProposalDto["status"];
   expiresAt: string | null;
   errorMessage: string | null;
+  /**
+   * 工具入参（即将写入的内容）。
+   *
+   * 用户是在卡片上做「批不批」的决定的，只给一句摘要他没法判断该不该批，
+   * 所以这里带上实际要写的内容；展示时按 toolKey 渲染，长文本由展示层截断。
+   */
+  args: unknown;
 };
 
 export type AssistantRunState = "running" | "done" | "failed" | "cancelled" | "truncated";
@@ -42,6 +49,7 @@ export type ChatEntry =
       kind: "assistant";
       id: string;
       runId: string | null;
+      agentKey: string | null;
       agentTitle: string | null;
       text: string;
       state: AssistantRunState;
@@ -73,6 +81,7 @@ export function pendingAssistant(): AssistantEntry {
     kind: "assistant",
     id: nextLocalId("a"),
     runId: null,
+    agentKey: null,
     agentTitle: null,
     text: "",
     state: "running",
@@ -95,7 +104,13 @@ export function historyToEntries(runs: AgentRunWithStepsDto[]): ChatEntry[] {
       kind: "assistant",
       id: `${run.id}-a`,
       runId: run.id,
-      // 历史里没有 agent.started 事件，标题由调用方按目录补；留空则气泡不显示来源
+      // 历史里没有 agent.started 事件，标题由调用方按目录补；留空则气泡不显示来源。
+      // 取 handoff 那一步的 agentKey：supervisor 自己的 model 步也在 steps 里，
+      // 直接取第一条会得到「supervisor」，而不是真正干活的智能体。
+      agentKey:
+        run.steps.find((step) => step.kind === "handoff")?.agentKey ??
+        run.steps.find((step) => step.agentKey !== "supervisor")?.agentKey ??
+        null,
       agentTitle: null,
       text: run.answer,
       state:
@@ -133,6 +148,7 @@ function toProposalItem(proposal: AgentProposalDto): ProposalItem {
     status: proposal.status,
     expiresAt: proposal.expiresAt,
     errorMessage: proposal.errorMessage,
+    args: proposal.args,
   };
 }
 
@@ -148,7 +164,7 @@ export function applyEvent(entry: AssistantEntry, event: AgentStreamEvent): Assi
       // 会话 id 不进视图模型：新会话的 id 由调用方从这个事件里取出去写进 URL
       return { ...entry, runId: event.runId };
     case "agent.started":
-      return { ...entry, agentTitle: event.title };
+      return { ...entry, agentTitle: event.title, agentKey: event.agentKey };
     case "token":
       return { ...entry, text: entry.text + event.text };
     case "tool.call":
@@ -197,6 +213,7 @@ export function applyEvent(entry: AssistantEntry, event: AgentStreamEvent): Assi
             status: "pending",
             expiresAt: event.expiresAt,
             errorMessage: null,
+            args: event.args ?? null,
           },
         ],
       };

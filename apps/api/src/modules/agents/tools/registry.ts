@@ -1,12 +1,25 @@
 import type { AgentToolItemDto, ToolKey } from '@maple/shared';
 import {
   createLangChainTool,
+  createProposalLangChainTool,
   toolNameForKey,
   type AgentLangChainTool,
   type AgentToolDefinition,
 } from './define-agent-tool.js';
-import type { AgentToolContext } from './tool-context.js';
-import { journalGetTodayTool } from './journal.tools.js';
+import type { AgentProposalCandidate, AgentToolContext } from './tool-context.js';
+import {
+  journalAddTodosTool,
+  journalApplyTodoTemplateTool,
+  journalCheckinTool,
+  journalDeleteTodoTool,
+  journalGetDayTool,
+  journalGetTimelineTool,
+  journalGetTodayTool,
+  journalListTodoTemplatesTool,
+  journalSaveEntryTool,
+  journalUpdateTodoTool,
+} from './journal.tools.js';
+import { postsListActivityTool } from './posts.tools.js';
 
 /**
  * 工具注册表。
@@ -14,10 +27,24 @@ import { journalGetTodayTool } from './journal.tools.js';
  * 新增一个工具 = 写一个 `defineAgentTool({...})` + 把它塞进 `AGENT_TOOLS`，
  * catalog、模型可见的工具集、提案执行器都会自动跟上，主智能体本身不需要改。
  *
- * 本期只注册只读工具：`kind:'write'` 的分支（进 propose 而非直接执行）已经留好，
- * 但没有任何工具走它，审批链路只被单测覆盖。
+ * 两类工具在这里分流：
+ * - `confirm:'none'`（只读）：直接进模型可调用的集合；
+ * - `confirm:'proposal'`（写）：只进「提案工具」集合，模型调用它们只会登记候选，
+ *   真正执行要等用户点「批准执行」。
  */
-export const AGENT_TOOLS: readonly AgentToolDefinition[] = [journalGetTodayTool];
+export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
+  journalGetTodayTool,
+  journalGetDayTool,
+  journalGetTimelineTool,
+  journalListTodoTemplatesTool,
+  journalAddTodosTool,
+  journalSaveEntryTool,
+  journalUpdateTodoTool,
+  journalDeleteTodoTool,
+  journalCheckinTool,
+  journalApplyTodoTemplateTool,
+  postsListActivityTool,
+];
 
 /** 按对外 key 或模型侧 name（点号换成下划线）查工具，找不到返回 undefined */
 export function findAgentTool(keyOrName: string): AgentToolDefinition | undefined {
@@ -49,4 +76,23 @@ export function buildAgentTools(
   return AGENT_TOOLS.filter(
     (item) => item.confirm === 'none' && (!wanted || wanted.has(item.key)),
   ).map((item) => createLangChainTool(item, ctx));
+}
+
+/**
+ * 装配「需要确认」的写工具。
+ *
+ * 这些工具模型可以调用，但调用只会把一条候选写操作交给 `collect`，
+ * 由编排层落成提案记录；用户批准后才由 proposal-executor 真正执行。
+ *
+ * `allowedKeys` 同样是收窄：某个智能体只被授予了读工具，它就看不到任何写工具。
+ */
+export function buildProposalTools(
+  ctx: AgentToolContext,
+  allowedKeys: readonly string[] | undefined,
+  collect: (candidate: AgentProposalCandidate) => void,
+): AgentLangChainTool[] {
+  const wanted = allowedKeys ? new Set(allowedKeys) : null;
+  return AGENT_TOOLS.filter(
+    (item) => item.confirm === 'proposal' && (!wanted || wanted.has(item.key)),
+  ).map((item) => createProposalLangChainTool(item, ctx, collect));
 }

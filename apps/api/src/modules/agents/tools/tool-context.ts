@@ -1,4 +1,23 @@
-import type { JournalTodayDto, ToolKey, Viewer } from '@maple/shared';
+import type {
+  ApplyTodoTemplateInput,
+  ApplyTodoTemplateResultDto,
+  CheckinInput,
+  CheckinResultDto,
+  CreateTodosInput,
+  CreateTodosResultDto,
+  DailyEntryDto,
+  DailyTodoTemplateDto,
+  JournalDayDto,
+  JournalTimelineDto,
+  JournalTimelineQuery,
+  JournalTodayDto,
+  PostActivityDto,
+  SaveDayInput,
+  TodoItemDto,
+  ToolKey,
+  UpdateTodoInput,
+  Viewer,
+} from '@maple/shared';
 
 /**
  * 工具运行期上下文。
@@ -45,6 +64,22 @@ export type AgentToolStepRecord = {
 };
 
 /**
+ * 一条待用户确认的写操作候选。
+ *
+ * 写工具在对话里**不直接执行**，而是交出这个结构给编排层：
+ * 编排层把它写进 state 的 pendingProposals，propose 节点再落成提案记录，
+ * 用户点了「批准执行」之后才由 proposal-executor 真正调用工具的 run。
+ */
+export type AgentProposalCandidate = {
+  toolKey: string;
+  args: unknown;
+  /** 提案卡上给用户看的一句话摘要 */
+  summary: string;
+  /** 同一用户重复提交同一动作时复用同一条提案，不产生第二次待确认 */
+  idempotencyKey: string;
+};
+
+/**
  * 工具能触达的领域服务。
  *
  * 刻意不 `import` Nest 的服务类：工具层只依赖它真正调用的那几个方法，
@@ -53,6 +88,34 @@ export type AgentToolStepRecord = {
 export type AgentToolServices = {
   journal: {
     getToday(viewer: Viewer): Promise<JournalTodayDto>;
+    /** 某一天的历史记录（正文 + 待办） */
+    getDay(day: string, viewer: Viewer): Promise<JournalDayDto>;
+    /** 历史时间线（按天倒序分页），每条带当日待办 */
+    getTimeline(query: JournalTimelineQuery, viewer: Viewer): Promise<JournalTimelineDto>;
+    /** 固定待办模板清单 */
+    listTodoTemplates(viewer: Viewer): Promise<DailyTodoTemplateDto[]>;
+    /** 批量追加待办（追加语义：完全相同的未完成项自动跳过） */
+    createTodos(input: CreateTodosInput, viewer: Viewer): Promise<CreateTodosResultDto>;
+    /** 覆盖写入某天正文 */
+    saveDay(day: string, input: SaveDayInput, viewer: Viewer): Promise<DailyEntryDto>;
+    /** 更新待办（PATCH 语义，只写显式提供的字段） */
+    updateTodo(id: string, input: UpdateTodoInput, viewer: Viewer): Promise<TodoItemDto>;
+    /** 删除待办 */
+    deleteTodo(id: string, viewer: Viewer): Promise<void>;
+    /** 打卡 / 取消打卡 */
+    checkin(day: string, input: CheckinInput, viewer: Viewer): Promise<CheckinResultDto>;
+    /** 把待办模板追加套用到某一天 */
+    applyTodoTemplate(
+      input: ApplyTodoTemplateInput,
+      viewer: Viewer,
+    ): Promise<ApplyTodoTemplateResultDto>;
+  };
+  posts: {
+    /** 某一天自己的文章动态（生成每日日志的素材） */
+    listActivity(
+      viewer: Viewer,
+      query: { day?: string; limit?: number },
+    ): Promise<PostActivityDto>;
   };
 };
 

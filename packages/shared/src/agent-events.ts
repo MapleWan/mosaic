@@ -60,6 +60,11 @@ export const ProposalCreatedEventSchema = z.object({
   toolKey: ToolKeySchema,
   summary: z.string(),
   expiresAt: z.string().nullable(),
+  /**
+   * 待写入的内容（工具入参）。
+   * 用户确认前必须看到「到底要写什么」，所以这里带全文（服务端已对超长字符串做截断）。
+   */
+  args: z.unknown().optional(),
 });
 
 export const RunStartedEventSchema = z.object({

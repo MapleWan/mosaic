@@ -3,13 +3,17 @@ import { AIMessage, BaseMessage } from '@langchain/core/messages';
 import { createMiddleware } from 'langchain';
 import type { LangGraphRunnableConfig } from '@langchain/langgraph';
 import { DIRECT_AGENT, findAgentDefinition } from '../../registry/index.js';
-import { createAssistantAgent } from '../../registry/assistant/assistant.agent.js';
+import { createRegistryAgent } from '../../registry/create-agent.js';
 import { SUPERVISOR_AGENT_KEY } from '../../registry/supervisor/supervisor.prompt.js';
 import { BUDGET_STOP_MESSAGE } from '../../runtime/budget.js';
 import { emitEvent, type GraphWriter } from '../events.js';
 import { readMessageUsage } from '../usage.js';
 import { trimMessages } from '../trim.js';
-import { DIRECT_PLAN_TARGET, type SupervisorStateType } from '../supervisor.state.js';
+import {
+  DIRECT_PLAN_TARGET,
+  type PendingProposalInput,
+  type SupervisorStateType,
+} from '../supervisor.state.js';
 import type { SupervisorRunDeps } from '../deps.js';
 
 /**
@@ -27,6 +31,10 @@ import type { SupervisorRunDeps } from '../deps.js';
  *
  * 3. **只把纯正文写回外层 state**，丢掉工具往返。下一轮涉及事实的问题本来就被 system prompt 要求
  *    重新调工具取数，把上一轮的 ToolMessage 留在历史里只会让上下文单调膨胀，还有把旧数据当事实复述的风险。
+ *
+ * 4. **写工具只登记候选，不执行**。子智能体调用写工具时拿到的是一条候选写操作，
+ *    本节点把它收进 `pendingProposals` 交给 propose 节点落成提案记录；
+ *    真正的写入要等用户点「批准执行」。主智能体没有写工具，因此这条路径对它恒为空。
  */
 const logger = new Logger('AgentWorker');
 
@@ -45,10 +53,22 @@ export function createWorkerNode(deps: SupervisorRunDeps) {
       args: { from: SUPERVISOR_AGENT_KEY, next: plan.next, instruction: plan.instruction ?? null },
     });
 
-    const agent = createAssistantAgent({
+    // 本轮产生的待确认写操作：写工具只登记候选，真正执行发生在用户批准之后
+    const proposals: PendingProposalInput[] = [];
+
+    const agent = createRegistryAgent({
+      definition,
       model: deps.model,
       ctx: deps.ctx,
       middleware: [createBudgetMiddleware(deps, definition.key)],
+      onProposal: (candidate) => {
+        proposals.push({
+          toolKey: candidate.toolKey,
+          args: candidate.args,
+          summary: candidate.summary,
+          idempotencyKey: candidate.idempotencyKey,
+        });
+      },
     });
 
     const history = trimMessages(state.messages, definition.modelPolicy.maxContextChars);
@@ -99,6 +119,7 @@ export function createWorkerNode(deps: SupervisorRunDeps) {
       messages: parts.map((text) => new AIMessage({ content: text })),
       activeAgent: definition.key,
       answer: parts.join('\n\n'),
+      pendingProposals: proposals,
     };
   };
 }

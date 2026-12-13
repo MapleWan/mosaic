@@ -167,3 +167,33 @@ export const FeedQuerySchema = PaginationQuerySchema.extend({
     .optional(),
 });
 export type FeedQuery = z.infer<typeof FeedQuerySchema>;
+
+/** 单日活动查询里一次最多回多少条（智能体生成日志用，不需要翻页） */
+export const MAX_POST_ACTIVITY_ITEMS = 30;
+
+/**
+ * 某一天的文章活动（智能体生成每日日志的素材）：
+ * 只含当前用户自己空间里当天有变动的文章，不回正文全文，只给短摘录。
+ */
+export const PostActivityItemDtoSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  slug: SlugSchema,
+  spaceSlug: SlugSchema,
+  status: PostStatusSchema,
+  visibility: VisibilitySchema,
+  updatedAt: DateTimeStringSchema,
+  publishedAt: DateTimeStringSchema.nullable(),
+  /** 当天新发布（publishedAt 落在同一天）；否则只是修改过 */
+  publishedToday: z.boolean(),
+  /** 摘要或正文开头的短摘录，仅供模型组织语言，不是完整内容 */
+  excerpt: z.string(),
+});
+export type PostActivityItemDto = z.infer<typeof PostActivityItemDtoSchema>;
+
+export const PostActivityDtoSchema = z.object({
+  /** 统计口径的日历日 YYYY-MM-DD（Asia/Shanghai，服务端给出） */
+  day: z.string(),
+  items: z.array(PostActivityItemDtoSchema),
+});
+export type PostActivityDto = z.infer<typeof PostActivityDtoSchema>;

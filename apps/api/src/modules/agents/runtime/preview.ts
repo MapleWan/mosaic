@@ -20,3 +20,35 @@ export function safeJson(value: unknown): string {
     return String(value);
   }
 }
+
+/**
+ * 提案入参的预览：递归拷贝一份，超长的字符串截断。
+ *
+ * 用户要在提案卡上看到「到底要写什么」，所以日志草稿不能像审计那样截到 500 字；
+ * 但 20 万字的正文也不该原样塞进 SSE 帧里（帧大小、断连、浏览器内存都扛不住）。
+ * 这里按「单个字符串 4000 字」截断，够看清草稿结构又不至于把连接撑爆。
+ */
+export function previewArgs(value: unknown, maxStringChars = 4_000): unknown {
+  return truncateDeep(value, maxStringChars, 0);
+}
+
+function truncateDeep(value: unknown, maxStringChars: number, depth: number): unknown {
+  // 深度上限：入参来自工具 schema，结构是有限的，但多一层保险不亏
+  if (depth > 6) {
+    return '…';
+  }
+  if (typeof value === 'string') {
+    return value.length > maxStringChars ? `${value.slice(0, maxStringChars)}…` : value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => truncateDeep(item, maxStringChars, depth + 1));
+  }
+  if (value && typeof value === 'object') {
+    const result: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+      result[key] = truncateDeep(item, maxStringChars, depth + 1);
+    }
+    return result;
+  }
+  return value;
+}

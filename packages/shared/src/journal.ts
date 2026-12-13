@@ -178,6 +178,27 @@ export const ApplyTodoTemplateResultDtoSchema = z.object({
 });
 export type ApplyTodoTemplateResultDto = z.infer<typeof ApplyTodoTemplateResultDtoSchema>;
 
+/** 单次批量新建待办的条数上限（智能体提案 / 批量入口用，单日总量仍受 MAX_TODOS_PER_DAY 约束） */
+export const MAX_TODOS_PER_BATCH = 50;
+
+/**
+ * 批量新建待办：追加到某一天，语义与套用待办模板一致
+ * （文本与时间段都相同的未完成项自动跳过，不覆盖当天已有待办）。
+ */
+export const CreateTodosInputSchema = z.object({
+  day: DayStringSchema,
+  items: z.array(DailyTodoTemplateItemSchema).min(1).max(MAX_TODOS_PER_BATCH),
+});
+export type CreateTodosInput = z.infer<typeof CreateTodosInputSchema>;
+
+/** 批量新建待办结果：受影响那天的记录 + 实际新增 / 跳过的条数 */
+export const CreateTodosResultDtoSchema = z.object({
+  entry: DailyEntryDtoSchema,
+  added: z.number().int().nonnegative(),
+  skipped: z.number().int().nonnegative(),
+});
+export type CreateTodosResultDto = z.infer<typeof CreateTodosResultDtoSchema>;
+
 /** 新建待办：挂在某一天下（服务端需要时先 upsert 当日记录）；时间段可留空 */
 export const CreateTodoInputSchema = z
   .object({

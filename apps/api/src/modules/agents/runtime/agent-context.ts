@@ -1,6 +1,7 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ErrorCode, type Viewer } from '@maple/shared';
 import { JournalService } from '../../journal/journal.service.js';
+import { PostsService } from '../../posts/posts.service.js';
 import { UNKNOWN_RUN_ID, type AgentToolContext } from '../tools/tool-context.js';
 
 /**
@@ -31,7 +32,10 @@ export function requireUserId(viewer: Viewer): string {
  */
 @Injectable()
 export class AgentContextFactory {
-  constructor(private readonly journal: JournalService) {}
+  constructor(
+    private readonly journal: JournalService,
+    private readonly posts: PostsService,
+  ) {}
 
   create(params: {
     viewer: Viewer;
@@ -51,6 +55,18 @@ export class AgentContextFactory {
       services: {
         journal: {
           getToday: (viewer: Viewer) => this.journal.getToday(viewer),
+          getDay: (day: string, viewer: Viewer) => this.journal.getDay(day, viewer),
+          getTimeline: (query, viewer: Viewer) => this.journal.getTimeline(query, viewer),
+          listTodoTemplates: (viewer: Viewer) => this.journal.listTodoTemplates(viewer),
+          createTodos: (input, viewer: Viewer) => this.journal.createTodos(input, viewer),
+          saveDay: (day: string, input, viewer: Viewer) => this.journal.saveDay(day, input, viewer),
+          updateTodo: (id: string, input, viewer: Viewer) => this.journal.updateTodo(id, input, viewer),
+          deleteTodo: (id: string, viewer: Viewer) => this.journal.deleteTodo(id, viewer),
+          checkin: (day: string, input, viewer: Viewer) => this.journal.checkin(day, input, viewer),
+          applyTodoTemplate: (input, viewer: Viewer) => this.journal.applyTodoTemplate(input, viewer),
+        },
+        posts: {
+          listActivity: (viewer: Viewer, query) => this.posts.listActivity(viewer, query),
         },
       },
       signal: params.signal,

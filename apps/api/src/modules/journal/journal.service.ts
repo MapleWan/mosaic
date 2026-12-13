@@ -11,9 +11,12 @@ import {
   type CreateTemplateInput,
   type CreateTodoInput,
   type CreateTodoTemplateInput,
+  type CreateTodosInput,
+  type CreateTodosResultDto,
   type DailyEntryDto,
   type DailyTemplateDto,
   type DailyTodoTemplateDto,
+  type DailyTodoTemplateItem,
   type JournalDayDto,
   type JournalStatsDto,
   type JournalTimelineDto,
@@ -376,8 +379,34 @@ export class JournalService {
       throw this.notFound('待办模板不存在');
     }
 
-    const items = readTemplateItems(template.items);
+    return this.appendTodos(userId, date, readTemplateItems(template.items));
+  }
 
+  /**
+   * 批量新建待办：追加到某一天（不覆盖当天已有待办）。
+   *
+   * 与套用待办模板共用同一套追加语义：文本与时间段都相同的未完成项自动跳过，
+   * 合并后超过单日上限整批不写入。取当天待办 → 计划 → 批量新建 → 回读都在同一事务内。
+   */
+  async createTodos(input: CreateTodosInput, viewer: Viewer): Promise<CreateTodosResultDto> {
+    const userId = this.userId(viewer);
+    const date = this.requireDay(input.day);
+    return this.appendTodos(userId, date, input.items);
+  }
+
+  /**
+   * 把一批待办追加到某一天（套用模板与批量新建共用）。
+   *
+   * - 追加而非覆盖：当天已有「文本与时间段都相同且未完成」的待办会跳过，重复提交不会堆叠；
+   * - 条目携带的起止时刻一并写入，当天同名的并行安排（时间不同）不受影响；
+   * - 合并后超过单日上限直接 400，整批不写入；
+   * - 取当天待办 → 计划 → 批量新建 → 回读都在同一事务内，避免并发下顺序错乱。
+   */
+  private async appendTodos(
+    userId: string,
+    date: Date,
+    items: readonly DailyTodoTemplateItem[],
+  ): Promise<CreateTodosResultDto> {
     return this.prisma.$transaction(async (tx) => {
       const dailySelect = {
         id: true,

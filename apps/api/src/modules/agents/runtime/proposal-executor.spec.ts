@@ -4,6 +4,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { z } from 'zod';
 import type { PrismaService } from '../../../common/prisma/prisma.service.js';
 import type { JournalService } from '../../journal/journal.service.js';
+import type { PostsService } from '../../posts/posts.service.js';
 import type { AgentToolContext } from '../tools/tool-context.js';
 import { AgentContextFactory } from './agent-context.js';
 import { ProposalExecutor } from './proposal-executor.js';
@@ -79,6 +80,7 @@ vi.mock('../tools/registry.js', async () => {
       tools.get(keyOrName) ?? tools.get(keyOrName.replace(/_/g, '.')),
     listAgentToolCatalog: () => [],
     buildAgentTools: () => [],
+    buildProposalTools: () => [],
     __tools: { proposal, readOnly },
     __calls: calls,
     __state: state,
@@ -191,7 +193,10 @@ function createHarness(seed: Array<Partial<FakeProposal>> = []) {
     }),
   };
 
-  const contexts = new AgentContextFactory({} as unknown as JournalService);
+  const contexts = new AgentContextFactory(
+    {} as unknown as JournalService,
+    {} as unknown as PostsService,
+  );
   const executor = new ProposalExecutor(
     { agentProposal } as unknown as PrismaService,
     contexts,
