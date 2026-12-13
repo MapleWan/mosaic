@@ -2,49 +2,258 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
+import { PanelLeftIcon } from "lucide-react";
 
 import { AgentChat } from "./agent-chat";
-import type { AgentCatalogDto, AgentConversationDetailDto } from "@maple/shared";
+import { AgentConversationPanel } from "./agent-conversation-panel";
+import { AgentModelPicker, useAgentModelSelection } from "./agent-model-picker";
+import { Button } from "@/components/ui/button";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import { formatNumber } from "@/lib/format";
+import type {
+  AgentCatalogDto,
+  AgentConversationDetailDto,
+  AgentConversationListDto,
+  AgentUsageDto,
+  LlmModelConfigDto,
+} from "@maple/shared";
 
 /**
- * `/agents` 工作台的客户端外壳：只负责把对话内核接回路由。
+ * `/agents` 工作台的客户端外壳：左侧会话栏 + 右侧对话列。
  *
- * 会话 id 用 `window.history.replaceState` 写进 `?c=`：这是 App Router 里的浅更新，
- * 不会重跑服务端组件。若在这里直接 `router.replace`，页面会带新的 `c` 重渲染，
- * 下面的 `key` 一变 AgentChat 就重挂载 —— 流还没读完就被卸载，卸载又会 abort，
- * 等于「回答到一半自己把这一轮取消了」。跑完之后才 refresh，让服务端把会话列表、
- * 用量与完整轨迹重新铺一遍。
+ * 会话 id 仍然走 `?c=`（刷新 / 分享 / 后退都停在同一条会话上），但首屏数据由 RSC 铺，
+ * 这里只做三件事：把「新建 / 切换会话」翻译成路由跳转、给侧栏一个即时高亮、
+ * 以及把模型选择接到对话内核上。
  */
+export type AgentWorkspaceProps = {
+  conversationId: string | null;
+  detail: AgentConversationDetailDto | null;
+  catalog: AgentCatalogDto;
+  /** RSC 首屏会话列表（第一页）；面板自己负责搜索与续页 */
+  conversations: AgentConversationListDto | null;
+  /** 用户已配置的聊天模型；空数组时只显示「默认模型」 */
+  models: LlmModelConfigDto[];
+  usage: AgentUsageDto | null;
+  unavailableReason: string | null;
+};
+
 export function AgentWorkspace({
   conversationId,
   detail,
   catalog,
+  conversations,
+  models,
+  usage,
   unavailableReason,
-}: {
-  conversationId: string | null;
-  detail: AgentConversationDetailDto | null;
-  catalog: AgentCatalogDto | null;
-  unavailableReason: string | null;
-}) {
+}: AgentWorkspaceProps) {
   const router = useRouter();
+  const [drawerOpen, setDrawerOpen] = React.useState(false);
+  const { modelConfigId, select } = useAgentModelSelection(models);
 
-  const handleConversationChange = React.useCallback((id: string) => {
-    if (typeof window === "undefined") return;
-    const url = `/agents?c=${encodeURIComponent(id)}`;
-    if (window.location.search === `?c=${encodeURIComponent(id)}`) return;
-    window.history.replaceState(null, "", url);
-  }, []);
+  /**
+   * 侧栏高亮的即时值：点了一条会话和 RSC 返回之间隔着一次导航，
+   * 等 props 回流再高亮会让点击有一拍「没反应」的迟滞。
+   */
+  const [liveId, setLiveId] = React.useState<string | null>(conversationId);
+  React.useEffect(() => {
+    setLiveId(conversationId);
+  }, [conversationId]);
+
+  /**
+   * 草稿轮次：回到「新会话」时必须换一个 sessionKey。
+   * 否则上一条草稿已经拿着会话 id 并且还在后台跑，新草稿会接到它身上。
+   */
+  const [draftNonce, setDraftNonce] = React.useState(0);
+  React.useEffect(() => {
+    if (!conversationId) setDraftNonce((nonce) => nonce + 1);
+  }, [conversationId]);
+
+  // 页面切走后不再拿旧路由去 refresh（后台那一轮仍会跑完，回来时 RSC 自然是最新的）
+  const aliveRef = React.useRef(true);
+  React.useEffect(
+    () => () => {
+      aliveRef.current = false;
+    },
+    [],
+  );
+
+  /**
+   * 首次提问时服务端才建会话：把 id 写进路由，让刷新 / 后退 / 分享都停在同一条会话上。
+   *
+   * 用 router.replace 而不是 history.replaceState：后者绕过了 App Router 的内部状态，
+   * 下一次 router.refresh() 还会按「没有 ?c」重新渲染，页头会停在「新会话」。
+   * 中途导航会换一次视图，但连接与消息在 agent-session-store 里，流不会断。
+   *
+   * 用户已经切到别的会话时不能再写：那条草稿是后台在跑，不应把视图和地址拽回去。
+   */
+  const handleConversationChange = React.useCallback(
+    (id: string) => {
+      if (typeof window === "undefined") return;
+      if (new URLSearchParams(window.location.search).has("c")) return;
+      setLiveId(id);
+      router.replace(`/agents?c=${encodeURIComponent(id)}`, { scroll: false });
+    },
+    [router],
+  );
+
+  const handleSelect = React.useCallback(
+    (id: string | null) => {
+      setDrawerOpen(false);
+      setLiveId(id);
+      // 已经停在新会话上：再点一次「新会话」就是清掉当前草稿重开
+      if (!id && conversationId === null) {
+        setDraftNonce((nonce) => nonce + 1);
+        return;
+      }
+      router.push(id ? `/agents?c=${encodeURIComponent(id)}` : "/agents");
+    },
+    [conversationId, router],
+  );
+
+  const title = detail?.conversation.title?.trim() || (conversationId ? "会话" : "新会话");
+  const sessionKey = conversationId ? `conv:${conversationId}` : `page:draft:${draftNonce}`;
 
   return (
-    <AgentChat
-      key={conversationId ?? "new"}
-      variant="page"
-      conversationId={conversationId}
-      detail={detail}
-      catalog={catalog}
-      unavailableReason={unavailableReason}
-      onConversationChange={handleConversationChange}
-      onRunSettled={() => router.refresh()}
-    />
+    <div className="glass-panel flex min-h-0 flex-1 overflow-hidden">
+      <aside
+        aria-label="会话列表"
+        className="hidden w-[18rem] shrink-0 flex-col border-r border-border/60 lg:flex"
+      >
+        <AgentConversationPanel
+          initial={conversations}
+          activeId={liveId}
+          onSelect={handleSelect}
+          surface="card"
+        />
+      </aside>
+
+      <section aria-label="对话" className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border/60 px-2 sm:px-3">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="lg:hidden"
+            onClick={() => setDrawerOpen(true)}
+            aria-label="打开会话列表"
+            title="会话列表"
+          >
+            <PanelLeftIcon className="size-4" aria-hidden />
+          </Button>
+
+          <div className="flex min-w-0 flex-1 items-baseline gap-2">
+            <h1 className="truncate text-[0.82rem] font-medium text-foreground/90" title={title}>
+              {title}
+            </h1>
+            <span className="hidden shrink-0 text-[0.65rem] text-muted-foreground sm:inline">
+              主智能体
+            </span>
+          </div>
+
+          {usage && <UsagePill usage={usage} />}
+
+          <AgentModelPicker
+            models={models}
+            value={modelConfigId}
+            onChange={select}
+            compact
+            className="max-w-[11rem] shrink"
+          />
+        </header>
+
+        <AgentChat
+          key={sessionKey}
+          variant="page"
+          sessionKey={sessionKey}
+          detail={detail}
+          catalog={catalog}
+          modelConfigId={modelConfigId}
+          unavailableReason={unavailableReason}
+          onConversationChange={handleConversationChange}
+          onRunSettled={() => {
+            if (aliveRef.current) router.refresh();
+          }}
+          className="min-h-0 flex-1"
+        />
+      </section>
+
+      <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
+        <SheetContent side="left" className="w-[86vw] gap-0 p-0 sm:max-w-[20rem]">
+          <SheetHeader className="border-b border-border/60 pr-12">
+            <SheetTitle className="text-sm">会话</SheetTitle>
+            <SheetDescription className="text-xs">
+              按最近提问排序，滚动加载更多。
+            </SheetDescription>
+          </SheetHeader>
+          <AgentConversationPanel
+            initial={conversations}
+            activeId={liveId}
+            onSelect={handleSelect}
+            surface="popover"
+            className="min-h-0 flex-1"
+          />
+        </SheetContent>
+      </Sheet>
+    </div>
+  );
+}
+
+/**
+ * 用量胶囊：只回答「今天还剩多少」，细节收进 tooltip。
+ *
+ * 不做成独立面板 —— 它属于每轮对话都可能瞟一眼的状态，而不是需要专门切过去看的数据。
+ */
+function UsagePill({ usage }: { usage: AgentUsageDto }) {
+  const percent =
+    usage.dailyTokenLimit > 0
+      ? Math.min(100, Math.round((usage.totalTokens / usage.dailyTokenLimit) * 100))
+      : 0;
+  const summary = `今日 ${formatNumber(usage.totalTokens)} / ${formatNumber(usage.dailyTokenLimit)} token`;
+
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span
+          tabIndex={0}
+          aria-label={`${summary}，剩余 ${formatNumber(usage.remainingTokens)}`}
+          className="hidden h-7 cursor-default items-center gap-2 rounded-full border border-border/60 bg-card/60 px-2.5 text-[0.65rem] text-muted-foreground transition-colors duration-[var(--motion-quick)] hover:border-border sm:flex"
+        >
+          <span className="font-mono tabular-nums">
+            {formatNumber(usage.totalTokens)}
+            <span className="text-muted-foreground/60">/{formatNumber(usage.dailyTokenLimit)}</span>
+          </span>
+          <span aria-hidden className="h-1 w-9 overflow-hidden rounded-full bg-muted">
+            <span
+              className="block h-full rounded-full bg-primary/70 transition-[width] duration-[var(--motion-slow)] ease-[var(--ease-maple)]"
+              style={{ width: `${percent}%` }}
+            />
+          </span>
+          {usage.pendingProposals > 0 && (
+            <span className="rounded-full bg-primary/15 px-1.5 py-px font-mono text-primary">
+              {usage.pendingProposals}
+            </span>
+          )}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent side="bottom" align="end" className="text-xs leading-relaxed">
+        <p>{summary}，剩余 {formatNumber(usage.remainingTokens)}</p>
+        <p className="text-muted-foreground">
+          今日运行 {usage.runs}
+          {usage.failedRuns > 0 ? ` · 失败 ${usage.failedRuns}` : ""}
+          {usage.pendingProposals > 0 ? ` · 待确认 ${usage.pendingProposals}` : ""}
+        </p>
+      </TooltipContent>
+    </Tooltip>
   );
 }

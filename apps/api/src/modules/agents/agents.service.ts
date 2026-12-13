@@ -7,6 +7,7 @@ import {
   type AgentCatalogDto,
   type AgentConversationDetailDto,
   type AgentConversationListDto,
+  type AgentConversationListQuery,
   type AgentProposalDto,
   type AgentRunDto,
   type AgentRunStatus,
@@ -106,13 +107,27 @@ export class AgentsService {
     };
   }
 
-  async listConversations(viewer: Viewer): Promise<AgentConversationListDto> {
+  /**
+   * 会话列表：侧栏数据源，支持标题搜索与游标分页。
+   *
+   * 多取一行判断「还有没有下一页」，避免为翻页再跑一次 count；
+   * 总数仍按同一 where 统计，搜索时的「共 N 条」才是过滤后的口径。
+   */
+  async listConversations(viewer: Viewer, query: AgentConversationListQuery): Promise<AgentConversationListDto> {
     const userId = requireUserId(viewer);
+    const keyword = query.q?.trim();
+    const where = {
+      userId,
+      ...(keyword ? { title: { contains: keyword, mode: 'insensitive' as const } } : {}),
+    };
+
     const [rows, total] = await Promise.all([
       this.prisma.agentConversation.findMany({
-        where: { userId },
-        orderBy: { updatedAt: 'desc' },
-        take: CONVERSATIONS_PER_PAGE,
+        where,
+        // 次序键带上 id：同一毫秒更新的两条会话也要有稳定顺序，游标续页才不重不漏
+        orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+        take: query.limit + 1,
+        ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
         select: {
           id: true,
           title: true,
@@ -122,12 +137,16 @@ export class AgentsService {
           runs: { orderBy: { startedAt: 'desc' }, take: 1, select: { status: true } },
         },
       }),
-      this.prisma.agentConversation.count({ where: { userId } }),
+      this.prisma.agentConversation.count({ where }),
     ]);
+
+    const hasMore = rows.length > query.limit;
+    const page = hasMore ? rows.slice(0, query.limit) : rows;
 
     return {
       total,
-      items: rows.map((row) => ({
+      nextCursor: hasMore ? (page[page.length - 1]?.id ?? null) : null,
+      items: page.map((row) => ({
         id: row.id,
         title: row.title,
         createdAt: row.createdAt.toISOString(),
@@ -337,8 +356,7 @@ export class AgentsService {
   }
 }
 
-/** 会话列表一页够用即可：一期没有分页 UI，多了反而让首屏变慢 */
-const CONVERSATIONS_PER_PAGE = 30;
+/** 会话列表的默认页长与游标口径见 AgentConversationListQuerySchema */
 
 const RUN_SELECT = {
   id: true,

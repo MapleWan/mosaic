@@ -27,7 +27,8 @@
       "首页 / 空间页 / 标签页 / 用户主页（翻页与筛选）",
       "搜索页",
       "站点首次进入 / 登录成功回首页",
-      "每日记录总览页 /journal（时间轴）"
+      "每日记录总览页 /journal（时间轴）",
+      "/agents 智能体工作台（双栏对话）与全站右下角智能体浮层"
     ],
     "target_elements": [
       "顶部导航进度条",
@@ -35,7 +36,13 @@
       "品牌角标一次性拼合",
       "时间轴行内编辑行展开",
       "时间轴「现在」指示线",
-      "时间轴待办卡片与勾选反馈"
+      "时间轴待办卡片与勾选反馈",
+      "会话列表行（hover / 当前项）",
+      "本轮新气泡入场",
+      "「回到最新」悬浮按钮",
+      "输入纸面聚焦反馈",
+      "智能体浮层开合",
+      "切换模型的确认提示"
     ]
   },
   "element_specs": [
@@ -125,19 +132,124 @@
       "performance_note": "transform + opacity 为主，底色/描边为颜色过渡；不使用阴影堆叠",
       "constraint_guard": "条目列表不做逐条入场 stagger（刷新会重播）；已完成条目靠静态弱化（opacity 60%）表达，不依赖动画",
       "trigger": "指针悬停 / 键盘聚焦；点击勾选按钮完成 toggle"
+    },
+    {
+      "id": "agent-conversation-row",
+      "name": "会话列表行（hover / 当前项）",
+      "mount": "components/agents/agent-conversation-panel.tsx（ConversationRow）",
+      "emotional_intent": "一眼分得清「现在在哪条会话」与「鼠标停在哪」，不打断滚动阅读",
+      "primary": { "property": "background-color", "description": "hover 时整行浮起一档底色；当前项底色更深一阶并用主色小圆点标记" },
+      "secondary": { "property": "color", "description": "标题从 foreground/85 提到 foreground；状态失败时只把文字转红，不改整行底色" },
+      "ambient": null,
+      "duration_ms": { "hover": 150 },
+      "easing": "cubic-bezier(0.22,1,0.36,1)",
+      "disney_principles": ["Staging（当前项靠底色层级突出，不靠描边）"],
+      "performance_note": "只过渡颜色；不做位移/缩放，避免滚动中行跟随指针抖动",
+      "constraint_guard": "行高与内边距不变；不做逐条入场 stagger（刷新会重播）",
+      "trigger": "指针悬停 / 键盘聚焦 / 点击切换会话"
+    },
+    {
+      "id": "agent-message-entrance",
+      "name": "本轮新气泡入场",
+      "mount": "components/agents/agent-message.tsx + globals.css（.agent-entry-in）",
+      "emotional_intent": "「这句话刚发出去 / 这个回答刚开始」的一次性确认感",
+      "primary": { "property": "transform: translateY + opacity", "description": "从下方 6px 处淡入落位，只播一次" },
+      "secondary": { "property": "opacity", "description": "流式状态条（正在思考 / 停止）跟着同一帧出现，不再单独做动画" },
+      "ambient": null,
+      "duration_ms": { "enter": 200 },
+      "easing": "cubic-bezier(0.22,1,0.36,1)，overshoot 0%（Premium）",
+      "disney_principles": ["Anticipation（6px 预留让气泡「出现」而不是「弹出」）", "Slow In/Out（起步快、落位轻）"],
+      "performance_note": "仅 transform + opacity；fill-mode 用 backwards，结束后不残留 transform",
+      "constraint_guard": "历史回放不播：挂载时已存在的条目直接渲染，刷新不会让整列重播；不做打字机光标循环",
+      "trigger": "send 后新增的用户气泡，以及本轮新建的助气泡"
+    },
+    {
+      "id": "agent-jump-to-bottom",
+      "name": "「回到最新」悬浮按钮",
+      "mount": "components/agents/agent-chat.tsx（showJump）",
+      "emotional_intent": "翻到上面时不打扰，想回到底部时一眼能找到入口",
+      "primary": { "property": "opacity + transform: translateY", "description": "按钮从下方 8px 处淡入；点击后视图平滑回到底部，按钮随之淡出" },
+      "secondary": { "property": "box-shadow", "description": "描边 + 阴影让它浮在消息之上，不咬在气泡里" },
+      "ambient": null,
+      "duration_ms": { "appear": 150, "scroll": "浏览器 smooth（约 300-500ms）" },
+      "easing": "cubic-bezier(0.22,1,0.36,1)",
+      "disney_principles": ["Secondary Action（按钮出现晚于滚动本身，不抢正文）"],
+      "performance_note": "按钮仅 1 个元素，进出不循环",
+      "constraint_guard": "只在「用户翻离底部且内容可滚」时出现；不常驻、不呼吸",
+      "trigger": "滚动距离底部超过 80px 且有内容溢出"
+    },
+    {
+      "id": "agent-composer-focus",
+      "name": "输入纸面聚焦反馈",
+      "mount": "components/agents/agent-chat.tsx（composer 容器）",
+      "emotional_intent": "「现在这一笔写在纸上」，聚焦即进入输入状态",
+      "primary": { "property": "border-color", "description": "容器描边由 border/70 收到 primary/40" },
+      "secondary": { "property": "box-shadow", "description": "3px 主色光晕（12% 混色）跟着描边一起亮起，textarea 自身不画框" },
+      "ambient": null,
+      "duration_ms": { "focus": 200 },
+      "easing": "cubic-bezier(0.22,1,0.36,1)",
+      "disney_principles": ["Staging（把焦点收拢到整块纸面，而不是单给 textarea 描边）"],
+      "performance_note": "颜色与 box-shadow 过渡；光晕只 1 处，不做 blur 动画",
+      "constraint_guard": "prefers-reduced-motion 下保留静态描边与光晕（属于功能性聚焦反馈）",
+      "trigger": "textarea 获得焦点 / 输入中"
+    },
+    {
+      "id": "agent-launcher-sheet",
+      "name": "智能体浮层开合",
+      "mount": "components/agents/agent-launcher.tsx（SheetContent）",
+      "emotional_intent": "「从右边抽出一张便签」，轻、快、不喧哗",
+      "primary": { "property": "transform: translateX", "description": "整块浮层从右侧 16px 处滑入，关闭时反向滑出" },
+      "secondary": { "property": "opacity", "description": "遮罩淡入（10% 黑 + 轻模糊），与滑入同帧" },
+      "ambient": null,
+      "duration_ms": { "open": 250, "close": 250 },
+      "easing": "cubic-bezier(0.22,1,0.36,1)",
+      "disney_principles": ["Staging（内容整块进入，不在内部叠加第二层动画）"],
+      "performance_note": "Radix data-open/closed 的 transform + opacity；宽度桌面 30rem / 37rem 两级",
+      "constraint_guard": "不整页抖动、不让浮层内容逐条入场",
+      "trigger": "点右下角悬浮按钮打开 / Esc、遮罩、关闭按钮收起"
+    },
+    {
+      "id": "agent-model-switch-toast",
+      "name": "切换模型的确认提示",
+      "mount": "components/agents/agent-model-picker.tsx（sonner toast）",
+      "emotional_intent": "「换好了，下一句就用它」的即时确认，不打断输入",
+      "primary": { "property": "transform: translateY + opacity", "description": "顶部居中的轻提示一次滑入，几秒后自动淡出" },
+      "secondary": { "property": "text", "description": "提示文案带上模型展示名；切回默认时提示「已切换回默认模型」" },
+      "ambient": null,
+      "duration_ms": { "in": 200, "out": 200, "auto_dismiss": "sonner 默认 4s" },
+      "easing": "cubic-bezier(0.22,1,0.36,1)",
+      "disney_principles": ["Follow Through（选择动作完成后补一层确认，而不是把状态藏在按钮里）"],
+      "performance_note": "toast 由 Sonner 统一渲染，单实例",
+      "constraint_guard": "不抢焦点、不阻塞输入；未选择有效模型而点默认项也会给反馈",
+      "trigger": "在模型菜单里选中某一模型或「默认模型」"
+    },
+    {
+      "id": "agent-copy-feedback",
+      "name": "消息复制反馈",
+      "mount": "components/agents/agent-message.tsx（CopyMessageButton）",
+      "emotional_intent": "「拿走了，放心」——一次确认，不演出",
+      "primary": { "property": "opacity（按钮显影）", "description": "桌面 hover / 键盘聚焦时按钮从 0 到 1 显形；触屏常驻，不做显隐" },
+      "secondary": { "property": "icon + text 交换", "description": "复制成功后图标由 Copy 换 Check 并显示「已复制」，1.6s 后回退；同时一条轻 toast" },
+      "ambient": null,
+      "duration_ms": { "reveal": 150, "confirm_hold": 1600 },
+      "easing": "cubic-bezier(0.22,1,0.36,1)",
+      "disney_principles": ["Follow Through（动作后给一次明确确认）"],
+      "performance_note": "纯 opacity 与图标替换，无布局位移；复制走 navigator.clipboard，失败落到手动选中文案",
+      "constraint_guard": "不复制定位移动画、不做颜色闪烁；问题与回答两侧按钮行为一致",
+      "trigger": "指针悬停 / 键盘聚焦显形；点击复制后确认"
     }
   ],
   "choreography": {
     "stagger_budget_ms": 300,
-    "note": "仅品牌角标 6 块拼合使用错峰；①②为全局单元素动效，无 stagger。时间轴的三个元素均为单次触发、无并发错峰：现在线（250ms）先落，编辑行（200ms）与勾选反馈（200ms）在用户主动操作后各自独立触发，不抢焦点。",
+    "note": "仅品牌角标 6 块拼合使用错峰；①②为全局单元素动效，无 stagger。时间轴的三个元素均为单次触发、无并发错峰：现在线（250ms）先落，编辑行（200ms）与勾选反馈（200ms）在用户主动操作后各自独立触发，不抢焦点。智能体对话侧一律单元素触发：气泡入场只作用于本轮新增条目（历史回放 0 动画），回底按钮与聚焦反馈各自独立，浮层开合期间内部不做二次编排。",
     "layer_map": {
-      "primary": "进度条 scaleX / 角标拼合 / 现在线 scaleX",
-      "secondary": "内容 dim + 线头光点 / 角标整体缩放 / 卡片浮起",
-      "ambient": "角标落位后 glow 消退 / 卡片悬停提亮"
+      "primary": "进度条 scaleX / 角标拼合 / 现在线 scaleX / 气泡 translateY / 浮层 translateX",
+      "secondary": "内容 dim + 线头光点 / 角标整体缩放 / 卡片浮起 / 聚焦光晕 / 遮罩淡入",
+      "ambient": "角标落位后 glow 消退 / 卡片悬停提亮 / 会话行换底"
     }
   },
   "reduced_motion_fallback": {
-    "strategy": "prefers-reduced-motion: reduce 下：①进度条移除 scaleX 推进动画，降级为 pending 期静态 2px 线整体淡入、完成淡出（保留 opacity）；②内容 dim 移除过渡时长，改为瞬时降透明（保留功能性 pointer-events 禁用）；③品牌角标跳过拼合，直接呈现成品，零位移零动画；④时间轴行内编辑行与新增行直接出现（无滑入）；⑤「现在」指示线直接展开到位（无 scaleX），标记与时刻胶囊仍保留（位置信息属于内容而非装饰）；⑥勾选反馈保留圆点切换，不做弹跳。所有 stagger delay 清零。"
+    "strategy": "prefers-reduced-motion: reduce 下：①进度条移除 scaleX 推进动画，降级为 pending 期静态 2px 线整体淡入、完成淡出（保留 opacity）；②内容 dim 移除过渡时长，改为瞬时降透明（保留功能性 pointer-events 禁用）；③品牌角标跳过拼合，直接呈现成品，零位移零动画；④时间轴行内编辑行与新增行直接出现（无滑入）；⑤「现在」指示线直接展开到位（无 scaleX），标记与时刻胶囊仍保留（位置信息属于内容而非装饰）；⑥勾选反馈保留圆点切换，不做弹跳。智能体对话侧：气泡入场动画取消（.agent-entry-in 直接静态显形）；「回到最新」按钮瞬时显隐，点击仍保留平滑滚动（可用性优先）；输入纸面的聚焦描边与光晕保留（功能性反馈，不做过渡时长）；浮层开合与 toast 保留淡入淡出、取消位移。所有 stagger delay 清零。"
   },
   "compliance": {
     "continuous_animation": false,

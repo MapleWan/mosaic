@@ -6,6 +6,7 @@ import {
   NotFoundException,
   Param,
   Post,
+  Query,
   Req,
   Res,
   UseGuards,
@@ -15,12 +16,14 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   AGENT_SSE_HEARTBEAT,
   AgentChatInputSchema,
+  AgentConversationListQuerySchema,
   AgentProposalDecisionInputSchema,
   ErrorCode,
   type AgentCatalogDto,
   type AgentChatInput,
   type AgentConversationDetailDto,
   type AgentConversationListDto,
+  type AgentConversationListQuery,
   type AgentProposalDecisionInput,
   type AgentProposalDto,
   type AgentRunDto,
@@ -144,8 +147,11 @@ export class AgentsController {
   }
 
   @Get('conversations')
-  conversations(@CurrentViewer() viewer: Viewer): Promise<AgentConversationListDto> {
-    return this.agents.listConversations(viewer);
+  conversations(
+    @Query(new ZodValidationPipe(AgentConversationListQuerySchema)) query: AgentConversationListQuery,
+    @CurrentViewer() viewer: Viewer,
+  ): Promise<AgentConversationListDto> {
+    return this.agents.listConversations(viewer, query);
   }
 
   /** 会话回放：runs 正序，每条带步骤轨迹与提案 */

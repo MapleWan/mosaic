@@ -1,8 +1,9 @@
 /**
  * 智能体的浏览器端接口。
  *
- * 读侧（catalog / 会话列表 / 会话详情 / 用量）按本仓库惯例在 RSC 页面里直接 `apiGet`，
- * 这里只放浏览器必须做的四件事：开流、停流、批准提案、拒绝提案。
+ * 读侧的首屏（catalog / 会话列表首屏 / 会话详情 / 用量）按本仓库惯例在 RSC 页面里直接 `apiGet`，
+ * 这里放浏览器必须自己做的事：开流、停流、批准提案、拒绝提案，
+ * 以及搜索 / 滚动加载会话与浮层恢复上次会话时的按需读取。
  *
  * `sendAgentChat` 不能用 `EventSource`：那是 GET 且不能带 body 与自定义头，
  * 而我们的端点是 POST + CSRF 头 + AbortController，只能用 `fetch` + `ReadableStream`
@@ -12,6 +13,9 @@ import {
   AGENT_SSE_HEARTBEAT,
   AgentStreamEventSchema,
   type AgentChatInput,
+  type AgentCatalogDto,
+  type AgentConversationDetailDto,
+  type AgentConversationListDto,
   type AgentProposalDto,
   type AgentRunDto,
   type AgentStreamEvent,
@@ -123,6 +127,33 @@ function emitFrame(frame: string, onEvent: (event: AgentStreamEvent) => void): v
   // 契约之外的事件（服务端先上线的新类型）静默忽略，别让一次升级把聊天页打挂
   const result = AgentStreamEventSchema.safeParse(parsed);
   if (result.success) onEvent(result.data);
+}
+
+/**
+ * 会话列表（侧栏 / 历史弹窗）：服务端搜索 + 游标分页。
+ *
+ * 首页仍由 RSC 直接取，这里只在「搜索」「滚动加载」「浮层打开」时补拉，
+ * 免得侧栏为了一个输入框把整页变成客户端数据层。
+ */
+export async function listAgentConversations(
+  params: { q?: string; cursor?: string | null; limit?: number } = {},
+): Promise<AgentConversationListDto> {
+  const search = new URLSearchParams();
+  if (params.q?.trim()) search.set("q", params.q.trim());
+  if (params.cursor) search.set("cursor", params.cursor);
+  if (params.limit) search.set("limit", String(params.limit));
+  const suffix = search.toString();
+  return api.get<AgentConversationListDto>(`/agents/conversations${suffix ? `?${suffix}` : ""}`);
+}
+
+/** 单条会话回放：浮层恢复上次会话时按需拉取 */
+export async function getAgentConversation(conversationId: string): Promise<AgentConversationDetailDto> {
+  return api.get<AgentConversationDetailDto>(`/agents/conversations/${encodeURIComponent(conversationId)}`);
+}
+
+/** 能力清单：浮层自己取一份，历史气泡才能显示智能体标题与长度上限 */
+export async function getAgentCatalog(): Promise<AgentCatalogDto> {
+  return api.get<AgentCatalogDto>("/agents/catalog");
 }
 
 /** 停止一条正在跑的 run；服务端幂等，已结束的只回当前状态 */

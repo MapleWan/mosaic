@@ -270,9 +270,27 @@ export const AgentConversationSummaryDtoSchema = z.object({
 });
 export type AgentConversationSummaryDto = z.infer<typeof AgentConversationSummaryDtoSchema>;
 
+/**
+ * GET /api/agents/conversations 查询参数。
+ *
+ * 会话列表按 updatedAt 倒序 + 游标分页（侧栏滚动加载）：
+ * 活跃会话的 updatedAt 会随提问推进，OFFSET 分页在滚动途中会漂出重复行，
+ * 游标（上一页最后一条的 id）配合 id 次序键才能稳定续页。
+ */
+export const AgentConversationListQuerySchema = z.object({
+  /** 标题关键词（标题取首条提问的截断，搜标题即搜「问过什么」） */
+  q: z.string().trim().max(100).optional(),
+  /** 上一页最后一条会话 id；省略 = 第一页 */
+  cursor: z.string().min(1).max(64).optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+export type AgentConversationListQuery = z.infer<typeof AgentConversationListQuerySchema>;
+
 export const AgentConversationListDtoSchema = z.object({
   items: z.array(AgentConversationSummaryDtoSchema),
   total: z.number().int(),
+  /** 下一页游标；null = 已到底 */
+  nextCursor: z.string().nullable(),
 });
 export type AgentConversationListDto = z.infer<typeof AgentConversationListDtoSchema>;
 

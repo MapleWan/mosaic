@@ -891,6 +891,84 @@ html.dark body::after {
     background-clip: text;
     color: transparent;
   }
+
+  /* 智能体对话：只给「本轮新出现」的气泡做入场，历史回放不重播。
+     位移 6px + 淡入，一次落地；fill-mode 用 backwards，
+     结束后不残留 transform，避免吃掉后续 hover/悬停位移。 */
+  .agent-entry-in {
+    animation: agent-entry-in var(--motion-standard) var(--ease-maple) backwards;
+  }
+
+  /* 会话面板滚动条：比全站再细一档，贴着侧栏右缘，不抢标题的视线 */
+  .agent-panel-scroll {
+    overscroll-behavior: contain;
+  }
+
+  .agent-panel-scroll::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  .agent-panel-scroll::-webkit-scrollbar-thumb {
+    border-width: 2px;
+    background-color: color-mix(in srgb, var(--foreground) 20%, transparent);
+  }
+
+  @supports (-moz-appearance: none) {
+    .agent-panel-scroll {
+      scrollbar-width: thin;
+      scrollbar-color: color-mix(in srgb, var(--foreground) 22%, transparent) transparent;
+    }
+  }
+}
+
+@keyframes agent-entry-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* 降级：去掉位移与入场，保留内容本身（气泡的静态语义不依赖动效） */
+@media (prefers-reduced-motion: reduce) {
+  .agent-entry-in {
+    animation: none;
+  }
+}
+
+/* 智能体工作台：整页恰好一屏（顶栏 + 对话 + 页脚），外部不再出现滚动条，
+   滚动只发生在对话区内部。用 :has 把影响范围锁在这一条路由上，不改其它页面的 body。 */
+body:has(.agents-shell) {
+  height: 100dvh;
+  overflow: hidden;
+}
+
+html:has(.agents-shell) {
+  overflow: hidden;
+}
+
+/* main 是 flex 子项，默认 min-height:auto 会被内容撑破，必须显式允许它收缩；
+   同时把 main 自己变成纵向 flex 容器，让工作台外壳用 flex 取高，
+   不依赖「百分比高度要父级有确定高度」那条容易失效的链路。 */
+body:has(.agents-shell) main {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* app/template.tsx 在 main 与页面之间包了一层 .motion-page：
+   它也必须在高度链里（否则外壳的 flex-1 失去参照，内容会把整页撑高）。 */
+body:has(.agents-shell) main > .motion-page {
+  display: flex;
+  flex: 1 1 0%;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* 这一屏让位给对话：页脚收一档内边距，但仍留在视口内 */
+body:has(.agents-shell) footer > div {
+  padding-top: 1.5rem;
+  padding-bottom: 1.5rem;
 }
 
 /* ------------------------------------------------------------------ *
