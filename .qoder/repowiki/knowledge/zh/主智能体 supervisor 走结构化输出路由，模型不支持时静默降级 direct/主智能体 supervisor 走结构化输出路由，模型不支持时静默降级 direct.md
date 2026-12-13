@@ -29,3 +29,18 @@ supervisor 使用 `model.withStructuredOutput({ next: agentKey | 'direct', instr
 
 ## 影响
 路由决策不再强依赖特定模型能力；新增子智能体只需改注册表，主智能体零改动。
+
+## 实施修正（2026-12-13，本节「决策」已被替代）
+
+实测 MiniMax（OpenAI 兼容端点）在 `withStructuredOutput` 的 JSON mode 下会把响应正文写成裸值 `journal-keeper`，
+`@langchain/core` 的 `output_parsers/structured.js` 解析失败 → 被上层 catch 静默降级 direct →
+子智能体永远不被调用，日志只有一行 `路由判断失败，降级 direct`。
+
+现改为三层兜底：
+1. 自己声明路由工具（`model.bindTools([tool])`）+ 自己宽松解析参数，兼容四种形态：对象、JSON 字符串、裸值、正文兜底；
+2. 纯文本兜底：`invoke` 整体抛错时（端点把 tool_call 参数写成非法 JSON，LangChain 在内部就抛了，宽松解析够不着）
+   改为不带工具再问一次「只回答一个词」，从不产生 tool_call 的正文里取候选名；
+3. 两层都失败才降级 direct，并把失败写进审计（ok=false）。
+
+代码位置：`apps/api/src/modules/agents/registry/supervisor/route.ts`、
+`apps/api/src/modules/agents/graph/nodes/supervisor.ts`。
