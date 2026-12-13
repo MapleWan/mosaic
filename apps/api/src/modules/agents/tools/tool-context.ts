@@ -12,6 +12,7 @@ import type {
   JournalTimelineQuery,
   JournalTodayDto,
   PostActivityDto,
+  ProposalInteraction,
   SaveDayInput,
   TodoItemDto,
   ToolKey,
@@ -75,6 +76,8 @@ export type AgentProposalCandidate = {
   args: unknown;
   /** 提案卡上给用户看的一句话摘要 */
   summary: string;
+  /** 批准时可做的交互（选择 / 输入）；空 = 只能整条批 / 拒 */
+  interaction?: ProposalInteraction | null;
   /** 同一次 run 里重复提议同一动作时复用同一条提案，不产生第二次待确认 */
   idempotencyKey: string;
 };
@@ -100,6 +103,8 @@ export type AgentToolServices = {
     saveDay(day: string, input: SaveDayInput, viewer: Viewer): Promise<DailyEntryDto>;
     /** 更新待办（PATCH 语义，只写显式提供的字段） */
     updateTodo(id: string, input: UpdateTodoInput, viewer: Viewer): Promise<TodoItemDto>;
+    /** 读单条待办：提案摘要把 id 解析成可读文本用，查不到返回 null（不抛 404） */
+    getTodo(id: string, viewer: Viewer): Promise<TodoItemDto | null>;
     /** 删除待办 */
     deleteTodo(id: string, viewer: Viewer): Promise<void>;
     /** 打卡 / 取消打卡 */

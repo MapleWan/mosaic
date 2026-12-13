@@ -32,6 +32,7 @@ import {
   AlertDialogMedia,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { ProviderLogo } from "@/components/brand/provider-logo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -851,6 +852,7 @@ export function LlmModelConfigManager({ items }: LlmModelConfigManagerProps) {
                 className="rounded-[var(--radius-md)] border border-border/70 bg-card/40 p-3 sm:p-4"
               >
                 <div className="flex flex-wrap items-center gap-2">
+                  <ProviderLogo provider={group.provider} className="size-4" />
                   <span className="font-medium">{LLM_PROVIDER_PRESETS[group.provider].label}</span>
                   <Badge variant="outline">
                     {group.models.length} / {LLM_MODELS_PER_PROVIDER_LIMIT} 个模型
@@ -983,7 +985,10 @@ export function LlmModelConfigManager({ items }: LlmModelConfigManagerProps) {
                 <SelectContent>
                   {LLM_PROVIDER_ORDER.map((provider) => (
                     <SelectItem key={provider} value={provider}>
-                      {LLM_PROVIDER_PRESETS[provider].label}
+                      <span className="flex items-center gap-2">
+                        <ProviderLogo provider={provider} />
+                        {LLM_PROVIDER_PRESETS[provider].label}
+                      </span>
                     </SelectItem>
                   ))}
                 </SelectContent>

@@ -40,6 +40,7 @@ export function createProposeNode(deps: SupervisorRunDeps) {
         toolKey: item.toolKey,
         args: item.args,
         summary: item.summary,
+        interaction: item.interaction ?? null,
         idempotencyKey: item.idempotencyKey,
       });
       if (!recorded) {
@@ -54,6 +55,8 @@ export function createProposeNode(deps: SupervisorRunDeps) {
         // 把「要写什么」一起发给前端：用户是在卡片上做批不批的决定，
         // 只给一句摘要的话，他没法判断要不要批
         args: previewArgs(item.args),
+        // 交互项同样透传：前端靠它渲染勾选 / 单选 / 输入控件，不等回放就能用
+        interaction: item.interaction ?? null,
       });
       await deps.audit.step({
         agentKey,

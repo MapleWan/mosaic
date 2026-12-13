@@ -1,5 +1,14 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { AGENT_LIMITS, ErrorCode, type AgentProposalDto, type AgentProposalStatus, type Viewer } from '@maple/shared';
+import {
+  AGENT_LIMITS,
+  ErrorCode,
+  ProposalInteractionSchema,
+  type AgentProposalDto,
+  type AgentProposalResolution,
+  type AgentProposalStatus,
+  type ProposalInteraction,
+  type Viewer,
+} from '@maple/shared';
 import { PrismaService } from '../../../common/prisma/prisma.service.js';
 import { AgentContextFactory, requireUserId } from './agent-context.js';
 import { findAgentTool } from '../tools/registry.js';
@@ -46,6 +55,7 @@ export class ProposalExecutor {
       toolKey: string;
       args: unknown;
       summary: string;
+      interaction?: ProposalInteraction | null;
       idempotencyKey: string;
     },
     owner: { userId: string; runId: string | null },
@@ -71,6 +81,7 @@ export class ProposalExecutor {
         toolKey: tool.key,
         args: input.args as never,
         summary: input.summary,
+        interaction: (input.interaction ?? null) as never,
         status: 'pending',
         idempotencyKey: input.idempotencyKey,
         expiresAt: new Date(Date.now() + AGENT_LIMITS.proposalTtlMs),
@@ -122,8 +133,15 @@ export class ProposalExecutor {
    *
    * 状态流转用 `updateMany` 做乐观锁：两个人同时点确认时只有第一个能把 pending 改成 approved，
    * 第二个会命中 0 行 —— 于是「同一动作被执行两次」在库层面就被挡住，而不是靠前端禁用按钮。
+   *
+   * resolution（用户在卡片上的选择 / 输入）在抢占状态**之前**合并：合并失败直接 400，
+   * 提案还是 pending，用户可以改了重提，而不是留下一条「已批准但执行失败」的残局。
    */
-  async approve(viewer: Viewer, proposalId: string): Promise<AgentProposalDto> {
+  async approve(
+    viewer: Viewer,
+    proposalId: string,
+    resolution?: AgentProposalResolution,
+  ): Promise<AgentProposalDto> {
     const row = await this.mustOwn(viewer, proposalId);
     // 已经执行过（applied / failed）说明这是一次重复提交：
     // 执行只发生一次是必然的（下一次 updateMany 会抢不到），但直接把最终结果原样返回，
@@ -141,6 +159,9 @@ export class ProposalExecutor {
       throw new ConflictException(errorBody(409, ErrorCode.CONFLICT, '提案已过期，请重新发起'));
     }
 
+    // 先把交互结果合并进入参，再抢占状态：坏 resolution 不该把提案推进到 approved
+    const mergedArgs = mergeResolution(row.args, row.interaction, resolution);
+
     const claimed = await this.prisma.agentProposal.updateMany({
       where: { id: row.id, status: 'pending' },
       data: { status: 'approved' },
@@ -150,7 +171,7 @@ export class ProposalExecutor {
     }
 
     try {
-      const applied = await this.apply(viewer, row.toolKey, row.args, row.agentKey, row.runId);
+      const applied = await this.apply(viewer, row.toolKey, mergedArgs, row.agentKey, row.runId);
       return toProposalDto(
         await this.prisma.agentProposal.update({
           where: { id: row.id },
@@ -220,6 +241,7 @@ export type ProposalRecord = {
   toolKey: string;
   args: unknown;
   summary: string;
+  interaction?: unknown;
   status: string;
   appliedResult: unknown;
   errorMessage: string | null;
@@ -239,6 +261,7 @@ export function toProposalDto(row: ProposalRecord): AgentProposalDto {
     summary: row.summary,
     status: row.status as AgentProposalStatus,
     args: row.args,
+    interaction: parseInteraction(row.interaction),
     appliedResult: row.appliedResult ?? null,
     errorMessage: row.errorMessage,
     expiresAt: row.expiresAt ? row.expiresAt.toISOString() : null,
@@ -249,4 +272,92 @@ export function toProposalDto(row: ProposalRecord): AgentProposalDto {
 
 function errorBody(statusCode: number, code: ErrorCode, message: string) {
   return { statusCode, code, message };
+}
+
+/** 库里的 interaction 是 Json：不合契约的历史行一律按「无交互」处理，不阻断批准 */
+function parseInteraction(value: unknown): ProposalInteraction | null {
+  const parsed = ProposalInteractionSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
+
+/**
+ * 把用户在提案卡上的选择 / 输入合并进工具入参。
+ *
+ * 安全边界：交互项只是「修改提案内容的受限入口」，不是新写入通道 ——
+ * multiFilter 只能按预置下标筛已有列表，single 只能从预置选项里选，
+ * text 只能写 args 里已声明的字段；合并后的 args 照旧过工具自己的 zod schema 复验。
+ * 没有 interaction（历史提案 / 工具未声明）时 resolution 一律忽略，批准即原样执行。
+ * 有 interaction 但客户端压根没提交 resolution 时也原样执行：前端的约定是
+ * 「全选就不发」，把缺席当空选会把默认全选的正常批准报成 400。
+ */
+function mergeResolution(
+  args: unknown,
+  interactionRaw: unknown,
+  resolution?: AgentProposalResolution,
+): unknown {
+  const interaction = parseInteraction(interactionRaw);
+  if (!interaction) {
+    return args;
+  }
+  if (!isRecord(args)) {
+    throw new BadRequestException(
+      errorBody(400, ErrorCode.VALIDATION_ERROR, '提案参数已损坏，请拒绝后重新发起'),
+    );
+  }
+  const target = args[interaction.key];
+
+  if (interaction.type === 'multiFilter') {
+    if (!Array.isArray(target)) {
+      throw new BadRequestException(
+        errorBody(400, ErrorCode.VALIDATION_ERROR, '提案参数已损坏，请拒绝后重新发起'),
+      );
+    }
+    const selected = resolution?.selected;
+    // 未提交选择 = 原样批准（前端全选时不发 resolution）；显式发了空数组才是「全不勾」
+    if (!selected) {
+      return args;
+    }
+    const allowed = new Set(interaction.options.map((option) => option.value));
+    if (selected.some((value) => !allowed.has(value))) {
+      throw new BadRequestException(
+        errorBody(400, ErrorCode.VALIDATION_ERROR, '选择里有不属于这条提案的选项'),
+      );
+    }
+    const picked = new Set(selected);
+    const filtered = target.filter((_, index) => picked.has(String(index)));
+    if (filtered.length === 0) {
+      throw new BadRequestException(errorBody(400, ErrorCode.VALIDATION_ERROR, '至少勾选一条'));
+    }
+    return { ...args, [interaction.key]: filtered };
+  }
+
+  // single / text：没有提交值就是没碰过控件，保留模型选定的原值
+  const submitted = resolution?.value;
+  if (submitted === undefined) {
+    return args;
+  }
+  const value = submitted.trim();
+  if (!value) {
+    throw new BadRequestException(
+      errorBody(400, ErrorCode.VALIDATION_ERROR, interaction.type === 'single' ? '请先选择一个选项' : '请先填写内容'),
+    );
+  }
+  if (interaction.type === 'single') {
+    if (!interaction.options.some((option) => option.value === value)) {
+      throw new BadRequestException(
+        errorBody(400, ErrorCode.VALIDATION_ERROR, '选择里有不属于这条提案的选项'),
+      );
+    }
+    return { ...args, [interaction.key]: value };
+  }
+  if (value.length > interaction.maxLength) {
+    throw new BadRequestException(
+      errorBody(400, ErrorCode.VALIDATION_ERROR, `输入超过 ${interaction.maxLength} 字上限`),
+    );
+  }
+  return { ...args, [interaction.key]: value };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

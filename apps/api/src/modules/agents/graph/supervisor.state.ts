@@ -1,4 +1,5 @@
 import { Annotation, MessagesAnnotation } from '@langchain/langgraph';
+import type { ProposalInteraction } from '@maple/shared';
 import type { BudgetSnapshot } from '../runtime/budget.js';
 
 /**
@@ -27,6 +28,8 @@ export type PendingProposalInput = {
   toolKey: string;
   args: unknown;
   summary: string;
+  /** 批准时可做的交互（选择 / 输入）；空 = 只能整条批 / 拒 */
+  interaction?: ProposalInteraction | null;
   /** 同一次 run 里重复提议同一动作时复用同一条提案，不产生第二次待确认 */
   idempotencyKey: string;
 };

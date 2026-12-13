@@ -7,16 +7,16 @@ import {
   Param,
   Post,
   Query,
-  Req,
   Res,
   UseGuards,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { ServerResponse } from 'node:http';
 import {
   AGENT_SSE_HEARTBEAT,
   AgentChatInputSchema,
   AgentConversationListQuerySchema,
+  AgentProposalApproveInputSchema,
   AgentProposalDecisionInputSchema,
   ErrorCode,
   type AgentCatalogDto,
@@ -24,6 +24,7 @@ import {
   type AgentConversationDetailDto,
   type AgentConversationListDto,
   type AgentConversationListQuery,
+  type AgentProposalApproveInput,
   type AgentProposalDecisionInput,
   type AgentProposalDto,
   type AgentRunDto,
@@ -68,10 +69,67 @@ export class AgentsController {
     @Body(new ZodValidationPipe(AgentChatInputSchema)) input: AgentChatInput,
     @CurrentViewer() viewer: Viewer,
     @Res() res: ServerResponse,
-    @Req() req: IncomingMessage,
   ): Promise<void> {
+    return this.streamRun({
+      res,
+      fallbackConversationId: input.conversationId ?? '',
+      // chat 到不了「一个事件都没发」这条路（runner 承诺至少落一个终止事件），兜底补 run.failed
+      emptyExit: 'run-failed',
+      run: (send, signal) =>
+        this.agents
+          .chat({
+            viewer,
+            message: input.message,
+            attachments: input.attachments,
+            conversationId: input.conversationId,
+            agentKey: input.agentKey,
+            modelConfigId: input.modelConfigId,
+            signal,
+            onEvent: send,
+          })
+          .then(() => true),
+    });
+  }
+
+  /**
+   * 提案定论后的总结流：把决策结果回喂给模型，接着同一条会话补一句收口。
+   *
+   * 没有需要总结的决策（还有 pending / 都回喂过）时回 204 空响应：这是正常分支，
+   * 不该让前端对着一条开了一半的流猜错误。前端在每次批准 / 拒绝后都调这里，
+   * 「要不要总结」的判断全部留在服务端。
+   */
+  @Post('conversations/:id/proposals/settle')
+  @HttpCode(200)
+  @Throttle(AGENT_CHAT_THROTTLE)
+  settle(
+    @Param('id') id: string,
+    @CurrentViewer() viewer: Viewer,
+    @Res() res: ServerResponse,
+  ): Promise<void> {
+    requireId(id, '没有找到这个会话');
+    return this.streamRun({
+      res,
+      fallbackConversationId: id,
+      emptyExit: 'no-content',
+      run: (send, signal) => this.agents.settleProposals(viewer, id, { signal, onEvent: send }),
+    });
+  }
+
+  /**
+   * 两个流式端点共用的 SSE 管道：懒开流（开跑前的失败仍是普通 JSON 错误）、
+   * 心跳保活、断连 abort。关页 / 关掉浮层 = 断流，run 以 cancelled 收尾。
+   *
+   * `run` 返回 false = 服务端判定本轮没有开跑；`emptyExit` 决定一个事件都没发时
+   * 怎么收尾：'no-content' 回 204，'run-failed' 补一条终止事件后正常关流。
+   */
+  private async streamRun(options: {
+    res: ServerResponse;
+    fallbackConversationId: string;
+    run: (send: (event: AgentStreamEvent) => void, signal: AbortSignal) => Promise<boolean | void>;
+    emptyExit: 'run-failed' | 'no-content';
+  }): Promise<void> {
+    const { res, fallbackConversationId, run, emptyExit } = options;
     const controller = new AbortController();
-    // 关页 / 关掉浮层 = 断流：run 会以 cancelled 收尾，不会在后台继续烧 token
     res.once('close', () => controller.abort());
 
     let opened = false;
@@ -99,23 +157,19 @@ export class AgentsController {
     };
 
     try {
-      await this.agents.chat({
-        viewer,
-        message: input.message,
-        attachments: input.attachments,
-        conversationId: input.conversationId,
-        agentKey: input.agentKey,
-        modelConfigId: input.modelConfigId,
-        signal: controller.signal,
-        onEvent: send,
-      });
+      const started = await run(send, controller.signal);
       if (!opened) {
+        if (emptyExit === 'no-content' || started === false) {
+          res.writeHead(204);
+          res.end();
+          return;
+        }
         // 到不了这里才对：runner 承诺至少落一个终止事件。真发生了也要给流一个结尾，
         // 否则客户端会一直等到代理超时，比一个明确的失败更难排。
         send({
           type: 'run.failed',
           runId: null,
-          conversationId: input.conversationId ?? '',
+          conversationId: fallbackConversationId,
           code: ErrorCode.INTERNAL_ERROR,
           message: '智能体刚才没能完成，稍后再试一次',
         });
@@ -131,7 +185,7 @@ export class AgentsController {
       send({
         type: 'run.failed',
         runId: null,
-        conversationId: input.conversationId ?? '',
+        conversationId: fallbackConversationId,
         code: ErrorCode.INTERNAL_ERROR,
         message: '智能体刚才没能完成，稍后再试一次',
       });
@@ -180,9 +234,13 @@ export class AgentsController {
 
   @Post('proposals/:id/approve')
   @HttpCode(200)
-  approve(@Param('id') id: string, @CurrentViewer() viewer: Viewer): Promise<AgentProposalDto> {
+  approve(
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(AgentProposalApproveInputSchema)) body: AgentProposalApproveInput,
+    @CurrentViewer() viewer: Viewer,
+  ): Promise<AgentProposalDto> {
     requireId(id, '没有找到这条提案');
-    return this.agents.approveProposal(viewer, id);
+    return this.agents.approveProposal(viewer, id, body.resolution);
   }
 
   @Post('proposals/:id/reject')

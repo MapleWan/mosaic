@@ -139,6 +139,18 @@ export const journalAddTodosTool = defineAgentTool({
     const more = texts.length > 3 ? ` 等 ${texts.length} 条` : '';
     return `向 ${input.day} 追加待办：${head}${more}`;
   },
+  // 提案卡上可取消勾选不想要的条目：multiFilter 只能筛 args.items 已有候选，不是新写入通道
+  proposalInteraction: (input) => ({
+    type: 'multiFilter',
+    key: 'items',
+    label: '勾选要添加的条目',
+    options: input.items.map((item, index) => ({
+      value: String(index),
+      label: item.startTime || item.endTime
+        ? `${brief(item.text, 80)}（${item.startTime ?? '不限'} - ${item.endTime ?? '不限'}）`
+        : brief(item.text, 100),
+    })),
+  }),
   run: (ctx, input) => ctx.services.journal.createTodos(input, ctx.viewer),
 });
 
@@ -173,6 +185,11 @@ export const journalSaveEntryTool = defineAgentTool({
   },
 });
 
+/** 摘要里截断文本，避免提案卡被一条超长待办撑爆 */
+function brief(text: string, max = 24): string {
+  return text.length > max ? `${text.slice(0, max)}…` : text;
+}
+
 export const journalUpdateTodoTool = defineAgentTool({
   key: 'journal.updateTodo',
   title: '修改待办',
@@ -200,7 +217,7 @@ export const journalUpdateTodoTool = defineAgentTool({
       { message: '至少要修改一个字段' },
     )
     .refine(isValidTimeRange, { message: '结束时刻不能早于开始时刻', path: ['endTime'] }),
-  proposalSummary: (input) => {
+  proposalSummary: async (input, ctx) => {
     const changes: string[] = [];
     if (input.done !== undefined) {
       changes.push(input.done ? '标记为已完成' : '取消完成');
@@ -211,7 +228,10 @@ export const journalUpdateTodoTool = defineAgentTool({
     if (input.startTime !== undefined || input.endTime !== undefined) {
       changes.push(`时间调整为 ${input.startTime ?? '不限'} - ${input.endTime ?? '不限'}`);
     }
-    return `更新待办 ${input.id}：${changes.join('、')}`;
+    // 把 id 解析成待办文本给用户看；查不到（已删 / 异常）才退回 id
+    const todo = await ctx.services.journal.getTodo(input.id, ctx.viewer);
+    const label = todo ? `「${brief(todo.text)}」` : ` ${input.id}`;
+    return `更新待办${label}：${changes.join('、')}`;
   },
   run: (ctx, input) => {
     const patch: {
@@ -239,7 +259,11 @@ export const journalDeleteTodoTool = defineAgentTool({
     '本工具只生成待用户确认的提案，不会立即写入：调用后必须提醒用户在提案卡上确认，' +
     '并且不要声称已经删除。',
   schema: z.object({ id: z.string().min(1) }),
-  proposalSummary: (input) => `删除待办 ${input.id}`,
+  proposalSummary: async (input, ctx) => {
+    const todo = await ctx.services.journal.getTodo(input.id, ctx.viewer);
+    const label = todo ? `「${brief(todo.text)}」` : ` ${input.id}`;
+    return `删除待办${label}`;
+  },
   run: (ctx, input) => ctx.services.journal.deleteTodo(input.id, ctx.viewer),
 });
 
@@ -274,6 +298,10 @@ export const journalApplyTodoTemplateTool = defineAgentTool({
     day: DayStringSchema,
     templateId: z.string().min(1),
   }),
-  proposalSummary: (input) => `把待办模板套用到 ${input.day}`,
+  proposalSummary: async (input, ctx) => {
+    const templates = await ctx.services.journal.listTodoTemplates(ctx.viewer);
+    const name = templates.find((t) => t.id === input.templateId)?.name;
+    return `把待办模板${name ? `「${brief(name)}」` : ''}套用到 ${input.day}`;
+  },
   run: (ctx, input) => ctx.services.journal.applyTodoTemplate(input, ctx.viewer),
 });

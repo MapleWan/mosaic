@@ -1,7 +1,7 @@
 import { HttpException, Logger } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { tool, type ToolRuntime } from '@langchain/core/tools';
-import { ToolKeySchema, type ToolKey } from '@maple/shared';
+import { ProposalInteractionSchema, ToolKeySchema, type ProposalInteraction, type ToolKey } from '@maple/shared';
 import { z } from 'zod';
 import type { AgentProposalCandidate, AgentToolContext } from './tool-context.js';
 import { assertToolContext } from './tool-context.js';
@@ -47,8 +47,21 @@ export type AgentToolDefinition<TInput extends z.ZodType = z.ZodType> = {
    *
    * 用户是在卡片上做「批不批」的决定的，所以摘要必须说清「要往哪里写什么」；
    * 缺省会退化成工具标题，用户只能看到一句「待办」。
+   * 拿得到 ctx：入参里只有数据库 id 的工具（updateTodo 等）可以借此把它解析成文本；
+   * 允许 async，查库失败会被 safeSummary 兜底成标题，不能把主链路带崩。
    */
-  proposalSummary?: (input: z.infer<TInput>) => string;
+  proposalSummary?: (input: z.infer<TInput>, ctx: AgentToolContext) => string | Promise<string>;
+  /**
+   * 批准时可做的交互（选择 / 输入），落到提案的 interaction 字段。
+   *
+   * 描述符在提案生成时就固定：用户只能在预置的候选里筛 / 选 / 填已声明的字段，
+   * 不存在「借交互之名新增写入通道」。生成失败或形状不合 schema 时按无交互处理，
+   * 提案退化回「整条批 / 拒」，不能让交互把主链路带崩。
+   */
+  proposalInteraction?: (
+    input: z.infer<TInput>,
+    ctx: AgentToolContext,
+  ) => ProposalInteraction | null | Promise<ProposalInteraction | null>;
 };
 
 /**
@@ -138,11 +151,13 @@ async function recordProposalCall(
     return { ok: false, error: '本次运行已被取消', retryable: false };
   }
 
-  const summary = safeSummary(definition, input);
+  const summary = await safeSummary(definition, ctx, input);
+  const interaction = await safeInteraction(definition, ctx, input);
   const candidate: AgentProposalCandidate = {
     toolKey: definition.key,
     args: input,
     summary,
+    interaction,
     idempotencyKey: createIdempotencyKey(ctx.userId, ctx.runId, definition.key, input),
   };
 
@@ -178,10 +193,14 @@ async function recordProposalCall(
   };
 }
 
-/** 提案摘要：工具自己给的就用它，没给就用标题兜底 */
-function safeSummary(definition: AgentToolDefinition, input: unknown): string {
+/** 提案摘要：工具自己给的就用它，没给（或生成失败）就用标题兜底 */
+async function safeSummary(
+  definition: AgentToolDefinition,
+  ctx: AgentToolContext,
+  input: unknown,
+): Promise<string> {
   try {
-    const summary = definition.proposalSummary?.(input as never);
+    const summary = await definition.proposalSummary?.(input as never, ctx);
     if (typeof summary === 'string' && summary.trim()) {
       return previewText(summary.trim(), 200);
     }
@@ -189,6 +208,32 @@ function safeSummary(definition: AgentToolDefinition, input: unknown): string {
     logger.debug(`提案摘要生成失败 tool=${definition.key} ${describe(error)}`);
   }
   return definition.title;
+}
+
+/** 提案交互项：工具没声明、生成失败或形状不合 schema，一律按「无交互」退化 */
+async function safeInteraction(
+  definition: AgentToolDefinition,
+  ctx: AgentToolContext,
+  input: unknown,
+): Promise<ProposalInteraction | null> {
+  if (!definition.proposalInteraction) {
+    return null;
+  }
+  try {
+    const raw = await definition.proposalInteraction(input as never, ctx);
+    if (!raw) {
+      return null;
+    }
+    const parsed = ProposalInteractionSchema.safeParse(raw);
+    if (!parsed.success) {
+      logger.warn(`提案交互项不合契约，退化为无交互 tool=${definition.key} ${parsed.error.message}`);
+      return null;
+    }
+    return parsed.data;
+  } catch (error) {
+    logger.debug(`提案交互项生成失败 tool=${definition.key} ${describe(error)}`);
+    return null;
+  }
 }
 
 /**

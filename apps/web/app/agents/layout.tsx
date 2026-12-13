@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 /**
- * 智能体区统一外壳：整页恰好一屏（顶栏 + 对话 + 页脚），只有对话区内部滚动。
+ * 智能体区统一外壳：整页恰好一屏（顶栏 + 对话，全站页脚在这一条路由隐藏），只有对话区内部滚动。
  *
  * 高度链是 body(100dvh, overflow hidden) → main(flex column, min-h-0) → 这里 flex-1 min-h-0，
  * 具体规则收在 globals.css 的 `body:has(.agents-shell)` 里，页面里不写内联高度。

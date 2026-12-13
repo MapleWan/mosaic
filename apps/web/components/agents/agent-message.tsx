@@ -8,6 +8,7 @@ import { AgentRunStatus } from "./agent-run-status";
 import { AgentToolTrace } from "./agent-tool-trace";
 import { MarkdownClient } from "@/components/markdown/markdown-client";
 import { ProposalCard } from "./proposal-card";
+import { ProposalDeck } from "./proposal-deck";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -19,7 +20,7 @@ import {
 } from "@/components/ui/dialog";
 import { copyToClipboard } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
-import type { AgentAttachmentDto } from "@maple/shared";
+import type { AgentAttachmentDto, AgentProposalResolution } from "@maple/shared";
 import type { ChatEntry, ProposalItem } from "./chat-model";
 import { turnAnchorId } from "./chat-model";
 
@@ -178,6 +179,7 @@ export function AgentMessage({
   onCancel,
   onProposalDecision,
   proposalBusy,
+  focusedProposalId,
 }: {
   entry: ChatEntry;
   compact?: boolean;
@@ -187,8 +189,14 @@ export function AgentMessage({
   agentTitle?: string;
   cancelling: boolean;
   onCancel: () => void;
-  onProposalDecision: (proposalId: string, action: "approve" | "reject") => void;
+  onProposalDecision: (
+    proposalId: string,
+    action: "approve" | "reject",
+    resolution?: AgentProposalResolution,
+  ) => void;
   proposalBusy: string | null;
+  /** 「去处理」定位到的提案：透传给堆叠卡把队列翻到那一张 */
+  focusedProposalId?: string | null;
 }) {
   if (entry.kind === "notice") {
     const icon =
@@ -276,16 +284,27 @@ export function AgentMessage({
             </p>
           ))}
 
-          {entry.proposals.map((proposal: ProposalItem) => (
-            <div key={proposal.id} id={`agent-proposal-${proposal.id}`} className="scroll-mt-24">
-              <ProposalCard
-                proposal={proposal}
-                busy={proposalBusy === proposal.id}
-                onApprove={(id) => onProposalDecision(id, "approve")}
-                onReject={(id) => onProposalDecision(id, "reject")}
-              />
-            </div>
-          ))}
+          {entry.proposals.length >= 2 ? (
+            /* 同一条消息里多个提案走堆叠队列；单条仍用平铺卡片，避免只有一张时假装有「层」 */
+            <ProposalDeck
+              proposals={entry.proposals}
+              proposalBusy={proposalBusy}
+              onApprove={(id, resolution) => onProposalDecision(id, "approve", resolution)}
+              onReject={(id) => onProposalDecision(id, "reject")}
+              focusedProposalId={focusedProposalId}
+            />
+          ) : (
+            entry.proposals.map((proposal: ProposalItem) => (
+              <div key={proposal.id} id={`agent-proposal-${proposal.id}`} className="scroll-mt-24">
+                <ProposalCard
+                  proposal={proposal}
+                  busy={proposalBusy === proposal.id}
+                  onApprove={(id, resolution) => onProposalDecision(id, "approve", resolution)}
+                  onReject={(id) => onProposalDecision(id, "reject")}
+                />
+              </div>
+            ))
+          )}
 
           {/* 取消也会带一句 errorMessage，但那不是故障；只有真失败才值得红框 */}
           {entry.state === "failed" && entry.failure && (

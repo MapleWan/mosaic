@@ -936,7 +936,7 @@ html.dark body::after {
   }
 }
 
-/* 智能体工作台：整页恰好一屏（顶栏 + 对话 + 页脚），外部不再出现滚动条，
+/* 智能体工作台：整页恰好一屏（顶栏 + 对话），外部不再出现滚动条，
    滚动只发生在对话区内部。用 :has 把影响范围锁在这一条路由上，不改其它页面的 body。 */
 body:has(.agents-shell) {
   height: 100dvh;
@@ -965,10 +965,10 @@ body:has(.agents-shell) main > .motion-page {
   min-height: 0;
 }
 
-/* 这一屏让位给对话：页脚收一档内边距，但仍留在视口内 */
-body:has(.agents-shell) footer > div {
-  padding-top: 1.5rem;
-  padding-bottom: 1.5rem;
+/* 这一屏整块让位给对话：页脚直接隐藏——对话区已经自带输入框作为视觉落底，
+   压缩内边距只是让它变成一条存在感尴尬的窄带。 */
+body:has(.agents-shell) footer {
+  display: none;
 }
 
 /* ------------------------------------------------------------------ *

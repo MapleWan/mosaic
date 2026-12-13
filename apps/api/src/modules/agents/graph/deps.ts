@@ -1,5 +1,5 @@
 import type { ChatOpenAI } from '@langchain/openai';
-import type { AgentImageInput } from '@maple/shared';
+import type { AgentImageInput, ProposalInteraction } from '@maple/shared';
 import type { AgentToolContext } from '../tools/tool-context.js';
 import type { RunAuditRecorder } from '../runtime/audit.service.js';
 import type { RunBudget } from '../runtime/budget.js';
@@ -36,6 +36,8 @@ export type ProposalRecorder = {
     toolKey: string;
     args: unknown;
     summary: string;
+    /** 批准时可做的交互（选择 / 输入）；空 = 只能整条批 / 拒 */
+    interaction?: ProposalInteraction | null;
     idempotencyKey: string;
   }): Promise<{ id: string; expiresAt: Date | null } | null>;
 };

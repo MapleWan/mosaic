@@ -66,6 +66,7 @@ export function createWorkerNode(deps: SupervisorRunDeps) {
           toolKey: candidate.toolKey,
           args: candidate.args,
           summary: candidate.summary,
+          interaction: candidate.interaction ?? null,
           idempotencyKey: candidate.idempotencyKey,
         });
       },

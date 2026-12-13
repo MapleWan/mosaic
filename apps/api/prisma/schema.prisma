@@ -601,12 +601,16 @@ model AgentProposal {
   /// 工具入参原始 JSON；approve 时用工具自己的 zod schema 复验（不信任库里的历史形状）
   args     Json
   summary  String @default("")
+  /// 批准时可做的交互（选择 / 输入）描述符；提案生成时固定，approve 时服务端据此合并 args
+  interaction Json?
   /// pending | approved | rejected | applied | failed | expired
   status   String
   /// 同一 run + 同一工具调用重复提交时命中唯一索引，返回同一条 Proposal
   idempotencyKey String @map("idempotency_key")
   appliedResult  Json?  @map("applied_result")
   errorMessage   String? @map("error_message")
+  /// 决策结果（applied / failed / rejected）是否已回喂给模型做总结；未回喂的下一次 settle 会补上
+  decisionSummarized Boolean @default(false) @map("decision_summarized")
   expiresAt      DateTime? @map("expires_at")
   createdAt      DateTime @default(now()) @map("created_at")
   updatedAt      DateTime @updatedAt @map("updated_at")

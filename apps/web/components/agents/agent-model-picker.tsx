@@ -4,6 +4,7 @@ import * as React from "react";
 import { CheckIcon, ChevronDownIcon, CpuIcon } from "lucide-react";
 import { toast } from "sonner";
 
+import { ProviderLogo } from "@/components/brand/provider-logo";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -111,6 +112,8 @@ export function AgentModelPicker({
   const current = value ? models.find((model) => model.id === value) : null;
   const fallback = defaultModelOf(models);
   const label = current?.displayName ?? (fallback ? `默认 · ${fallback.displayName}` : "默认模型");
+  // 胶囊上的图标跟着「实际会干活的模型」：没手选时展示的是默认模型的厂商
+  const currentProvider = current?.provider ?? fallback?.provider ?? null;
 
   const groups = React.useMemo(() => {
     const map = new Map<string, LlmModelConfigDto[]>();
@@ -138,7 +141,11 @@ export function AgentModelPicker({
           aria-label={`切换模型，当前为 ${label}`}
           title="切换模型"
         >
-          <CpuIcon className="size-3.5 shrink-0 text-primary/80" aria-hidden />
+          {currentProvider ? (
+            <ProviderLogo provider={currentProvider} className="size-3.5 shrink-0" />
+          ) : (
+            <CpuIcon className="size-3.5 shrink-0 text-primary/80" aria-hidden />
+          )}
           <span className="max-w-[10rem] truncate text-xs">{label}</span>
           <ChevronDownIcon className="size-3 shrink-0 opacity-60" aria-hidden />
         </Button>
@@ -163,7 +170,8 @@ export function AgentModelPicker({
         {groups.map(([provider, items]) => (
           <React.Fragment key={provider}>
             <DropdownMenuSeparator />
-            <DropdownMenuLabel className="text-[0.65rem] tracking-wider text-muted-foreground uppercase">
+            <DropdownMenuLabel className="flex items-center gap-1.5 text-[0.65rem] tracking-wider text-muted-foreground uppercase">
+              <ProviderLogo provider={provider} className="size-3" />
               {providerLabel(provider)}
             </DropdownMenuLabel>
             {items.map((model) => {

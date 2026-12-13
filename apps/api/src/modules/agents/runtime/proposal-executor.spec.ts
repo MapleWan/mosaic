@@ -1,4 +1,4 @@
-import { ConflictException, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { AGENT_LIMITS, ErrorCode, type Viewer } from '@maple/shared';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { z } from 'zod';
@@ -47,6 +47,8 @@ vi.mock('../tools/registry.js', async () => {
   const schema = zod.object({
     day: zod.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     title: zod.string().min(1).max(60),
+    // 给交互合并测试用的候选列表字段（真实工具里对应 journal.addTodos 的 items）
+    items: zod.array(zod.object({ text: zod.string().min(1) })).min(1).max(50).optional(),
   });
   const calls: Array<{ userId: string; agentKey: string; input: unknown }> = [];
   const state = {
@@ -101,6 +103,7 @@ interface FakeProposal {
   toolKey: string;
   args: unknown;
   summary: string;
+  interaction?: unknown;
   status: string;
   appliedResult: unknown;
   errorMessage: string | null;
@@ -422,5 +425,111 @@ describe('ProposalExecutor.approve：批准即执行', () => {
     expect(error).toBeInstanceOf(NotFoundException);
     expect(row(otherRow.id)).toMatchObject({ status: 'pending' });
     expect(registry.__calls).toHaveLength(0);
+  });
+});
+
+describe('ProposalExecutor.approve：合并卡上的交互结果后再执行', () => {
+  const singleInteraction = {
+    type: 'single',
+    key: 'title',
+    label: '选一个标题',
+    options: [
+      { value: '甲方案', label: '甲方案' },
+      { value: '乙方案', label: '乙方案' },
+    ],
+  } as const;
+
+  it('single：选中值写进 args 后才执行，执行结果看到的是合并后的入参', async () => {
+    const row = makeRow({ args: { day: '2026-12-12', title: '原标题' }, interaction: singleInteraction });
+    const { executor } = createHarness([row]);
+    const dto = await executor.approve(OWNER, row.id, { value: '乙方案' });
+    expect(dto.status).toBe('applied');
+    expect(registry.__calls[0]?.input).toMatchObject({ title: '乙方案' });
+  });
+
+  it('single：选项外的值 400 拒绝，提案留在 pending，不碰乐观锁也不执行', async () => {
+    const row = makeRow({ interaction: singleInteraction });
+    const { executor, agentProposal, row: find } = createHarness([row]);
+    const error = await captureError<BadRequestException>(() =>
+      executor.approve(OWNER, row.id, { value: '没这个选项' }),
+    );
+    expect((error.getResponse() as { code: string }).code).toBe(ErrorCode.VALIDATION_ERROR);
+    expect(find(row.id)!.status).toBe('pending');
+    expect(agentProposal.updateMany).not.toHaveBeenCalled();
+    expect(registry.__calls).toHaveLength(0);
+  });
+
+  it('multiFilter：只保留勾选下标对应的条目，未勾选的不写入', async () => {
+    const interaction = {
+      type: 'multiFilter',
+      key: 'items',
+      label: '勾选要添加的条目',
+      options: [
+        { value: '0', label: 'a' },
+        { value: '1', label: 'b' },
+        { value: '2', label: 'c' },
+      ],
+    } as const;
+    const row = makeRow({
+      args: { day: '2026-12-12', title: 't', items: [{ text: 'a' }, { text: 'b' }, { text: 'c' }] },
+      interaction,
+    });
+    const { executor } = createHarness([row]);
+    const dto = await executor.approve(OWNER, row.id, { selected: ['0', '2'] });
+    expect(dto.status).toBe('applied');
+    expect(registry.__calls[0]?.input).toMatchObject({ items: [{ text: 'a' }, { text: 'c' }] });
+  });
+
+  it('multiFilter：全不勾或伪造不存在的下标都被拒，不会新增候选', async () => {
+    const interaction = {
+      type: 'multiFilter',
+      key: 'items',
+      label: '勾选',
+      options: [
+        { value: '0', label: 'a' },
+        { value: '1', label: 'b' },
+      ],
+    } as const;
+    const args = { day: '2026-12-12', title: 't', items: [{ text: 'a' }, { text: 'b' }] };
+    const row = makeRow({ args, interaction });
+    const { executor, row: find } = createHarness([row]);
+    await expect(executor.approve(OWNER, row.id, { selected: [] })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(executor.approve(OWNER, row.id, { selected: ['9'] })).rejects.toBeInstanceOf(BadRequestException);
+    expect(find(row.id)!.status).toBe('pending');
+    expect(registry.__calls).toHaveLength(0);
+  });
+
+  it('有交互但没提交 resolution（前端全选时不发）：原样执行，不能报「至少勾选一条」', async () => {
+    const interaction = {
+      type: 'multiFilter',
+      key: 'items',
+      label: '勾选',
+      options: [
+        { value: '0', label: 'a' },
+        { value: '1', label: 'b' },
+      ],
+    } as const;
+    const args = { day: '2026-12-12', title: 't', items: [{ text: 'a' }, { text: 'b' }] };
+    const row = makeRow({ args, interaction });
+    const { executor } = createHarness([row]);
+    const dto = await executor.approve(OWNER, row.id);
+    expect(dto.status).toBe('applied');
+    expect(registry.__calls[0]?.input).toEqual(args);
+  });
+
+  it('没有交互项的历史提案：resolution 一律忽略，批准即原样执行', async () => {
+    const row = makeRow();
+    const { executor } = createHarness([row]);
+    const dto = await executor.approve(OWNER, row.id, { value: '不该生效', selected: ['0'] });
+    expect(dto.status).toBe('applied');
+    expect(registry.__calls[0]?.input).toEqual(row.args);
+  });
+
+  it('库里 interaction 形状坏了：按无交互退化，不阻断批准', async () => {
+    const row = makeRow({ interaction: { type: 'nope', key: 'x' } });
+    const { executor } = createHarness([row]);
+    const dto = await executor.approve(OWNER, row.id);
+    expect(dto.status).toBe('applied');
+    expect(dto.interaction ?? null).toBeNull();
   });
 });

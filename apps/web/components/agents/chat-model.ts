@@ -13,6 +13,7 @@ import type {
   AgentRunUsage,
   AgentStreamEvent,
   AgentRunWithStepsDto,
+  ProposalInteraction,
 } from "@maple/shared";
 import type { DraftImage } from "@/lib/agent-image";
 
@@ -44,15 +45,17 @@ export type ProposalItem = {
   args: unknown;
   /** 执行结果（applied 后由服务端回填）；卡片与结果提示都从这里取 */
   appliedResult: unknown;
+  /** 批准时可做的交互（选择 / 输入）；null = 只能整条批 / 拒 */
+  interaction: ProposalInteraction | null;
 };
 
 export type AssistantRunState = "running" | "done" | "failed" | "cancelled" | "truncated";
 
 /**
- * 一条系统提示：目前只用于「审批之后的结果」。
+ * 一条系统提示：居中细条，冒充不了对话也丢不掉。
  *
- * 不当成助手气泡渲染：这不是模型说的话，标上智能体头像会让用户以为回答是模型
- * 在审批后又追加的。居中一条细提示，既把它留在时间线末尾，又不冒充对话。
+ * 提案的执行结果不再走这里 —— 改成回喂给模型生成一句总结（settle run），
+ * 时间线里看到的是助手自己的话；这个通道留给后续真正需要系统口吻的提示。
  */
 export type NoticeEntry = {
   kind: "notice";
@@ -170,10 +173,71 @@ export function pendingAssistant(): AssistantEntry {
   };
 }
 
+/**
+ * 决策回喂（settle）产生的 internal run：服务端把 inputPreview 存成空串，
+ * 回放时不该有用户气泡，回答也不该另起一条助手气泡 —— 它是上一轮的续篇。
+ *
+ * 不会误判「只发图不说话」的那轮：那种 run attachments 非空。
+ */
+function isDecisionRun(run: AgentRunWithStepsDto): boolean {
+  return !run.inputPreview && run.attachments.length === 0;
+}
+
+/** 两段回答拼成同一气泡时的分段 */
+function joinAnswer(prev: string, next: string): string {
+  return prev.trim() ? `${prev}\n\n${next}` : next;
+}
+
+/** 总结轮的量并进原气泡的统计行（步数 / tokens / 墙钟都是累加口径） */
+export function accumulateUsage(a: AgentRunUsage | null, b: AgentRunUsage): AgentRunUsage {
+  if (!a) return b;
+  return {
+    steps: a.steps + b.steps,
+    tokensIn: a.tokensIn + b.tokensIn,
+    tokensOut: a.tokensOut + b.tokensOut,
+    wallClockMs: a.wallClockMs + b.wallClockMs,
+    truncated: a.truncated || b.truncated,
+    stopReason: b.stopReason ?? a.stopReason,
+  };
+}
+
+function runToolTraces(run: AgentRunWithStepsDto): ToolTraceItem[] {
+  return run.steps
+    .filter((step) => step.kind === "tool")
+    .map((step) => ({
+      callId: step.id,
+      toolKey: step.toolKey ?? "unknown",
+      argsPreview: step.argsPreview ?? "",
+      resultPreview: step.resultPreview ?? "",
+      ok: step.ok,
+      latencyMs: step.latencyMs,
+    }));
+}
+
+/** 把总结 run 拼进它续写的那条助气息泡（历史回放侧，与 applySettleEvent 同口径） */
+function mergeDecisionRun(prev: AssistantEntry, run: AgentRunWithStepsDto): AssistantEntry {
+  return {
+    ...prev,
+    runId: run.id,
+    text: run.answer ? joinAnswer(prev.text, run.answer) : prev.text,
+    // 总结轮自己失败不该把原回答标红，只在气泡尾部补一句
+    failure:
+      prev.failure ?? (run.status === "failed" ? (run.errorMessage ?? "总结没跟上") : null),
+    tools: [...prev.tools, ...runToolTraces(run)],
+    proposals: [...prev.proposals, ...run.proposals.map(toProposalItem)],
+    usage: accumulateUsage(prev.usage, run.usage),
+  };
+}
+
 /** 把 `GET /agents/conversations/:id` 的 runs 还原成时间线 */
 export function historyToEntries(runs: AgentRunWithStepsDto[]): ChatEntry[] {
   const entries: ChatEntry[] = [];
   for (const run of runs) {
+    const last = entries[entries.length - 1];
+    if (isDecisionRun(run) && last?.kind === "assistant") {
+      entries[entries.length - 1] = mergeDecisionRun(last, run);
+      continue;
+    }
     // 只发图不说话的那一轮 inputPreview 是空串，但图还得画出来
     if (run.inputPreview || run.attachments.length > 0) {
       entries.push({
@@ -205,27 +269,11 @@ export function historyToEntries(runs: AgentRunWithStepsDto[]): ChatEntry[] {
               ? "truncated"
               : "done",
       failure: run.status === "failed" ? (run.errorMessage ?? "这次运行失败了") : run.errorMessage,
-      tools: run.steps
-        .filter((step) => step.kind === "tool")
-        .map((step) => ({
-          callId: step.id,
-          toolKey: step.toolKey ?? "unknown",
-          argsPreview: step.argsPreview ?? "",
-          resultPreview: step.resultPreview ?? "",
-          ok: step.ok,
-          latencyMs: step.latencyMs,
-        })),
+      tools: runToolTraces(run),
       proposals: run.proposals.map(toProposalItem),
       artifacts: [],
       usage: run.usage,
     });
-
-    // 已经处理过的提案：回放时把结果补在时间线上，刷新后仍能看到「最后到底写没写进去」。
-    // id 用提案 id 派生：与 store 追加的那条一致，重复处理时是替换而不是再叠一条。
-    for (const proposal of run.proposals) {
-      const notice = proposalOutcomeNotice(toProposalItem(proposal), `notice:${proposal.id}`);
-      if (notice) entries.push(notice);
-    }
   }
   return entries;
 }
@@ -240,100 +288,8 @@ function toProposalItem(proposal: AgentProposalDto): ProposalItem {
     errorMessage: proposal.errorMessage,
     args: proposal.args,
     appliedResult: proposal.appliedResult,
+    interaction: proposal.interaction ?? null,
   };
-}
-
-/**
- * 把提案的最终状态翻成一条结果提示。pending / approved 返回 null（还没定论）。
- *
- * 文案只陈述「做了什么」而不重复模型说过的话：审批前用户已经看过摘要，
- * 这里要回答的是「到底生效了没」。
- */
-export function proposalOutcomeNotice(
-  proposal: Pick<ProposalItem, "summary" | "status" | "errorMessage" | "appliedResult">,
-  id = nextLocalId("n"),
-): NoticeEntry | null {
-  switch (proposal.status) {
-    case "applied":
-      return {
-        kind: "notice",
-        id,
-        tone: "success",
-        text: `已执行：${proposal.summary}${describeAppliedResult(proposal.appliedResult)}`,
-      };
-    case "failed":
-      return {
-        kind: "notice",
-        id,
-        tone: "error",
-        text: `执行失败：${proposal.errorMessage ?? "工具返回了错误，没有写入任何内容"}`,
-      };
-    case "rejected":
-      return {
-        kind: "notice",
-        id,
-        tone: "muted",
-        text: `已拒绝：${proposal.summary}${proposal.errorMessage ? `（${proposal.errorMessage}）` : ""}，没有修改任何内容`,
-      };
-    case "expired":
-      return {
-        kind: "notice",
-        id,
-        tone: "muted",
-        text: `提案已过期：${proposal.summary}`,
-      };
-    default:
-      return null;
-  }
-}
-
-/** 执行结果的一句话补充：先取可读文本，再看计数类字段，猜不出来就只报摘要 */
-const RESULT_TEXT_KEYS = ["message", "summary", "text", "title"] as const;
-/** 计数字段 → 中文量词：journal 工具的回包是 { added, skipped } 这类结构 */
-const RESULT_COUNTERS: ReadonlyArray<readonly [string, string]> = [
-  ["added", "新增"],
-  ["created", "新增"],
-  ["updated", "更新"],
-  ["deleted", "删除"],
-  ["skipped", "跳过"],
-  ["count", "共"],
-  ["total", "共"],
-];
-
-function describeAppliedResult(result: unknown): string {
-  if (result === null || result === undefined) return "";
-  if (typeof result === "string") {
-    return result.trim() ? `（${truncate(result.trim())}）` : "";
-  }
-  if (typeof result === "number" || typeof result === "boolean") {
-    return `（${String(result)}）`;
-  }
-  if (Array.isArray(result)) {
-    return result.length > 0 ? `（共 ${result.length} 项）` : "";
-  }
-  if (typeof result !== "object") return "";
-
-  const record = result as Record<string, unknown>;
-  for (const key of RESULT_TEXT_KEYS) {
-    const value = record[key];
-    if (typeof value === "string" && value.trim()) return `（${truncate(value.trim())}）`;
-  }
-
-  const counters: string[] = [];
-  for (const [key, label] of RESULT_COUNTERS) {
-    const value = record[key];
-    if (typeof value === "number" && Number.isFinite(value)) {
-      counters.push(`${label} ${value} 条`);
-    }
-  }
-  if (counters.length > 0) return `（${counters.join("，")}）`;
-
-  if (Array.isArray(record.items)) return `（共 ${record.items.length} 项）`;
-  return "";
-}
-
-function truncate(text: string, max = 80): string {
-  return text.length > max ? `${text.slice(0, max)}…` : text;
 }
 
 /**
@@ -399,6 +355,7 @@ export function applyEvent(entry: AssistantEntry, event: AgentStreamEvent): Assi
             errorMessage: null,
             args: event.args ?? null,
             appliedResult: null,
+            interaction: event.interaction ?? null,
           },
         ],
       };
@@ -412,6 +369,36 @@ export function applyEvent(entry: AssistantEntry, event: AgentStreamEvent): Assi
       return { ...entry, state: entry.state === "cancelled" ? "cancelled" : "failed", failure: event.message };
     default:
       return entry;
+  }
+}
+
+/**
+ * 把 settle（决策回喂总结）流折叠进提案所在的原气泡。
+ *
+ * 与 applyEvent 的差异都来自「这是同一轮的续篇」：
+ * - token 前插分段，而不是新气泡从空串写起；
+ * - agent.started 不覆盖来源标题——原气泡挂哪个智能体就一直是哪个；
+ * - run.finished 只累加用量，不动 state——原气泡早已收尾，总结轮的
+ *   成败都不该把整条回答改写成运行中 / 失败的样子；
+ * - run.failed 只补一句 failure，不标红整条。
+ */
+export function applySettleEvent(entry: AssistantEntry, event: AgentStreamEvent): AssistantEntry {
+  switch (event.type) {
+    case "run.started":
+      // runId 换成总结轮的，停止按钮在总结期间取消的是这一轮
+      return {
+        ...entry,
+        runId: event.runId,
+        text: entry.text.trim() ? `${entry.text}\n\n` : entry.text,
+      };
+    case "agent.started":
+      return entry;
+    case "run.finished":
+      return { ...entry, usage: accumulateUsage(entry.usage, event.usage) };
+    case "run.failed":
+      return { ...entry, failure: entry.failure ?? event.message };
+    default:
+      return applyEvent(entry, event);
   }
 }
 

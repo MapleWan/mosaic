@@ -6,7 +6,7 @@ import { PanelLeftIcon } from "lucide-react";
 
 import { AgentChat } from "./agent-chat";
 import { AgentConversationPanel } from "./agent-conversation-panel";
-import { AgentModelPicker, useAgentModelSelection } from "./agent-model-picker";
+import { useAgentModelSelection } from "./agent-model-picker";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
@@ -162,14 +162,6 @@ export function AgentWorkspace({
           </div>
 
           {usage && <UsagePill usage={usage} />}
-
-          <AgentModelPicker
-            models={models}
-            value={modelConfigId}
-            onChange={select}
-            compact
-            className="max-w-[11rem] shrink"
-          />
         </header>
 
         <AgentChat
@@ -179,6 +171,8 @@ export function AgentWorkspace({
           detail={detail}
           catalog={catalog}
           modelConfigId={modelConfigId}
+          models={models}
+          onModelChange={select}
           unavailableReason={unavailableReason}
           onConversationChange={handleConversationChange}
           onRunSettled={() => {

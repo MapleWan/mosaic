@@ -13,6 +13,7 @@ import {
 import { toast } from "sonner";
 
 import { AgentMessage } from "./agent-message";
+import { AgentModelPicker } from "./agent-model-picker";
 import { agentSessions } from "./agent-session-store";
 import { AGENT_TURN_NAV_MIN_TURNS, AgentTurnNavigator } from "./agent-turn-navigator";
 import { collectTurns, historyToEntries, type ChatEntry } from "./chat-model";
@@ -24,7 +25,9 @@ import {
   AGENT_LIMITS,
   type AgentCatalogDto,
   type AgentConversationDetailDto,
+  type AgentProposalResolution,
   type AgentToolItemDto,
+  type LlmModelConfigDto,
 } from "@maple/shared";
 
 /** 首屏建议问：都落在本期真实存在的能力上（只读 journal.getToday），不许诺做不到的事 */
@@ -52,6 +55,9 @@ export type AgentChatProps = {
   catalog?: AgentCatalogDto | null;
   /** 本轮使用的模型配置；null = 跟随服务端默认模型 */
   modelConfigId?: string | null;
+  /** 可选的模型列表与切换回调：给了就把选择器摆在发送按钮旁，不给则输入区不出现这个控件 */
+  models?: LlmModelConfigDto[];
+  onModelChange?: (id: string | null) => void;
   /** 本轮服务端返回了新的 conversationId（首次提问自动建会话） */
   onConversationChange?: (conversationId: string) => void;
   /** 一轮跑完（成功 / 失败 / 取消都算），页面用来刷会话列表与用量 */
@@ -73,6 +79,8 @@ export function AgentChat({
   detail = null,
   catalog = null,
   modelConfigId = null,
+  models = [],
+  onModelChange,
   onConversationChange,
   onRunSettled,
   unavailableReason = null,
@@ -310,11 +318,21 @@ export function AgentChat({
   }, [sessionKey]);
 
   const decideProposal = React.useCallback(
-    (proposalId: string, action: "approve" | "reject") => {
-      void agentSessions.decideProposal(sessionKey, proposalId, action);
+    (
+      proposalId: string,
+      action: "approve" | "reject",
+      resolution?: AgentProposalResolution,
+    ) => {
+      void agentSessions.decideProposal(sessionKey, proposalId, action, resolution);
     },
     [sessionKey],
   );
+
+  /**
+   * 「去处理」要定位的提案：pending 提案可能藏在堆叠卡队列后面，
+   * 光 scrollIntoView 只能滚到卡组锚点，还得让卡组自己翻到那一张。
+   */
+  const [focusedProposalId, setFocusedProposalId] = React.useState<string | null>(null);
 
   /**
    * 提交入口只留一条：Enter 与点发送按钮必须带上同一份待发图片。
@@ -378,6 +396,7 @@ export function AgentChat({
                   onCancel={stop}
                   onProposalDecision={decideProposal}
                   proposalBusy={proposalBusy}
+                  focusedProposalId={focusedProposalId}
                 />
               ))}
             </ul>
@@ -419,6 +438,7 @@ export function AgentChat({
             <button
               type="button"
               onClick={() => {
+                setFocusedProposalId(pendingProposal.id);
                 document
                   .getElementById(`agent-proposal-${pendingProposal.id}`)
                   ?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -536,6 +556,17 @@ export function AgentChat({
               </span>
             </span>
             <span className="flex items-center gap-2">
+              {/* 模型选择贴着发送按钮：挑模型是「这一句用谁回答」的动作，
+                  放在顶栏离输入太远，放在左侧工具栏又和附图混在一起 */}
+              {onModelChange && (
+                <AgentModelPicker
+                  models={models}
+                  value={modelConfigId}
+                  onChange={onModelChange}
+                  compact
+                  className={compact ? "max-w-[8.5rem]" : "max-w-[11rem]"}
+                />
+              )}
               {lengthHint && (
                 <span className="font-mono text-[0.65rem] text-muted-foreground">
                   {draft.length}/{maxMessageLength}

@@ -76,7 +76,48 @@ export async function sendAgentChat(
     throw new ApiClientError(502, "UNKNOWN", "浏览器没有拿到智能体的响应流");
   }
 
-  const reader = response.body.getReader();
+  await readSseStream(response.body, onEvent);
+}
+
+/**
+ * 提案全部定论后让模型补一句执行总结。
+ *
+ * 服务端决定要不要真的开跑：还有 pending、或决策都已回喂过，就回 204（返回 false），
+ * 前端不需要为「无事可做」铺气泡。开流后的失败（429 / 503）照常抛错，调用方吞掉即可：
+ * 总结是锦上添花，提案卡本身已经写了最终状态。
+ */
+export async function settleAgentProposals(
+  conversationId: string,
+  onEvent: (event: AgentStreamEvent) => void,
+  signal: AbortSignal,
+): Promise<boolean> {
+  await ensureCsrfToken();
+
+  const response = await fetch(apiPath(`/agents/conversations/${encodeURIComponent(conversationId)}/proposals/settle`), {
+    method: "POST",
+    headers: { accept: "text/event-stream", ...csrfHeadersSync() },
+    credentials: "same-origin",
+    signal,
+  });
+
+  if (response.status === 204) return false;
+  if (!response.ok) throw await toError(response);
+
+  const contentType = response.headers.get("content-type") ?? "";
+  if (!contentType.includes("text/event-stream") || !response.body) {
+    throw new ApiClientError(502, "UNKNOWN", "智能体的响应格式不对，请稍后重试");
+  }
+
+  await readSseStream(response.body, onEvent);
+  return true;
+}
+
+/** 消费一条 SSE 响应流：帧之间以空行分隔，末尾可能只剩半帧 */
+async function readSseStream(
+  body: ReadableStream<Uint8Array>,
+  onEvent: (event: AgentStreamEvent) => void,
+): Promise<void> {
+  const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
 
@@ -161,8 +202,13 @@ export async function cancelAgentRun(runId: string): Promise<AgentRunDto> {
   return api.post<AgentRunDto>(`/agents/runs/${encodeURIComponent(runId)}/cancel`, {});
 }
 
-export async function approveAgentProposal(id: string): Promise<AgentProposalDto> {
-  return api.post<AgentProposalDto>(`/agents/proposals/${encodeURIComponent(id)}/approve`, {});
+export async function approveAgentProposal(
+  id: string,
+  resolution?: { selected?: string[]; value?: string },
+): Promise<AgentProposalDto> {
+  return api.post<AgentProposalDto>(`/agents/proposals/${encodeURIComponent(id)}/approve`, {
+    ...(resolution ? { resolution } : {}),
+  });
 }
 
 export async function rejectAgentProposal(id: string, note?: string): Promise<AgentProposalDto> {

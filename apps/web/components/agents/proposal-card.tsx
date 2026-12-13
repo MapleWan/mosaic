@@ -1,8 +1,10 @@
 "use client";
 
+import * as React from "react";
 import { CheckIcon, FileClockIcon, XIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import type { AgentProposalResolution, ProposalInteraction } from "@maple/shared";
 import type { ProposalItem } from "./chat-model";
 
 /**
@@ -13,6 +15,9 @@ import type { ProposalItem } from "./chat-model";
  *
  * 卡上除了摘要，还要展示**即将写入的内容**：用户是在这里做「批不批」的决定的，
  * 只给一句「向 2026-01-01 追加待办」他没法判断该不该批，所以按 toolKey 渲染入参预览。
+ *
+ * 带 interaction 的提案额外渲染选择 / 输入控件（服务端在 approve 时把结果合并进
+ * args 再复验）；multiFilter 直接替掉静态预览，避免同一份候选列表画两遍。
  */
 const STATUS_TEXT: Record<ProposalItem["status"], string> = {
   pending: "等你确认",
@@ -31,10 +36,40 @@ export function ProposalCard({
 }: {
   proposal: ProposalItem;
   busy: boolean;
-  onApprove: (id: string) => void;
+  onApprove: (id: string, resolution?: AgentProposalResolution) => void;
   onReject: (id: string) => void;
 }) {
   const pending = proposal.status === "pending";
+  const interaction = pending ? proposal.interaction : null;
+
+  // multiFilter 默认全选：交互的语义是「从候选里挑」，不是「逼用户逐项勾选才能推进」
+  const [selected, setSelected] = React.useState<ReadonlySet<string>>(
+    () => new Set(proposal.interaction?.type === "multiFilter" ? proposal.interaction.options.map((o) => o.value) : []),
+  );
+  const [choice, setChoice] = React.useState<string | null>(null);
+  const [text, setText] = React.useState("");
+
+  const multiFilter = interaction?.type === "multiFilter" ? interaction : null;
+  const selectedCount = multiFilter ? multiFilter.options.filter((o) => selected.has(o.value)).length : 0;
+  // 全不勾 / 没选 / 没填时拦住批准：服务端也会 400，但让按钮先灰掉比点了才报错好
+  const resolutionReady =
+    !interaction ||
+    (interaction.type === "multiFilter"
+      ? selectedCount > 0
+      : interaction.type === "single"
+        ? choice !== null
+        : text.trim().length > 0);
+
+  function buildResolution(): AgentProposalResolution | undefined {
+    if (!interaction) return undefined;
+    if (interaction.type === "multiFilter") {
+      // 全选就不发 resolution：原 args 即结果，也让服务端少做一次无意义的合并
+      if (selectedCount === interaction.options.length) return undefined;
+      return { selected: interaction.options.filter((o) => selected.has(o.value)).map((o) => o.value) };
+    }
+    if (interaction.type === "single") return choice ? { value: choice } : undefined;
+    return text.trim() ? { value: text.trim() } : undefined;
+  }
 
   return (
     <div className="rounded-[var(--radius-lg)] border border-border/70 bg-card/60 px-3 py-2.5">
@@ -45,7 +80,22 @@ export function ProposalCard({
             提案 · <span className="font-mono">{proposal.toolKey}</span> · {STATUS_TEXT[proposal.status]}
           </p>
           <p className="mt-1 text-sm break-words text-foreground/90">{proposal.summary}</p>
-          <ProposalArgsPreview toolKey={proposal.toolKey} args={proposal.args} />
+          {multiFilter ? (
+            <MultiFilterPicker
+              interaction={multiFilter}
+              selected={selected}
+              selectedCount={selectedCount}
+              onChange={setSelected}
+            />
+          ) : (
+            <ProposalArgsPreview toolKey={proposal.toolKey} args={proposal.args} />
+          )}
+          {interaction?.type === "single" && (
+            <SinglePicker interaction={interaction} value={choice} onChange={setChoice} />
+          )}
+          {interaction?.type === "text" && (
+            <TextPicker interaction={interaction} value={text} onChange={setText} />
+          )}
           {proposal.errorMessage && (
             <p className="mt-1 text-xs text-destructive">{proposal.errorMessage}</p>
           )}
@@ -53,14 +103,14 @@ export function ProposalCard({
       </div>
 
       {pending && (
-        <div className="mt-2.5 flex flex-wrap gap-2">
+        <div className="mt-2.5 flex flex-wrap items-center gap-2">
           <Button
             type="button"
             size="sm"
             variant="default"
             className="gap-1.5"
-            disabled={busy}
-            onClick={() => onApprove(proposal.id)}
+            disabled={busy || !resolutionReady}
+            onClick={() => onApprove(proposal.id, buildResolution())}
           >
             <CheckIcon className="size-3.5" aria-hidden />
             {busy ? "提交中…" : "批准执行"}
@@ -76,9 +126,137 @@ export function ProposalCard({
             <XIcon className="size-3.5" aria-hidden />
             拒绝
           </Button>
+          {multiFilter && !resolutionReady && (
+            <span className="text-xs text-muted-foreground">至少勾选一条</span>
+          )}
         </div>
       )}
     </div>
+  );
+}
+
+/** 交互控件统一装这个框：与入参预览同构，视觉上是「卡中卡」 */
+function PickerFrame({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="mt-2 rounded-[var(--radius-md)] border border-border/60 bg-background/40 px-2.5 py-2">
+      {children}
+    </div>
+  );
+}
+
+function MultiFilterPicker({
+  interaction,
+  selected,
+  selectedCount,
+  onChange,
+}: {
+  interaction: Extract<ProposalInteraction, { type: "multiFilter" }>;
+  selected: ReadonlySet<string>;
+  selectedCount: number;
+  onChange: (next: ReadonlySet<string>) => void;
+}) {
+  return (
+    <PickerFrame>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs text-muted-foreground">
+          {interaction.label}（{selectedCount}/{interaction.options.length}）
+        </p>
+        <span className="flex gap-1.5 text-xs">
+          <button
+            type="button"
+            className="underline underline-offset-2 text-muted-foreground hover:text-foreground"
+            onClick={() => onChange(new Set(interaction.options.map((o) => o.value)))}
+          >
+            全选
+          </button>
+          <button
+            type="button"
+            className="underline underline-offset-2 text-muted-foreground hover:text-foreground"
+            onClick={() => onChange(new Set())}
+          >
+            清空
+          </button>
+        </span>
+      </div>
+      <ul className="mt-1.5 space-y-1">
+        {interaction.options.map((option) => {
+          const checked = selected.has(option.value);
+          return (
+            <li key={option.value}>
+              <label className="flex cursor-pointer items-start gap-1.5 text-xs break-words text-foreground/85">
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  onChange={(event) => {
+                    const next = new Set(selected);
+                    if (event.target.checked) next.add(option.value);
+                    else next.delete(option.value);
+                    onChange(next);
+                  }}
+                  className="mt-0.5 size-3.5 shrink-0 accent-primary"
+                />
+                <span>{option.label}</span>
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+    </PickerFrame>
+  );
+}
+
+function SinglePicker({
+  interaction,
+  value,
+  onChange,
+}: {
+  interaction: Extract<ProposalInteraction, { type: "single" }>;
+  value: string | null;
+  onChange: (next: string) => void;
+}) {
+  return (
+    <PickerFrame>
+      <p className="text-xs text-muted-foreground">{interaction.label}</p>
+      <ul className="mt-1.5 space-y-1">
+        {interaction.options.map((option) => (
+          <li key={option.value}>
+            <label className="flex cursor-pointer items-start gap-1.5 text-xs break-words text-foreground/85">
+              <input
+                type="radio"
+                checked={value === option.value}
+                onChange={() => onChange(option.value)}
+                className="mt-0.5 size-3.5 shrink-0 accent-primary"
+              />
+              <span>{option.label}</span>
+            </label>
+          </li>
+        ))}
+      </ul>
+    </PickerFrame>
+  );
+}
+
+function TextPicker({
+  interaction,
+  value,
+  onChange,
+}: {
+  interaction: Extract<ProposalInteraction, { type: "text" }>;
+  value: string;
+  onChange: (next: string) => void;
+}) {
+  return (
+    <PickerFrame>
+      <label className="block text-xs text-muted-foreground">{interaction.label}</label>
+      <input
+        type="text"
+        value={value}
+        maxLength={interaction.maxLength}
+        placeholder={interaction.placeholder ?? undefined}
+        onChange={(event) => onChange(event.target.value)}
+        className="mt-1 w-full rounded-[var(--radius-md)] border border-border/60 bg-background/60 px-2 py-1 text-xs outline-none focus:border-primary/50"
+      />
+    </PickerFrame>
   );
 }
 

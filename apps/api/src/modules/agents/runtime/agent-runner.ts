@@ -185,6 +185,8 @@ export class AgentRunner {
       conversationId,
       message: request.message,
       attachments,
+      // 系统注入的决策简报不是用户说的话：回放时不配用户气泡
+      internal: request.internal,
     });
     // 从这一行起 run 就是可取消的了；下面的 finally 是它唯一的退场路径
     this.inFlight.set(runId, { userId, controller });
@@ -471,6 +473,11 @@ export type AgentRunRequest = {
   conversationId?: string;
   agentKey?: string;
   modelConfigId?: string;
+  /**
+   * 系统注入而非用户发言（settle 的决策简报）：模型照常看到 message 作为
+   * HumanMessage 进入会话，但 run 行不存 inputPreview，回放时也就没有用户气泡。
+   */
+  internal?: boolean;
   signal: AbortSignal;
   onEvent: (event: AgentStreamEvent) => void;
 };

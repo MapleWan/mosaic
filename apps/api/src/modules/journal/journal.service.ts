@@ -211,6 +211,19 @@ export class JournalService {
     await this.prisma.todoItem.delete({ where: { id } });
   }
 
+  /**
+   * 读单条待办：供提案摘要把 id 解析成可读文本。
+   * 与 requireOwnTodo 不同，这里查不到（含越权）返回 null 而不抛 404 —— 纯展示链路，不能让摘要生成把提案流程带崩。
+   */
+  async getTodo(id: string, viewer: Viewer): Promise<TodoItemDto | null> {
+    const userId = this.userId(viewer);
+    const todo = await this.prisma.todoItem.findFirst({
+      where: { id, userId },
+      select: TODO_SELECT,
+    });
+    return todo ? toTodoDto(todo) : null;
+  }
+
   async listTemplates(viewer: Viewer): Promise<DailyTemplateDto[]> {
     const userId = this.userId(viewer);
     const rows = await this.prisma.dailyTemplate.findMany({

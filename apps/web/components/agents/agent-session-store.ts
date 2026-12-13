@@ -8,12 +8,13 @@ import {
   cancelAgentRun,
   rejectAgentProposal,
   sendAgentChat,
+  settleAgentProposals,
 } from "@/lib/api/agents";
 import { toErrorMessage } from "@/lib/api/client";
 import {
   applyEvent,
+  applySettleEvent,
   pendingAssistant,
-  proposalOutcomeNotice,
   userEntry,
   withProposalUpdate,
   type AssistantEntry,
@@ -253,7 +254,12 @@ class AgentSessionStore {
     this.sync(session);
   }
 
-  async decideProposal(key: string, proposalId: string, action: "approve" | "reject"): Promise<void> {
+  async decideProposal(
+    key: string,
+    proposalId: string,
+    action: "approve" | "reject",
+    resolution?: { selected?: string[]; value?: string },
+  ): Promise<void> {
     const session = this.session(key);
     /**
      * 双击 / 页面与浮层同时点：第一次请求还没回来，第二次直接丢弃。
@@ -267,36 +273,74 @@ class AgentSessionStore {
     try {
       const proposal =
         action === "approve"
-          ? await approveAgentProposal(proposalId)
+          ? await approveAgentProposal(proposalId, resolution)
           : await rejectAgentProposal(proposalId);
       // 提案可能属于历史气泡而不是本轮，所以按 id 找条目；
       // 状态、失败原因与执行结果一起同步，卡片上的「已写入」才有实际内容可回看
-      const next: ChatEntry[] = session.entries.map((entry) =>
-        entry.kind === "assistant" && entry.proposals.some((item) => item.id === proposalId)
-          ? withProposalUpdate(entry, proposal)
-          : entry,
+      const anchor = session.entries.find(
+        (entry): entry is AssistantEntry =>
+          entry.kind === "assistant" && entry.proposals.some((item) => item.id === proposalId),
       );
-      // 结果落到时间线末尾：审批是个容易被遗忘的动作，用户需要一眼看到到底生效没。
-      // id 由提案 id 派生，重复审批（跨标签页 / 幂等重试）时是替换而不是再叠一条。
-      const noticeId = `notice:${proposal.id}`;
-      const notice = proposalOutcomeNotice(proposal, noticeId);
-      const merged = notice
-        ? [...next.filter((entry) => entry.id !== noticeId), notice]
-        : next;
-      this.commit(session, merged, true);
+      const next: ChatEntry[] = session.entries.map((entry) =>
+        entry === anchor ? withProposalUpdate(entry, proposal) : entry,
+      );
+      this.commit(session, next, true);
 
-      if (action === "reject") {
-        toast.success("已拒绝这条提案");
-      } else if (proposal.status === "applied") {
-        toast.success("已批准并执行完成");
-      } else if (proposal.status === "failed") {
+      // 执行结果不再拼成时间线提示条：批到会话里没有 pending 时，服务端会把
+      // 决策简报回喂给模型，总结续写在提案所在的原气泡里（settleAfterDecision）。
+      if (proposal.status === "failed") {
         toast.error(proposal.errorMessage ?? "提案执行失败");
       }
+      void this.settleAfterDecision(session, anchor?.id ?? null);
     } catch (error) {
       toast.error(toErrorMessage(error, "提案处理失败"));
     } finally {
       session.proposalBusy = null;
       this.sync(session);
+    }
+  }
+
+  /**
+   * 决策定论后让模型补一句执行总结：续写在提案所在的原气泡里，不另开回答框。
+   *
+   * 总结是同一轮的延续：另起气泡会多一个智能体抬头和一行统计，看起来像
+   * 用户又问了什么。历史回放侧（historyToEntries）对 internal run 做同样的合并。
+   * 服务端判定无需总结（还有 pending / 都回喂过）时回 204，一个事件都不到，
+   * 原气泡自然原样不动。总结失败不弹错不标红：提案卡已经写了最终状态。
+   */
+  private async settleAfterDecision(session: Session, anchorId: string | null): Promise<void> {
+    const conversationId = session.conversationId;
+    if (!conversationId || session.running || session.abort || !anchorId) return;
+
+    session.activeId = anchorId;
+    session.running = true;
+    this.syncRunning();
+
+    const controller = new AbortController();
+    session.abort = controller;
+    const onEvent = (event: AgentStreamEvent) => {
+      this.patchActive(session, (entry) => applySettleEvent(entry, event), event.type !== "token");
+    };
+
+    try {
+      await settleAgentProposals(conversationId, onEvent, controller.signal);
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        this.patchActive(
+          session,
+          (entry) => ({
+            ...entry,
+            failure: entry.failure ?? toErrorMessage(error, "总结没跟上"),
+          }),
+          true,
+        );
+      }
+    } finally {
+      session.abort = null;
+      session.activeId = null;
+      session.running = false;
+      this.sync(session);
+      this.syncRunning();
     }
   }
 

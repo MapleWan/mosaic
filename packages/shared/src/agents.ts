@@ -250,6 +250,56 @@ export const AgentStepDtoSchema = z.object({
 });
 export type AgentStepDto = z.infer<typeof AgentStepDtoSchema>;
 
+/**
+ * 提案卡上的交互项（路线 A：批准时补填入参）。
+ *
+ * 用户的选择 / 输入在 approve 时刻由服务端合并进 args，再过工具自己的 zod schema 复验 ——
+ * 交互项只是「允许用户修改提案内容的受限入口」，不是新的写入通道：
+ * multiFilter 只能从已有候选里筛，single 只能从预置选项里选，text 只能写 args 已声明的字段。
+ * 落库为 agent_proposals.interaction（Json），描述符在提案生成时就固定，前端与 approve 复验都读它。
+ */
+export const ProposalInteractionOptionSchema = z.object({
+  /** 提交值；multiFilter 里是 args[key] 数组的元素下标字符串 */
+  value: z.string().min(1).max(64),
+  label: z.string().min(1).max(200),
+});
+export type ProposalInteractionOption = z.infer<typeof ProposalInteractionOptionSchema>;
+
+export const ProposalInteractionSchema = z.discriminatedUnion('type', [
+  /** 多选过滤：options.value 是 args[key]（数组）的下标，批准时只保留勾选的条目 */
+  z.object({
+    type: z.literal('multiFilter'),
+    key: z.string().min(1).max(64),
+    label: z.string().min(1).max(100),
+    options: z.array(ProposalInteractionOptionSchema).min(1).max(50),
+  }),
+  /** 单选：批准时把选中 option.value 写进 args[key] */
+  z.object({
+    type: z.literal('single'),
+    key: z.string().min(1).max(64),
+    label: z.string().min(1).max(100),
+    options: z.array(ProposalInteractionOptionSchema).min(1).max(20),
+  }),
+  /** 文本：批准时把用户输入写进 args[key]（服务端按 maxLength 截验后再过 zod 复验） */
+  z.object({
+    type: z.literal('text'),
+    key: z.string().min(1).max(64),
+    label: z.string().min(1).max(100),
+    placeholder: z.string().max(100).optional(),
+    maxLength: z.number().int().min(1).max(2000).default(500),
+  }),
+]);
+export type ProposalInteraction = z.infer<typeof ProposalInteractionSchema>;
+
+/** 批准时用户提交的交互结果；形状由提案自己的 interaction 决定，服务端逐型校验 */
+export const AgentProposalResolutionSchema = z.object({
+  /** multiFilter：选中的 option.value 列表 */
+  selected: z.array(z.string().max(64)).max(64).optional(),
+  /** single / text：选中值或输入文本 */
+  value: z.string().max(2000).optional(),
+});
+export type AgentProposalResolution = z.infer<typeof AgentProposalResolutionSchema>;
+
 /** 写操作提案（对外）：args 为工具入参的原始 JSON，确认时由服务端用工具 zod schema 复验 */
 export const AgentProposalDtoSchema = z.object({
   id: z.string(),
@@ -262,6 +312,8 @@ export const AgentProposalDtoSchema = z.object({
   args: z.unknown(),
   appliedResult: z.unknown().nullable(),
   errorMessage: z.string().nullable(),
+  /** 批准时可做的交互（选择 / 输入）；null = 只能整条批 / 拒 */
+  interaction: ProposalInteractionSchema.nullable().optional(),
   expiresAt: DateTimeStringSchema.nullable(),
   createdAt: DateTimeStringSchema,
   updatedAt: DateTimeStringSchema,
@@ -273,6 +325,12 @@ export const AgentProposalDecisionInputSchema = z.object({
   note: z.string().trim().max(500).optional(),
 });
 export type AgentProposalDecisionInput = z.infer<typeof AgentProposalDecisionInputSchema>;
+
+/** 批准提案：可选携带交互结果（选择项 / 输入文本），服务端合并进 args 后再复验执行 */
+export const AgentProposalApproveInputSchema = z.object({
+  resolution: AgentProposalResolutionSchema.optional(),
+});
+export type AgentProposalApproveInput = z.infer<typeof AgentProposalApproveInputSchema>;
 
 export const AgentRunDtoSchema = z.object({
   id: z.string(),

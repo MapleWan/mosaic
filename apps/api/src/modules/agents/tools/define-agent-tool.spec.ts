@@ -41,6 +41,7 @@ function fakeServices() {
       createTodos: vi.fn().mockResolvedValue({ entry: TODAY.entry!, added: 1, skipped: 0 }),
       saveDay: vi.fn().mockResolvedValue(TODAY.entry!),
       updateTodo: vi.fn().mockResolvedValue(TODAY.entry!.todos[0]),
+      getTodo: vi.fn().mockResolvedValue(TODAY.entry!.todos[0]),
       deleteTodo: vi.fn().mockResolvedValue(undefined),
       checkin: vi.fn().mockResolvedValue({ entry: TODAY.entry!, streak: 4 }),
       applyTodoTemplate: vi.fn().mockResolvedValue({ entry: TODAY.entry!, added: 0, skipped: 0 }),

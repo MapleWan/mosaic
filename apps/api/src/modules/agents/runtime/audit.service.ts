@@ -66,6 +66,8 @@ export class AuditService {
     message: string;
     /** 已落成图片库记录的提问配图；只存快照，data URL 不入库 */
     attachments?: AgentAttachmentDto[];
+    /** 系统注入的简报（提案决策结果）：不存 inputPreview，回放时就不会多出用户气泡 */
+    internal?: boolean;
   }): Promise<{ runId: string; recorder: RunAuditRecorder }> {
     const run = await this.prisma.agentRun.create({
       data: {
@@ -74,7 +76,7 @@ export class AuditService {
         status: 'running',
         // 存全文而不是 500 字预览：会话回放要把它当用户气泡用，截掉后半句会被当成 bug。
         // 长度已被入参校验（maxMessageLength）兜住，不会在这里失控。
-        inputPreview: previewText(input.message, AGENT_LIMITS.maxMessageLength),
+        inputPreview: input.internal ? '' : previewText(input.message, AGENT_LIMITS.maxMessageLength),
         inputAttachments: input.attachments ?? [],
       },
       select: { id: true },

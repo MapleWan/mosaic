@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AgentKeySchema, AgentRunStatusSchema, AgentRunUsageSchema, ToolKeySchema } from './agents.js';
+import { AgentKeySchema, AgentRunStatusSchema, AgentRunUsageSchema, ProposalInteractionSchema, ToolKeySchema } from './agents.js';
 
 /**
  * 智能体 SSE 事件契约。
@@ -65,6 +65,8 @@ export const ProposalCreatedEventSchema = z.object({
    * 用户确认前必须看到「到底要写什么」，所以这里带全文（服务端已对超长字符串做截断）。
    */
   args: z.unknown().optional(),
+  /** 批准时可做的交互（选择 / 输入）；与 AgentProposalDto.interaction 同源 */
+  interaction: ProposalInteractionSchema.nullable().optional(),
 });
 
 export const RunStartedEventSchema = z.object({

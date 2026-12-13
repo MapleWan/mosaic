@@ -61,6 +61,7 @@ export class AgentContextFactory {
           createTodos: (input, viewer: Viewer) => this.journal.createTodos(input, viewer),
           saveDay: (day: string, input, viewer: Viewer) => this.journal.saveDay(day, input, viewer),
           updateTodo: (id: string, input, viewer: Viewer) => this.journal.updateTodo(id, input, viewer),
+          getTodo: (id: string, viewer: Viewer) => this.journal.getTodo(id, viewer),
           deleteTodo: (id: string, viewer: Viewer) => this.journal.deleteTodo(id, viewer),
           checkin: (day: string, input, viewer: Viewer) => this.journal.checkin(day, input, viewer),
           applyTodoTemplate: (input, viewer: Viewer) => this.journal.applyTodoTemplate(input, viewer),

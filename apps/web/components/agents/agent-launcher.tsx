@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  ChevronRightIcon,
   ExternalLinkIcon,
   HistoryIcon,
   LoaderIcon,
@@ -14,7 +15,7 @@ import {
 import { toast } from "sonner";
 
 import { AgentConversationPanel } from "./agent-conversation-panel";
-import { AgentModelPicker, useAgentModelSelection } from "./agent-model-picker";
+import { useAgentModelSelection } from "./agent-model-picker";
 import { agentSessions } from "./agent-session-store";
 import { Button } from "@/components/ui/button";
 import {
@@ -234,8 +235,29 @@ export function AgentLauncher() {
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent
           side="right"
-          className="gap-0 p-0 data-[side=right]:w-full data-[side=right]:border-l-0 data-[side=right]:sm:w-3/4 data-[side=right]:sm:border-l data-[side=right]:sm:max-w-[30rem] data-[side=right]:lg:max-w-[37rem]"
+          className="gap-0 p-0 data-[side=right]:w-[calc(100vw-1rem)] data-[side=right]:shadow-xl data-[side=right]:max-sm:rounded-l-[calc(var(--radius-lg)+0.25rem)] data-[side=right]:sm:w-3/4 data-[side=right]:sm:max-w-[30rem] data-[side=right]:lg:max-w-[37rem]"
         >
+          {/* 手机端专用关闭手柄：半嵌在面板左缘、正好坐在那条 16px 玻璃带上。
+              点带子本身就能关（遮罩的 outside-interaction 一直是通的），但没有任何
+              可点暗示；手柄把这块空白变成显式操作，拇指也够得着。桌面端面板不贴边，
+              头部已有 X，不再叠一层入口 */}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            onClick={() => setOpen(false)}
+            aria-label="关闭智能体面板"
+            title="关闭（也可点击左侧背景）"
+            className={cn(
+              "absolute top-1/2 left-0 z-20 -translate-x-1/2 -translate-y-1/2 rounded-full",
+              "hidden size-7 border border-border/70 bg-card/90 text-muted-foreground shadow-md backdrop-blur-md",
+              "hover:text-foreground",
+              "max-sm:flex",
+            )}
+          >
+            <ChevronRightIcon className="size-4" aria-hidden />
+          </Button>
+
           <SheetHeader className="border-b border-border/60 pr-12">
             <div className="flex items-center justify-between gap-2">
               {/* 窄屏下控件区先收缩，标题永不换行 —— 否则「问智能体」会被挤成一列竖排字 */}
@@ -245,13 +267,6 @@ export function AgentLauncher() {
               </SheetTitle>
 
               <div className="flex min-w-0 items-center justify-end gap-1">
-                <AgentModelPicker
-                  models={models}
-                  value={modelConfigId}
-                  onChange={selectModel}
-                  compact
-                  className="min-w-0 max-w-[7.5rem] sm:max-w-[9.5rem]"
-                />
                 <Button
                   type="button"
                   variant="ghost"
@@ -310,6 +325,8 @@ export function AgentLauncher() {
                 detail={detail}
                 catalog={catalog}
                 modelConfigId={modelConfigId}
+                models={models}
+                onModelChange={selectModel}
                 unavailableReason={unavailableReason}
                 onConversationChange={handleConversationChange}
                 className="min-h-0 flex-1"

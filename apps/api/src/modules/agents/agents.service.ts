@@ -11,8 +11,10 @@ import {
   type AgentConversationListDto,
   type AgentConversationListQuery,
   type AgentProposalDto,
+  type AgentProposalResolution,
   type AgentRunDto,
   type AgentRunStatus,
+  type AgentStreamEvent,
   type AgentStepDto,
   type AgentStepKind,
   type AgentUsageDto,
@@ -29,6 +31,7 @@ import { AuditService } from './runtime/audit.service.js';
 import { applyUserBudgetOverrides } from './runtime/budget.js';
 import { requireUserId } from './runtime/agent-context.js';
 import { ProposalExecutor, toProposalDto } from './runtime/proposal-executor.js';
+import { buildDecisionNote } from './runtime/decision-note.js';
 
 /**
  * 智能体的对外编排层：能力清单、会话历史、用量、提案、取消。
@@ -254,12 +257,112 @@ export class AgentsService {
     return this.proposals.listPending(viewer);
   }
 
-  approveProposal(viewer: Viewer, proposalId: string): Promise<AgentProposalDto> {
-    return this.proposals.approve(viewer, proposalId);
+  approveProposal(
+    viewer: Viewer,
+    proposalId: string,
+    resolution?: AgentProposalResolution,
+  ): Promise<AgentProposalDto> {
+    return this.proposals.approve(viewer, proposalId, resolution);
   }
 
   rejectProposal(viewer: Viewer, proposalId: string, note?: string): Promise<AgentProposalDto> {
     return this.proposals.reject(viewer, proposalId, note);
+  }
+
+  /**
+   * 提案全部定论后，把决策结果回喂给模型生成一句总结（SSE）。
+   *
+   * 写操作在 proposal-executor 里落库，模型对「批了之后发生了什么」一无所知；
+   * 靠前端拼一条「已执行」提示条既不像对话也经不起追问。这里把未回喂过的
+   * 终态提案压成一条注入消息，在同一条会话里开一轮 internal run 让模型自己收口。
+   *
+   * 两条节流：
+   * - 会话里还有未过期 pending 时直接收工（堆叠卡批到最后一张才总结，也避免
+   *   总结 run 被 assertNoPendingProposal 拦成 409）；
+   * - 只有 run.finished 状态为 succeeded 才回写 decisionSummarized，失败的总结
+   *   不盖章，下一次 settle 会把同一批结果补上。
+   *
+   * 返回 false = 本轮没有开跑（还有 pending / 没有新决策），controller 据此回 204。
+   */
+  async settleProposals(
+    viewer: Viewer,
+    conversationId: string,
+    stream: { signal: AbortSignal; onEvent: (event: AgentStreamEvent) => void },
+  ): Promise<boolean> {
+    const userId = requireUserId(viewer);
+    const conversation = await this.prisma.agentConversation.findFirst({
+      where: { id: conversationId, userId },
+      select: { id: true },
+    });
+    if (!conversation) {
+      throw this.conversationNotFound();
+    }
+
+    const pending = await this.prisma.agentProposal.findFirst({
+      where: {
+        userId,
+        status: 'pending',
+        run: { conversationId },
+        OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+      },
+      select: { id: true },
+    });
+    if (pending) {
+      return false;
+    }
+
+    const rows = await this.prisma.agentProposal.findMany({
+      where: {
+        userId,
+        decisionSummarized: false,
+        run: { conversationId },
+        status: { in: ['applied', 'failed', 'rejected'] },
+      },
+      orderBy: { updatedAt: 'asc' },
+      take: 20,
+      select: {
+        id: true,
+        toolKey: true,
+        summary: true,
+        status: true,
+        errorMessage: true,
+        appliedResult: true,
+      },
+    });
+    if (rows.length === 0) {
+      return false;
+    }
+
+    let succeeded = false;
+    await this.runner.stream({
+      viewer,
+      message: buildDecisionNote(
+        rows.map((row) => ({
+          toolKey: row.toolKey,
+          summary: row.summary,
+          status: row.status as 'applied' | 'failed' | 'rejected',
+          errorMessage: row.errorMessage,
+          appliedResult: row.appliedResult,
+        })),
+      ),
+      conversationId,
+      internal: true,
+      signal: stream.signal,
+      onEvent: (event) => {
+        if (event.type === 'run.finished' && event.status === 'succeeded') {
+          succeeded = true;
+        }
+        stream.onEvent(event);
+      },
+    });
+
+    if (succeeded) {
+      await this.prisma.agentProposal.updateMany({
+        where: { id: { in: rows.map((row) => row.id) }, decisionSummarized: false },
+        data: { decisionSummarized: true },
+      });
+    }
+    return true;
   }
 
   async getUsage(viewer: Viewer): Promise<AgentUsageDto> {
