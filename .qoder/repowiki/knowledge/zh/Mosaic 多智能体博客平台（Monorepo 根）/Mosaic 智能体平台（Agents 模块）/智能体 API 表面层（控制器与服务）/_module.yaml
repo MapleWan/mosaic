@@ -1,0 +1,11 @@
+schema_version: 1
+module_path: agents/api_surface
+title: 智能体 API 表面层（控制器与服务）
+scope:
+    - apps/api/src/modules/agents/agents.controller.ts
+    - apps/api/src/modules/agents/agents.service.ts
+    - apps/api/src/modules/agents/agent-budget.controller.ts
+source_files: []
+depends_on: []
+related_to:
+    - path: agents/runtime

@@ -1,0 +1,10 @@
+schema_version: 1
+module_path: agents/runtime
+title: 智能体运行时核心（Agent Runner、预算/并发闸门、提案执行与审计）
+scope:
+    - apps/api/src/modules/agents/runtime/
+source_files: []
+depends_on: []
+related_to:
+    - path: agents/api_surface
+    - path: agents/graph

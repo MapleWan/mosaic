@@ -1,0 +1,10 @@
+schema_version: 1
+module_path: agents/registry_and_tools
+title: 智能体注册表与工具层
+scope:
+    - apps/api/src/modules/agents/registry/
+    - apps/api/src/modules/agents/tools/
+source_files: []
+depends_on: []
+related_to:
+    - path: agents/graph

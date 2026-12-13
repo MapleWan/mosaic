@@ -8,49 +8,62 @@ source_files:
     - apps/api/src/main.ts
     - apps/api/src/common/filters/all-exceptions.filter.ts
     - apps/api/src/common/prisma/prisma.service.ts
-    - apps/api/src/modules/images/s3.service.ts
-    - apps/api/src/modules/images/images.service.ts
-    - apps/api/src/modules/import/import.service.ts
-    - apps/api/src/modules/invitations/invitations.service.ts
-    - apps/api/prisma/seed.ts
+    - apps/api/src/modules/agents/runtime/checkpointer.ts
+    - apps/api/src/modules/agents/runtime/audit.service.ts
+    - apps/api/src/modules/agents/runtime/proposal-executor.ts
+    - apps/api/src/modules/agents/graph/nodes/supervisor.ts
+    - apps/api/src/modules/agents/graph/nodes/propose.ts
+    - apps/api/src/modules/agents/graph/nodes/worker.ts
+    - apps/api/src/modules/agents/agents.service.ts
 ---
 
 ## 1. 使用的框架与工具
 
-后端 API（`apps/api`，NestJS）使用 NestJS 内置的 `Logger`（来自 `@nestjs/common`），未引入第三方日志库（winston、pino、log4js、bunyan、morgan 等均未出现在依赖中）。前端 Next.js（`apps/web`）与管理后台 Vue（`apps/admin`）未实现服务端日志输出。
+Mosaic 后端（`apps/api`）使用 **NestJS 内置的 `Logger`**（来自 `@nestjs/common`）作为唯一日志输出通道，未引入 Winston、Pino、Bunyan、log4js、Sentry、Datadog 等第三方日志库。前端（`apps/web`、`apps/admin`）未发现集中式日志代码。
 
-## 2. 核心文件
+## 2. 关键文件
 
-- `apps/api/src/main.ts`：应用引导入口，创建全局 `Logger('Bootstrap')` 实例，在启动成功后打印监听端口、`trust proxy` 状态、全局限流策略。
-- `apps/api/src/common/filters/all-exceptions.filter.ts`：全局异常过滤器 `AllExceptionsFilter`，内部持有 `private readonly logger = new Logger(AllExceptionsFilter.name)`，仅对未处理异常调用 `logger.error(...)` 并附带堆栈。
-- `apps/api/src/common/prisma/prisma.service.ts`：`PrismaService` 持有 `new Logger(PrismaService.name)`，在 `onModuleInit` 连接成功后 `logger.log('Prisma 已连接 PostgreSQL')`。
-- `apps/api/src/modules/images/s3.service.ts`：`S3Service` 持有 `new Logger(S3Service.name)`，记录配置缺失、对象存储就绪/初始化失败、bucket 创建成功等信息。
-- `apps/api/src/modules/images/images.service.ts`、`apps/api/src/modules/import/import.service.ts`、`apps/api/src/modules/invitations/invitations.service.ts` 等模块服务同样以 `new Logger(XxxService.name)` 形式注入 logger。
-- `apps/api/prisma/seed.ts`：数据填充脚本使用原生 `console.log` / `console.error`（非结构化日志）。
+- `apps/api/src/main.ts`：应用启动入口，通过 `new Logger('Bootstrap')` 输出启动信息（端口、trust proxy、限流配置）。
+- `apps/api/src/common/filters/all-exceptions.filter.ts`：全局异常过滤器，内部持有 `private readonly logger = new Logger(AllExceptionsFilter.name)`，仅对未处理异常调用 `logger.error(...)`，并把堆栈写入日志而不返回给客户端。
+- `apps/api/src/common/prisma/prisma.service.ts`：Prisma 连接生命周期日志，`onModuleInit` 中 `this.logger.log('Prisma 已连接 PostgreSQL')`。
+- `apps/api/src/modules/agents/runtime/checkpointer.ts`：`AgentCheckpointerService` 使用 `Logger(AgentCheckpointerService.name)` 记录 checkpoint 池就绪/关闭失败。
+- `apps/api/src/modules/agents/runtime/audit.service.ts`：`AuditService` 使用 `Logger(AuditService.name)` 记录步骤落库失败、run 终态写入失败。
+- `apps/api/src/modules/agents/runtime/proposal-executor.ts`：`ProposalExecutor` 使用 `Logger(ProposalExecutor.name)` 记录未注册工具提案。
+- `apps/api/src/modules/agents/graph/nodes/supervisor.ts`、`propose.ts`、`worker.ts`：分别以 `Logger('AgentSupervisor')`、`Logger('AgentPropose')`、`Logger('AgentWorker')` 记录路由降级、缺失提案通道、中途取消等事件。
+- `apps/api/src/modules/agents/agents.service.ts`：`AgentsService` 使用 `Logger(AgentsService.name)` 记录 run 状态不一致告警。
 
 ## 3. 架构与约定
 
-**每个类一个 Logger 实例**：所有业务类通过 `private readonly logger = new Logger(<ClassName>.name)` 声明实例，而非共享单例。NestJS 的 `Logger` 构造函数第一个参数作为 `context` 字段写入每条日志，因此日志上下文天然为类名（如 `Bootstrap`、`AllExceptionsFilter`、`PrismaService`、`S3Service`、`ImagesService`、`ImportService` 等）。
+### 3.1 实例化方式
+每个需要日志的类/模块在构造时或模块级创建 `Logger` 实例，并传入**类名或语义标识字符串**作为 context（如 `AllExceptionsFilter.name`、`PrismaService.name`、`'AgentSupervisor'`），使每条日志前缀可区分来源。
 
-**日志级别使用模式**：
-- `logger.log(...)`：用于启动/就绪信息（API 启动、Prisma 连接、S3 bucket 就绪/创建）。
-- `logger.warn(...)`：用于可恢复的警告（如导入失败、图片上传降级）。
-- `logger.error(...)`：用于不可恢复的错误（未处理异常、S3 配置缺失、对象存储初始化失败），且错误消息后追加 `error.stack` 或 `String(error)` 作为第二参数。
+### 3.2 日志级别使用
+- `logger.log(...)`：用于正常业务/启动信息（启动成功、Prisma 连接、checkpoint 池就绪）。
+- `logger.warn(...)`：用于可恢复的异常分支（run 标记为运行中但本进程无对应任务、checkpoint 连接池关闭失败、未注册工具产生提案、智能体预算/限流相关提示）。
+- `logger.error(...)`：用于不可恢复的错误（未处理异常、run 终态写入失败、缺少提案通道）。
+- `logger.debug(...)`：仅在 `worker.ts` 中用于“中途取消”的可预期流程分支。
 
-**无自定义 Logger 配置**：代码中未发现 `setLogger`、`useLogger`、`NestFactory.create({ logger: ... })` 等覆盖默认 logger 的调用，也未定义 `LOG_LEVEL` / `logLevel` 环境变量。日志输出由 NestJS 默认控制台实现负责，未接入文件 sink、远程收集或结构化 JSON 序列化。
+### 3.3 结构化字段约定
+日志消息采用**模板字符串 + 键值片段**的方式附加上下文，例如：
+- `run=${deps.ctx.runId} ...`
+- `kind=${input.kind}`
+- `status=${input.status}`
+- `toolKey=${input.toolKey}`
+- `message: ${describe(error)}`
+这些字段被直接拼进字符串，而非 JSON 对象；因此当前日志是**人类可读文本**，不是结构化 JSON 日志。
 
-**统一错误体与日志分离**：`all-exceptions.filter.ts` 将 HTTP 状态码映射到业务 `ErrorCode`，返回给客户端的是 `{ statusCode, code, message, details? }`；而异常堆栈只写入日志，注释明确“堆栈只写日志，绝不返回给客户端”。这是日志与响应体的职责边界约定。
+### 3.4 错误日志与响应分离
+`AllExceptionsFilter` 遵循一条明确规则：**未知异常的堆栈只写日志，绝不返回给客户端**。它把 HTTP 状态码映射到 `@maple/shared` 中的 `ErrorCode`，统一返回 `{ statusCode, code, message, details? }` 结构；只有兜底 5xx 且没有显式业务 code 时才覆写文案为「服务器内部错误」。
 
-**进程内 console 仅用于 seed**：`prisma/seed.ts` 使用 `console.log` / `console.error` 输出人类可读的填充结果，属于一次性脚本，不属于运行时日志通道。
+### 3.5 无全局日志配置
+`main.ts` 中未调用 `app.useLogger()`、`app.setLogLevel()` 或任何 `ConfigService` 读取 `LOG_LEVEL` / `NODE_ENV` 来切换日志级别，因此 NestJS 默认行为生效（开发环境输出全部级别，生产环境默认 `error`/`warn`）。仓库中也没有 `LOG_LEVEL` 环境变量定义。
 
-## 4. 约定与约束
+## 4. 观察到的约束
 
-- **约定**：新增服务类时，通过 `import { Logger } from '@nestjs/common'` 并以 `private readonly logger = new Logger(YourService.name)` 方式声明 logger 实例，日志 context 自动继承类名。
-- **约定**：启动/就绪信息用 `logger.log`，可恢复问题用 `logger.warn`，不可恢复错误用 `logger.error` 并附加堆栈字符串。
-- **约束**：异常堆栈不得随 HTTP 响应返回客户端，只能写入日志（由 `AllExceptionsFilter` 强制实现）。
-- **约束**：未启用任何自定义 logger 配置，日志格式与输出目标完全依赖 NestJS 默认控制台实现，无法按 level 过滤或路由到文件/远端。
-- **约束**：日志内容以中文为主（如 `Mosaic API 已启动`、`Prisma 已连接 PostgreSQL`、`对象存储就绪`），未采用结构化 JSON 字段（除 context 外无额外结构化字段）。
-
-## 5. 适用范围
-
-该日志系统仅存在于 `apps/api`（NestJS 后端）；`apps/web`（Next.js）与 `apps/admin`（Vue）未实现服务端日志输出。
+- **日志来源必须通过 `Logger(context)` 实例化**，禁止直接使用 `console.log` / `console.error` 输出业务日志（所有业务日志均走 `Logger`）。
+- **context 必须为类名或语义字符串**，便于按来源过滤日志。
+- **异常堆栈不得泄露给客户端**：`AllExceptionsFilter` 是唯一允许输出完整 stack 的位置，且仅针对未处理异常。
+- **日志内容不输出敏感数据**：日志中出现的请求信息仅为 `method` 和 `url`，不包含 body、cookie、token 等。
+- **日志级别选择遵循 log/warn/error 语义**：可预期分支用 warn，不可恢复错误用 error，正常流程用 log，调试信息用 debug。
+- **无结构化序列化**：日志字段以字符串拼接形式出现，未使用 JSON 结构化输出，也未接入外部日志采集器。
+- **前端未实现服务端日志收集**：`apps/web` 与 `apps/admin` 未发现日志 SDK 或上报逻辑。

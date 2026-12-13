@@ -1,0 +1,14 @@
+schema_version: 1
+module_path: agents
+title: Mosaic 智能体平台（Agents 模块）
+scope:
+    - apps/api/src/modules/agents/
+    - apps/api/prisma/migrations/20261212073203_agents_skeleton/
+    - apps/api/prisma/migrations/20261212080301_agent_run_answer/
+    - apps/api/prisma/migrations/20261213090000_agent_budget_settings/
+    - apps/api/src/common/config/agent-defaults.ts
+    - packages/shared/src/agent-events.ts
+    - packages/shared/src/agents.ts
+source_files: []
+depends_on: []
+related_to: []
