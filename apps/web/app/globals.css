@@ -887,9 +887,13 @@ html.dark body::after {
   .note-paper {
     background-color: color-mix(in srgb, var(--note-hue, var(--muted)) 12%, var(--card));
     border: 1px solid color-mix(in srgb, var(--note-hue, var(--muted)) 38%, var(--border));
+    /* Tailwind v4 的 rotate/translate 是独立属性，过渡不能只写 transform；
+       rotate 供便笺卡片的随机微倾斜回正用（无倾斜的卡片零开销） */
     transition:
       box-shadow var(--motion-standard) var(--ease-maple),
-      transform var(--motion-standard) var(--ease-maple);
+      transform var(--motion-standard) var(--ease-maple),
+      translate var(--motion-standard) var(--ease-maple),
+      rotate var(--motion-standard) var(--ease-maple);
   }
 
   html.dark .note-paper {

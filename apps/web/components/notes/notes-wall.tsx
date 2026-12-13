@@ -35,6 +35,30 @@ const SORT_LABELS: Record<SortMode, string> = {
 
 const AUTOSAVE_DELAY_MS = 700;
 
+/**
+ * 随机散布感：用 id 哈希 + 不同盐值派生每张卡的固定姿态——
+ * 倾斜（±1.1°）、横向微偏移（±8px）、不规则下边距（0.9~2.3rem）。
+ * 边距不再统一，整面墙的纵向节奏就错落开；全部落在 margin 上而
+ * 不碰 transform，不与 hover 上浮互斥。比 nth-child 稳：筛选/排序
+ * 后同一张卡不换姿势；也不存库，不像真钉板那样需要坐标。
+ * 悬停/聚焦时回正，像把便签按平。
+ */
+function dice(id: string, salt: number): number {
+  let hash = salt;
+  for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) | 0;
+  return Math.abs(hash);
+}
+
+function scatterFor(id: string): React.CSSProperties {
+  return {
+    "--tilt": `${((dice(id, 7) % 13) - 6) * 0.18}deg`,
+    marginLeft: `${(dice(id, 17) % 17) - 8}px`,
+    // 少数卡带一点负偏移，让相邻便签偶尔搭角，更像随手贴
+    marginTop: dice(id, 41) % 4 === 0 ? "-6px" : undefined,
+    marginBottom: `${(0.9 + (dice(id, 29) % 5) * 0.35).toFixed(2)}rem`,
+  } as React.CSSProperties;
+}
+
 function sortNotes(notes: StickyNoteDto[], mode: SortMode): StickyNoteDto[] {
   const colorRank = (color: NoteColor) => Math.max(0, NOTE_COLORS.indexOf(color));
   const pinnedFirst = (a: StickyNoteDto, b: StickyNoteDto) =>
@@ -389,9 +413,11 @@ function NoteCard({
   return (
     <article
       data-note-color={note.color}
+      style={scatterFor(note.id)}
       className={cn(
-        "note-paper group mb-4 break-inside-avoid rounded-[calc(var(--radius-lg)-2px)] p-3.5",
-        "hover:-translate-y-0.5 hover:shadow-[var(--glass-shadow)]",
+        "note-paper group relative break-inside-avoid rounded-[calc(var(--radius-lg)-2px)] p-3.5",
+        "rotate-[var(--tilt)] hover:rotate-0 group-focus-within:rotate-0",
+        "hover:z-10 hover:-translate-y-0.5 hover:shadow-[var(--glass-shadow)]",
       )}
     >
       <header className="mb-1.5 flex min-h-6 items-center gap-2 text-xs text-muted-foreground">
