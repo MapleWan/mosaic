@@ -24,7 +24,7 @@ import { toast } from "sonner";
 import { MosaicMark } from "@/components/brand/mosaic-mark";
 import { imageUrl } from "@/components/post/post-card";
 import { SearchCommand, OPEN_SEARCH_EVENT } from "@/components/search/search-command";
-import { ThemeControls } from "@/components/theme/theme-controls";
+import { ThemeControls, ThemeMenuSection } from "@/components/theme/theme-controls";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -161,8 +161,10 @@ function SpacesMenu({
           className="gap-1.5 rounded-full text-muted-foreground hover:text-foreground"
         >
           <BoxesIcon className="size-4 shrink-0" aria-hidden />
-          {/* 空间名 2xl 起才展示：中间宽度只留图标 + tooltip，否则 header 会撑出视口 */}
-          <span className="hidden max-w-40 truncate 2xl:inline">{currentSpace?.name ?? "我的空间"}</span>
+          {/* 空间名 lg 起展示（lg 收窄到 max-w-32 防撑爆，2xl 放宽到 max-w-40）；中间宽度只留图标 + tooltip */}
+          <span className="hidden max-w-32 truncate lg:inline 2xl:max-w-40">
+            {currentSpace?.name ?? "我的空间"}
+          </span>
           <ChevronDownIcon className="size-3.5 shrink-0 opacity-60 transition-transform duration-[var(--motion-standard)] ease-[var(--ease-maple)] data-[state=open]:rotate-180" aria-hidden />
         </Button>
       </DropdownMenuTrigger>
@@ -256,7 +258,7 @@ function WritePostButton({
     >
       <Link href={href}>
         <PenLineIcon className="size-4" aria-hidden />
-        <span className="hidden 2xl:inline">{label}</span>
+        <span className="hidden lg:inline">{label}</span>
       </Link>
     </Button>
   );
@@ -341,7 +343,7 @@ function AccountArea({ viewer }: { viewer: Viewer }) {
           />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-56">
+      <DropdownMenuContent align="end" className="w-64">
         <DropdownMenuLabel className="flex items-center gap-2.5">
           <UserAvatar user={viewer.user} className="size-9 text-sm" />
           <span className="flex min-w-0 flex-col leading-tight">
@@ -373,6 +375,8 @@ function AccountArea({ viewer }: { viewer: Viewer }) {
             </Link>
           </DropdownMenuItem>
         </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <ThemeMenuSection />
         <DropdownMenuSeparator />
         <DropdownMenuItem
           variant="destructive"
@@ -616,8 +620,8 @@ export function SiteHeader({ viewer, spaces, siteName = "Mosaic", agentsEnabled 
             >
               <Link href={SITE_HOME_HREF}>
                 <HomeIcon className="size-4 shrink-0" aria-hidden />
-                {/* 2xl 以下只留图标（aria-label + title 兼顾读屏与悬停），避免 header 一行撑爆 */}
-                <span className="hidden 2xl:inline">站点主页</span>
+                {/* lg 以下只留图标（aria-label + title 兼顾读屏与悬停），避免 header 一行撑爆 */}
+                <span className="hidden lg:inline">站点主页</span>
               </Link>
             </Button>
             <SpacesMenu
@@ -640,7 +644,7 @@ export function SiteHeader({ viewer, spaces, siteName = "Mosaic", agentsEnabled 
               >
                 <Link href={`/u/${viewer.user.username}`}>
                   <UserRoundIcon className="size-4 shrink-0" aria-hidden />
-                  <span className="hidden 2xl:inline">我的主页</span>
+                  <span className="hidden lg:inline">我的主页</span>
                 </Link>
               </Button>
             )}
@@ -659,7 +663,7 @@ export function SiteHeader({ viewer, spaces, siteName = "Mosaic", agentsEnabled 
             >
               <Link href="/journal">
                 <NotebookPenIcon className="size-4 shrink-0" aria-hidden />
-                <span className="hidden 2xl:inline">每日记录</span>
+                <span className="hidden lg:inline">每日记录</span>
               </Link>
             </Button>
             {/* 智能体跟每日记录同级，但受站点总开关控制：关掉就连入口一起消失 */}
@@ -678,7 +682,7 @@ export function SiteHeader({ viewer, spaces, siteName = "Mosaic", agentsEnabled 
               >
                 <Link href="/agents">
                   <SparklesIcon className="size-4 shrink-0" aria-hidden />
-                  <span className="hidden 2xl:inline">智能体</span>
+                  <span className="hidden lg:inline">智能体</span>
                 </Link>
               </Button>
             )}
@@ -688,7 +692,8 @@ export function SiteHeader({ viewer, spaces, siteName = "Mosaic", agentsEnabled 
         <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
           <SearchCommand spaces={spaces} viewer={viewer} />
           <WritePostButton viewer={viewer} spaces={spaces} currentSpace={currentSpace} />
-          <ThemeControls className="hidden xl:flex" />
+          {/* 登录用户的主题切换收进头像菜单；匿名用户没有头像菜单，顶栏保留独立入口 */}
+          {!viewer.authenticated && <ThemeControls className="hidden lg:flex" />}
           <div className="hidden md:flex">
             <AccountArea viewer={viewer} />
           </div>
