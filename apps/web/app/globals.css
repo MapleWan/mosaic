@@ -7,12 +7,20 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* ------------------------------------------------------------------ *
- * 0. 字体试用（HarmonyOS Sans SC 为可变字体，含 100-900 全字重 + 全量中文，
- *    但体积 20MB；试用结束后删掉本块 + 各 token 块字体栈里的前缀即可回退。
+ * 0. 字体：思源黑体 / Noto Sans SC（SIL Open Font License 1.1）
+ *    - 官方可变字体 NotoSansSC[wght].ttf 经 pyftsubset 子集化后转为 woff2，
+ *      保留 GB2312 全部 6763 汉字 + 拉丁 + 常用标点（7716 码位，1.8MB），
+ *      wght 100-900 变量轴与 gvar 插值数据完整保留，粗体为真实字重。
+ *    - OFL 允许自由使用 / 商用 / 嵌入 / 子集化 / 再分发，但必须：
+ *      ① 随字体分发时附带许可证全文 → public/fonts/OFL.txt（不可删除）；
+ *      ② 若使用保留字体名（'Source'）需改名，本项目命名为 "Noto Sans SC"，
+ *         不含保留字体名，无需改名。
+ *    - 子集外的生僻字自动回退到系统字体（PingFang SC / Noto Sans SC），
+ *      因此堆栈里保留系统字体作为兜底。
  * ------------------------------------------------------------------ */
 @font-face {
-  font-family: "HarmonyOS Sans SC";
-  src: url("/fonts/HarmonyOS_Sans_SC.ttf") format("truetype");
+  font-family: "Noto Sans SC";
+  src: url("/fonts/NotoSansSC-Subset.woff2") format("woff2");
   font-weight: 100 900;
   font-style: normal;
   font-display: swap;
@@ -125,10 +133,10 @@ html {
   --sidebar-border: oklch(0.89 0.012 165);
   --sidebar-ring: oklch(0.62 0.09 166);
 
-  --font-body: "HarmonyOS Sans SC", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC",
-    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
-  --font-title: "HarmonyOS Sans SC", ui-sans-serif, system-ui, -apple-system, "PingFang SC",
-    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --font-body: "Noto Sans SC", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-title: "Noto Sans SC", ui-sans-serif, system-ui, -apple-system, "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   --font-code: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
     "Liberation Mono", "PingFang SC", monospace;
 
@@ -198,10 +206,10 @@ html[data-theme="mint"] {
   --sidebar-border: oklch(0.89 0.012 165);
   --sidebar-ring: oklch(0.62 0.09 166);
 
-  --font-body: "HarmonyOS Sans SC", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC",
-    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
-  --font-title: "HarmonyOS Sans SC", ui-sans-serif, system-ui, -apple-system, "PingFang SC",
-    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --font-body: "Noto Sans SC", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-title: "Noto Sans SC", ui-sans-serif, system-ui, -apple-system, "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   --font-code: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
     "Liberation Mono", "PingFang SC", monospace;
 
@@ -266,10 +274,10 @@ html[data-theme="mint"].dark {
   --sidebar-border: oklch(1 0 0 / 12%);
   --sidebar-ring: oklch(0.72 0.1 166);
 
-  --font-body: "HarmonyOS Sans SC", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC",
-    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
-  --font-title: "HarmonyOS Sans SC", ui-sans-serif, system-ui, -apple-system, "PingFang SC",
-    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --font-body: "Noto Sans SC", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-title: "Noto Sans SC", ui-sans-serif, system-ui, -apple-system, "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   --font-code: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
     "Liberation Mono", "PingFang SC", monospace;
 
@@ -470,10 +478,10 @@ html[data-theme="violet"] {
   --sidebar-border: oklch(0.89 0.018 285);
   --sidebar-ring: oklch(0.6 0.14 292);
 
-  --font-body: "HarmonyOS Sans SC", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC",
-    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
-  --font-title: "HarmonyOS Sans SC", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC",
-    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --font-body: "Noto Sans SC", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-title: "Noto Sans SC", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   --font-code: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
     "Liberation Mono", "PingFang SC", monospace;
 
@@ -538,10 +546,10 @@ html[data-theme="violet"].dark {
   --sidebar-border: oklch(1 0 0 / 12%);
   --sidebar-ring: oklch(0.72 0.12 292);
 
-  --font-body: "HarmonyOS Sans SC", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC",
-    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
-  --font-title: "HarmonyOS Sans SC", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC",
-    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --font-body: "Noto Sans SC", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-title: "Noto Sans SC", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   --font-code: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
     "Liberation Mono", "PingFang SC", monospace;
 
@@ -621,8 +629,8 @@ html[data-theme="violet"].dark {
     background-color: transparent;
     color: var(--foreground);
     font-family: var(--font-body);
-    /* HarmonyOS Sans SC 是可变字体（font-weight: 100 900），标题加粗走真实字重轴，
-       无需合成加粗；若换回单字重试用字体需临时改为 auto */
+    /* Noto Sans SC 子集保留了 wght 100-900 变量轴，标题加粗走真实字重，
+       无需合成加粗 */
     font-synthesis-weight: none;
     text-rendering: optimizeLegibility;
     line-height: 1.7;

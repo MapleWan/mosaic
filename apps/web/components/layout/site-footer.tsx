@@ -20,6 +20,21 @@ export function SiteFooter({ siteName = "Mosaic", tagline, viewer }: SiteFooterP
           <p className="max-w-md text-xs leading-relaxed text-muted-foreground">
             {tagline?.trim() || "按空间收纳的笔记与长文，公开与私密共用同一套页面。"}
           </p>
+          {/* 字体说明：思源黑体（Noto Sans SC）采用 SIL Open Font License 1.1，
+              允许自由商用与嵌入，但分发时必须附带许可证全文（/fonts/OFL.txt）。
+              OFL 不强制页面署名，这里保留出处与协议链接以便追溯。 */}
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            中文字体采用{" "}
+            <a
+              href="/fonts/OFL.txt"
+              target="_blank"
+              rel="noreferrer noopener"
+              className="underline underline-offset-4 transition-colors hover:text-foreground"
+            >
+              思源黑体 Noto Sans SC
+            </a>
+            （SIL Open Font License 1.1）
+          </p>
         </div>
 
         <nav aria-label="页脚导航" className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
