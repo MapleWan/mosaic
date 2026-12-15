@@ -83,9 +83,13 @@ export function MobileNavDock({ viewer, spaces, agentsEnabled = false }: MobileN
     const headerEl = document.querySelector<HTMLElement>("header#top");
     const footerEl = document.querySelector<HTMLElement>("footer");
     const headerBottom = headerEl ? headerEl.getBoundingClientRect().bottom : 0;
-    // 页脚没滚进视口时 rect.top 会大于视口高，取 min 自然回落到视口边界
-    const footerTop = footerEl ? footerEl.getBoundingClientRect().top : window.innerHeight;
+    // display:none 的元素 rect 全零（如 /agents 页全局规则隐藏了 footer）：
+    // 直接拿来算会把 footerTop 当成 0，纵向可拖区间被夹成零，必须按「不存在」回落到视口边界
+    const footerRect = footerEl?.getBoundingClientRect();
+    const footerTop =
+      footerRect && footerRect.width > 0 ? footerRect.top : window.innerHeight;
     const minY = headerBottom + margin;
+    // 页脚没滚进视口时 rect.top 会大于视口高，取 min 自然回落到视口边界
     const maxY = Math.max(minY, Math.min(window.innerHeight - margin, footerTop - margin));
     return {
       x: Math.min(Math.max(next.x, margin), window.innerWidth - margin),
