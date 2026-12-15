@@ -28,7 +28,7 @@
 | 域 | 表 |
 |---|---|
 | 身份与权限 | `admin_users`、`admin_sessions`、`invitations`、`users`、`sessions` |
-| 内容创作 | `spaces`、`posts`、`tags`、`post_tags`、`series`、`share_links` |
+| 内容创作 | `spaces`、`posts`、`post_views`、`tags`、`post_tags`、`series`、`share_links` |
 | 资源与站点 | `images`、`site_settings` |
 | 每日记录 | `daily_entries`、`todo_items`、`daily_templates`、`daily_todo_templates` |
 | 模型配置 | `llm_model_configs`、`embedding_model_configs` |
@@ -720,8 +720,24 @@ erDiagram
 | `series_id` | text | FK → `series.id`，SET NULL | 所属系列 |
 | `series_order` | int | null | 系列内顺序；为空时回退按发布时间排序 |
 | `published_at` | datetime | null | 发布即写入；草稿为空 |
+| `view_count` | int | default 0 | 累计阅读量，与 `post_views` 行数同轨；owner 自己访问不 +1 |
 | `created_at` / `updated_at` | datetime | | |
 | `search_vector` | tsvector | null | Prisma 用 `Unsupported` 声明，只用于「让 Prisma 知道这列存在」，实际由迁移 SQL + `SearchIndexService` 维护 |
+
+### 4.6.1 `post_views` — 文章阅读明细
+
+一个 `(post_id, viewer_key, day)` 元组至多一行，给 `posts.view_count` 做日级去重。
+
+| 字段 | 类型 | 约束 | 说明 |
+|---|---|---|---|
+| `id` | text | PK | cuid |
+| `post_id` | text | FK → `posts.id`，CASCADE | 所属文章 |
+| `viewer_key` | text | | 登录用户：`u:<user_id>`；匿名：`a:<sha256(ip\|ua) 前 32 位>`——不落原始 IP / UA |
+| `day` | date | | Asia/Shanghai 自然日（与 `daily_entries.day` 同口径），跨零点重新计数 |
+| `created_at` | datetime | default now | |
+
+索引：`UK(post_id, viewer_key, day)` 作为去重保障；`IDX(post_id, day)` 支撑后续按天聚合。
+写入时机：`PostsService.getDetail` 在 `assertReadable` 后、返回 DTO 前尝试写入；命中唯一冲突当作当日已计过。失败不阻断详情，只在服务端留一条 `Logger.warn`。生产环境匿名去重依赖 `TRUST_PROXY=1` 才能从 X-Forwarded-For 拿到终端 IP，否则同机 Next 反代下匿名访客会被聚成一个 key，当日只计 1 次（不会错估数量级）。
 
 ### 4.7 `tags` / `post_tags` — 标签与关联
 
@@ -1016,6 +1032,9 @@ system prompt 与工具集**故意不落库**：可版本控制、可 review，�
 | `20261212103000_embedding_model_configs` | 建 `embedding_model_configs` 表（含 `dimensions` / `max_input_tokens`）与两个索引 |
 | `20261212113000_restore_users_default_space_id_idx` | `CREATE INDEX IF NOT EXISTS` 恢复 `users_default_space_id_idx` |
 | `20261213090000_agent_budget_settings` | `users` 增加 `agent_token_budget` / `agent_daily_token_limit`；`site_settings` 增加 7 个 `agent_*` 覆盖列；全部可空 Int、无新增索引 |
+| `20261213141036_add_sticky_notes` | 建 `sticky_notes` 表，`(user_id, pinned, updated_at)` 索引支撑用户级排序 |
+| `20261215120000_agent_conversation_model_config` | `agent_conversations` 增加 `model_config_id`（会话级模型记忆，不建外键） |
+| `20261215130000_post_view_counts` | `posts` 增加 `view_count`（默认 0）；建 `post_views` 明细表 + `(post_id, viewer_key, day)` UK + `(post_id, day)` 索引，CASCADE 到 `posts` |
 
 迁移约定：
 

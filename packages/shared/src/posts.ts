@@ -56,11 +56,18 @@ export const PostNeighborDtoSchema = z.object({
 });
 export type PostNeighborDto = z.infer<typeof PostNeighborDtoSchema>;
 
-/** 文章详情：列表字段 + Markdown 正文 + 上下篇 */
+/**
+ * 文章详情：列表字段 + Markdown 正文 + 上下篇 + 阅读量。
+ *
+ * viewCount 只在详情回给客户端，列表/feed/搜索都不带——避免“数字谁量级”
+ * 的社交比较压力影响写作定位，同时少一个给列表页带来的回传开销。
+ * 旧版 API 未上线 viewCount 时，前端可选读取并退化不展示。
+ */
 export const PostDetailDtoSchema = PostListItemDtoSchema.extend({
   contentMd: z.string(),
   prev: PostNeighborDtoSchema.nullable(),
   next: PostNeighborDtoSchema.nullable(),
+  viewCount: z.number().int().nonnegative().optional(),
 });
 export type PostDetailDto = z.infer<typeof PostDetailDtoSchema>;
 

@@ -35,12 +35,13 @@ export const POST_LIST_SELECT = {
   postTags: { select: { tag: { select: { name: true } } } },
 } as const;
 
-/** 详情额外需要正文与上下篇计算依据（spaceId / seriesId / seriesOrder） */
+/** 详情额外需要正文与上下篇计算依据（spaceId / seriesId / seriesOrder），阅读量只在详情回传 */
 export const POST_DETAIL_SELECT = {
   ...POST_LIST_SELECT,
   contentMd: true,
   spaceId: true,
   seriesId: true,
+  viewCount: true,
 } as const;
 
 /** 上下篇只暴露最小摘要 */
@@ -123,5 +124,6 @@ export function toPostDetailDto(
     contentMd: post.contentMd,
     prev: toPostNeighborDto(prev),
     next: toPostNeighborDto(next),
+    viewCount: post.viewCount,
   };
 }

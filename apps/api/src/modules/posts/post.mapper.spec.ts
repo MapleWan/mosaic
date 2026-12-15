@@ -132,6 +132,7 @@ describe('toPostDetailDto', () => {
       contentMd: '# 正文',
       spaceId: 'space_1',
       seriesId: null,
+      viewCount: 12,
     };
     const dto = toPostDetailDto(
       record,
@@ -145,5 +146,6 @@ describe('toPostDetailDto', () => {
     expect(dto.next).toBeNull();
     expect(dto.visibility).toBe('public');
     expect(dto.status).toBe('published');
+    expect(dto.viewCount).toBe(12);
   });
 });

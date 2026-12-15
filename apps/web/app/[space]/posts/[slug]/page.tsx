@@ -8,6 +8,7 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   ClockIcon,
+  EyeIcon,
   FileTextIcon,
   LibraryIcon,
   LockIcon,
@@ -22,7 +23,7 @@ import { FloatingToc } from "@/components/post/toc";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { attempt, getPost, getSiteSettingsSafe, getSpace, getTags } from "@/lib/api/public";
-import { formatDate, formatReadingTime } from "@/lib/format";
+import { formatDate, formatNumber, formatReadingTime } from "@/lib/format";
 import { absoluteUrl, pageMetadata } from "@/lib/seo";
 import { SITE_HOME_HREF } from "@/lib/site-home";
 import { extractToc, readingTime } from "@/lib/toc";
@@ -199,6 +200,19 @@ export default async function PostPage({ params, searchParams }: PostPageProps) 
               <ClockIcon className="size-3.5" aria-hidden />
               {formatReadingTime(minutes)}
             </span>
+            {/* 阅读量：后端没回时（兼容旧 API / owner 自己不开火）就不展示，避免空 “0 阅读” 尴尬 */}
+            {typeof post.viewCount === "number" && (
+              <>
+                <span aria-hidden>·</span>
+                <span
+                  className="inline-flex items-center gap-1"
+                  title="同一访客当日只计一次，owner 自己访问不计数"
+                >
+                  <EyeIcon className="size-3.5" aria-hidden />
+                  {formatNumber(post.viewCount)} 阅读
+                </span>
+              </>
+            )}
 
             {showMarkers && post.visibility === "private" && (
               <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-1.5 py-0.5 text-[0.65rem] text-amber-700 dark:text-amber-300">

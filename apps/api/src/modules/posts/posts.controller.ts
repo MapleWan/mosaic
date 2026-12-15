@@ -8,6 +8,7 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -33,6 +34,7 @@ import {
 } from '@maple/shared';
 import { SessionGuard } from '../../common/auth/session.guard.js';
 import { CurrentViewer } from '../../common/auth/current-viewer.decorator.js';
+import type { ViewerRequest } from '../../common/http/request-context.js';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe.js';
 import { PostsService } from './posts.service.js';
 
@@ -71,8 +73,15 @@ export class SpacePostsController {
     @Param('spaceSlug') spaceSlug: string,
     @Param('postSlug') postSlug: string,
     @CurrentViewer() viewer: Viewer,
+    @Req() req: ViewerRequest,
   ): Promise<PostDetailDto> {
-    return this.posts.getDetail(spaceSlug, postSlug, viewer);
+    // 只为阅读量去重服务：ip 依赖 express 的 trust proxy 开关（见 main.ts），
+    // UA 只参与 sha256 参与量不写库。两个都可以缺——service 会自动退化到统一 key。
+    const userAgent = req.headers['user-agent'];
+    return this.posts.getDetail(spaceSlug, postSlug, viewer, {
+      ip: req.ip,
+      userAgent: typeof userAgent === 'string' ? userAgent : undefined,
+    });
   }
 
   @Post(':spaceSlug/posts')
