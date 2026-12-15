@@ -117,7 +117,12 @@ export default async function EditPostPage({ params }: EditPostPageProps) {
   return (
     <EditorHost
       mode="edit"
-      space={{ id: space.id, slug: space.slug, name: space.name }}
+      space={{
+        id: space.id,
+        slug: space.slug,
+        name: space.name,
+        visibility: space.visibility,
+      }}
       tags={tagsResult.ok ? tagsResult.data.items : []}
       series={series}
       post={snapshot}

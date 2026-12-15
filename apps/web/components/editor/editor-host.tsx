@@ -213,7 +213,7 @@ function resolveSubmitSlug(draft: Draft): string | undefined {
 
 export type EditorHostProps = {
   mode: EditorMode;
-  space: { id: string; slug: string; name: string };
+  space: { id: string; slug: string; name: string; visibility: Visibility };
   tags: TagDto[];
   series: SeriesDto[];
   /** edit 模式必传：服务端文章快照 */
@@ -1243,7 +1243,9 @@ export function EditorHost({ mode, space, tags, series, post }: EditorHostProps)
 
   const metaPanelProps = {
     spaceId: space.id,
-    // 私密已发布文章：给出分享管理入口（公开文章不需要单独授权）
+    // 私密空间会按住内部公开文章，面板需要据此说明真实可达性
+    spaceVisibility: space.visibility,
+    // 对外不可达的已发布文章：给出分享管理入口（私密文章、或私密空间里的公开文章）
     shareHref: post?.slug ? `/${space.slug}/posts/${post.slug}/share` : null,
     mode,
     status,

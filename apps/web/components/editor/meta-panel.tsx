@@ -12,13 +12,14 @@ import {
   EyeIcon,
   EyeOffIcon,
   Loader2Icon,
+  LockIcon,
   SaveIcon,
   SendIcon,
   Share2Icon,
   Trash2Icon,
   Undo2Icon,
 } from "lucide-react";
-import type { SeriesDto, TagDto } from "@maple/shared";
+import type { SeriesDto, TagDto, Visibility } from "@maple/shared";
 
 import {
   AlertDialog,
@@ -63,7 +64,9 @@ export type MetaPanelProps = {
   idPrefix: string;
   /** 当前空间 id：封面选择器按空间筛图、上传也归到这个空间 */
   spaceId?: string;
-  /** 私密已发布文章的分享管理入口（编辑模式才有） */
+  /** 当前空间可见性：私密空间会把内部公开文章一起按住，需要向作者说明 */
+  spaceVisibility?: Visibility;
+  /** 已发布但对外不可达文章的分享管理入口（编辑模式才有） */
   shareHref?: string | null;
   mode: EditorMode;
   status: EditorStatus;
@@ -109,6 +112,7 @@ export function MetaPanel(props: MetaPanelProps) {
   const {
     idPrefix,
     spaceId,
+    spaceVisibility,
     shareHref,
     mode,
     status,
@@ -135,6 +139,9 @@ export function MetaPanel(props: MetaPanelProps) {
   const isDraft = status === "draft";
   const isPublished = status === "published";
   const isPrivate = meta.visibility === "private";
+  const spaceIsPrivate = spaceVisibility === "private";
+  /** 休眠态：文章标了公开，但所在空间是私密的，对外仍然 404 */
+  const isDormantPublic = spaceIsPrivate && !isPrivate;
   const slugId = `${idPrefix}-slug`;
   const summaryId = `${idPrefix}-summary`;
   const coverId = `${idPrefix}-cover`;
@@ -150,6 +157,16 @@ export function MetaPanel(props: MetaPanelProps) {
         ? "text-primary"
         : "text-muted-foreground";
 
+  const visibilityHint = isDraft
+    ? "草稿发布时会沿用这里的可见性；发布前任何人都看不到。"
+    : isPrivate
+      ? "私密文章匿名访问返回 404，可用分享链接单独授权。"
+      : "公开文章会出现在空间、标签、系列与搜索里。";
+  /** 休眠态单独走琥珀提醒：空间闸门会把公开标记按住，不说清很容易被当成已发布 */
+  const dormantHint = isDraft
+    ? "所在空间是私密的：这篇草稿就算标了公开，发布后访客也看不到。空间转为公开后会自动按此标记曝光。"
+    : "所在空间是私密的：这篇公开文章不会出现在空间、标签、系列与搜索里，访客拿到地址也是 404。空间转为公开后会自动曝光；要现在就发给某个人，请用分享链接。";
+
   return (
     <div className="space-y-5">
       {/* ------------------------------- 发布 ------------------------------- */}
@@ -159,7 +176,11 @@ export function MetaPanel(props: MetaPanelProps) {
           <Badge variant={isDraft ? "outline" : "secondary"} className="font-normal">
             {isDraft ? "草稿" : "已发布"}
           </Badge>
-          <Badge variant={isPrivate ? "outline" : "secondary"} className="font-normal">
+          <Badge
+            variant={isPrivate ? "outline" : "secondary"}
+            className="font-normal"
+            title={isDormantPublic ? "所在空间是私密的，这篇公开文章对外仍不可达" : undefined}
+          >
             {isPrivate ? "私密" : "公开"}
           </Badge>
           <span className="ml-auto font-mono text-[0.65rem] text-muted-foreground">
@@ -268,7 +289,8 @@ export function MetaPanel(props: MetaPanelProps) {
             {isDraft ? "可见性（发布后可切换）" : isPrivate ? "切换为公开" : "切换为私密"}
           </Button>
 
-          {mode === "edit" && isPublished && isPrivate && shareHref && (
+          {/* 对外不可达的已发布文章才需要分享入口：私密文章、或私密空间里的公开文章 */}
+          {mode === "edit" && isPublished && shareHref && (isPrivate || spaceIsPrivate) && (
             <Button asChild size="sm" variant="outline" className="w-full">
               <Link href={shareHref}>
                 <Share2Icon className="size-3.5" aria-hidden />
@@ -480,7 +502,7 @@ export function MetaPanel(props: MetaPanelProps) {
           >
             {(
               [
-                { value: "public", label: "公开", hint: "访客可见" },
+                { value: "public", label: "公开", hint: spaceIsPrivate ? "空间公开后可见" : "访客可见" },
                 { value: "private", label: "私密", hint: "仅自己可见" },
               ] as const
             ).map((option) => {
@@ -509,13 +531,16 @@ export function MetaPanel(props: MetaPanelProps) {
               );
             })}
           </div>
-          <p className="text-[0.7rem] leading-relaxed text-muted-foreground">
-            {isDraft
-              ? "草稿发布时会沿用这里的可见性；发布前任何人都看不到。"
-              : isPrivate
-                ? "私密文章匿名访问返回 404，可用分享链接单独授权。"
-                : "公开文章会出现在空间、标签、系列与搜索里。"}
-          </p>
+          {isDormantPublic ? (
+            <p className="flex items-start gap-1.5 text-[0.7rem] leading-relaxed text-amber-700 dark:text-amber-300">
+              <LockIcon className="mt-0.5 size-3 shrink-0" aria-hidden />
+              {dormantHint}
+            </p>
+          ) : (
+            <p className="text-[0.7rem] leading-relaxed text-muted-foreground">
+              {visibilityHint}
+            </p>
+          )}
         </fieldset>
       </section>
 

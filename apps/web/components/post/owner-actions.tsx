@@ -36,6 +36,8 @@ type OwnerActionsProps = {
     visibility: "public" | "private";
     status: "draft" | "published";
   };
+  /** 所在空间可见性：私密空间会把内部公开文章一起按住，切换时要说清真实效果 */
+  spaceVisibility?: "public" | "private";
 };
 
 /**
@@ -43,12 +45,13 @@ type OwnerActionsProps = {
  * 编辑入口、一键切换公开/私密、分享链接入口、删除（二次确认）。
  * 所有变更后 router.refresh()，让服务端重新按最新可见性渲染。
  */
-export function OwnerActions({ post }: OwnerActionsProps) {
+export function OwnerActions({ post, spaceVisibility }: OwnerActionsProps) {
   const router = useRouter();
   const [pending, setPending] = React.useState<null | "visibility" | "delete">(null);
 
   const isDraft = post.status === "draft";
   const isPrivate = post.visibility === "private";
+  const spaceIsPrivate = spaceVisibility === "private";
   const base = `/${post.spaceSlug}/posts/${post.slug}`;
 
   async function toggleVisibility() {
@@ -61,7 +64,14 @@ export function OwnerActions({ post }: OwnerActionsProps) {
         { visibility: isPrivate ? "public" : "private" },
         { headers: { [CSRF_HEADER]: token } },
       );
-      toast.success(isPrivate ? "已切换为公开" : "已切换为私密");
+      // 私密空间里的公开文章仍被空间闸门按住，不能谎称“已公开”
+      toast.success(
+        isPrivate
+          ? spaceIsPrivate
+            ? "已标记为公开（空间是私密的，访客暂时看不到）"
+            : "已切换为公开"
+          : "已切换为私密",
+      );
       router.refresh();
     } catch (error) {
       toast.error(toErrorMessage(error, "切换可见性失败"));
@@ -109,7 +119,15 @@ export function OwnerActions({ post }: OwnerActionsProps) {
         onClick={() => void toggleVisibility()}
         aria-label={isPrivate ? "设为公开" : "设为私密"}
         disabled={isDraft || pending !== null}
-        title={isDraft ? "草稿不能切换可见性，请先发布" : isPrivate ? "设为公开" : "设为私密"}
+        title={
+          isDraft
+            ? "草稿不能切换可见性，请先发布"
+            : isPrivate
+              ? spaceIsPrivate
+                ? "设为公开（所在空间私密，访客仍不可达）"
+                : "设为公开"
+              : "设为私密"
+        }
       >
         {pending === "visibility" ? (
           <Loader2Icon className="size-4 animate-spin" aria-hidden />

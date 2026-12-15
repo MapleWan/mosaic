@@ -118,6 +118,10 @@ export default async function PostPage({ params, searchParams }: PostPageProps) 
   // 文章级操作与私密 / 草稿标记只对空间 owner 展示
   const showMarkers = post.canManage === true;
   const isDraft = post.status === "draft";
+  // 空间闸门：私密空间内的公开文章对访客同样 404，owner 视角需要标出来
+  const spaceVisibility = spaceResult.ok ? spaceResult.data.visibility : undefined;
+  const spaceIsPrivate = spaceVisibility === "private";
+  const dormantPublic = showMarkers && post.visibility === "public" && spaceIsPrivate;
 
   const toc = extractToc(post.contentMd);
   const minutes = readingTime(post.contentMd);
@@ -160,6 +164,7 @@ export default async function PostPage({ params, searchParams }: PostPageProps) 
                   visibility: post.visibility,
                   status: post.status,
                 }}
+                spaceVisibility={spaceVisibility}
               />
             )}
           </div>
@@ -224,6 +229,17 @@ export default async function PostPage({ params, searchParams }: PostPageProps) 
               <span className="inline-flex items-center gap-1 rounded-full bg-muted px-1.5 py-0.5 text-[0.65rem] text-muted-foreground">
                 <FileTextIcon className="size-3" aria-hidden />
                 草稿
+              </span>
+            )}
+
+            {/* 休眠态：标了公开但被私密空间按住，不给提示很容易误以为已经发布出去 */}
+            {dormantPublic && (
+              <span
+                className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-1.5 py-0.5 text-[0.65rem] text-amber-700 dark:text-amber-300"
+                title="所在空间是私密的：这篇公开文章不会出现在空间、搜索与站点主页里，访客直接拿地址也是 404。空间转为公开后会自动按此标记曝光；如需现在就发给某个人，请用分享链接。"
+              >
+                <LockIcon className="size-3" aria-hidden />
+                空间私密 · 访客不可达
               </span>
             )}
           </div>

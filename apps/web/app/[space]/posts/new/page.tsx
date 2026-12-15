@@ -79,7 +79,12 @@ export default async function NewPostPage({ params }: NewPostPageProps) {
   return (
     <EditorHost
       mode="create"
-      space={{ id: space.id, slug: space.slug, name: space.name }}
+      space={{
+        id: space.id,
+        slug: space.slug,
+        name: space.name,
+        visibility: space.visibility,
+      }}
       tags={tagsResult.ok ? tagsResult.data.items : []}
       series={seriesResult.data}
     />
