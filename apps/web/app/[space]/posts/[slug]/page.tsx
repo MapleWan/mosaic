@@ -18,7 +18,7 @@ import { PageError } from "@/components/layout/page-error";
 import { MarkdownRenderer } from "@/components/markdown/markdown-renderer";
 import { OwnerActions } from "@/components/post/owner-actions";
 import { imageUrl } from "@/components/post/post-card";
-import { Toc, TocMobile } from "@/components/post/toc";
+import { FloatingToc, TocMobile } from "@/components/post/toc";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { attempt, getPost, getSiteSettingsSafe, getSpace, getTags } from "@/lib/api/public";
@@ -129,7 +129,13 @@ export default async function PostPage({ params, searchParams }: PostPageProps) 
   );
 
   return (
-    <div className="mx-auto w-full max-w-page px-4 pb-8 pt-4 sm:px-6 sm:pb-10 sm:pt-5">
+    <div
+      className={cn(
+        "mx-auto w-full max-w-page px-4 pb-8 pt-4 sm:px-6 sm:pb-10 sm:pt-5",
+        /* 桌面悬浮目录贴在视口一侧，xl 下给正文两侧留出目录宽度，左右换边都不压正文 */
+        hasToc && "xl:px-64",
+      )}
+    >
       <article>
         {/* 文章操作条：返回链接 + owner 操作，随正文滚动悬浮在顶栏下方。
            玻璃配方与顶栏 SiteHeader 完全一致，两条叠起来读作同一块玻璃面 */}
@@ -246,32 +252,9 @@ export default async function PostPage({ params, searchParams }: PostPageProps) 
           )}
         </header>
 
-        {post.coverImage && (
-          <div className="motion-reveal mt-8 overflow-hidden rounded-[var(--radius-xl)] border border-border/70 bg-muted" style={{ "--motion-delay": "140ms" } as CSSProperties}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={imageUrl(post.coverImage.id)}
-              alt={`${post.title} 的封面`}
-              width={post.coverImage.width}
-              height={post.coverImage.height}
-              className="max-h-[26rem] w-full object-cover"
-              decoding="async"
-            />
-          </div>
-        )}
-
-        <div
-          className={cn(
-            "mt-8 grid grid-cols-1 gap-10",
-            /* 有目录时：正文 + 目录组成两栏。
-               正文列自适应（内部由 .prose-wide 限宽 54rem），目录列固定，
-               悬浮在容器右缘（与顶栏右缘对齐）。 */
-            hasToc &&
-              "lg:grid-cols-[minmax(0,1fr)_15rem] xl:grid-cols-[minmax(0,1fr)_17rem] xl:gap-10",
-          )}
-        >
+        <div className="mt-8">
           <div className="min-w-0">
-            <TocMobile items={toc} className="mb-6 lg:hidden" />
+            <TocMobile items={toc} className="mb-6 xl:hidden" />
 
             <MarkdownRenderer content={post.contentMd} className="prose-wide" />
 
@@ -323,15 +306,10 @@ export default async function PostPage({ params, searchParams }: PostPageProps) 
               </Button>
             </div>
           </div>
-
-          {hasToc && (
-            /* 悬浮目录：self-start 让侧栏不被拉伸，否则 sticky 失效 */
-            <aside className="hidden lg:sticky lg:top-32 lg:block lg:self-start" aria-label="文章目录侧栏">
-              <Toc items={toc} />
-            </aside>
-          )}
         </div>
       </article>
+
+      {hasToc && <FloatingToc items={toc} />}
     </div>
   );
 }
