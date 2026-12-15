@@ -31,10 +31,12 @@ export function BackToTop({ raised = false }: { raised?: boolean }) {
       tabIndex={visible ? 0 : -1}
       aria-hidden={!visible}
       onClick={scrollToTop}
+      /* 与智能体入口按钮同一条右缘基线：贴着页面主体而不是视口最右侧 */
+      style={{ right: "max(1rem, calc((100vw - var(--container-page)) / 2))" }}
       className={cn(
-        "fixed right-4 z-30 rounded-full border-border/70 bg-card/85 px-3 shadow-sm backdrop-blur-md sm:right-6",
-        // 右下角已经有智能体浮层按钮时往上让一档，两个按钮不能叠在一起
-        raised ? "bottom-[4.25rem]" : "bottom-5",
+        "fixed z-30 rounded-full border-border/70 bg-card/85 px-3 shadow-sm backdrop-blur-md",
+        // 右下角已经有智能体浮层按钮时往上让一档，并在它上方留出呼吸间隙
+        raised ? "bottom-[5.25rem]" : "bottom-5",
         "transition-all duration-[var(--motion-standard)] ease-[var(--ease-maple)]",
         visible ? "opacity-100" : "pointer-events-none opacity-0",
       )}

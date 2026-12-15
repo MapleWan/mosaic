@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  ChevronDownIcon,
   ChevronRightIcon,
   ExternalLinkIcon,
   HistoryIcon,
@@ -82,7 +83,9 @@ function writeLastConversation(id: string | null): void {
 }
 
 /**
- * 全站右下角浮层：不做成第二个聊天页，只做「随手问一句」。
+ * 全站悬浮入口：不做成第二个聊天页，只做「随手问一句」。
+ *
+ * 入口按钮与浮层面板都对齐页面主体右缘（宽屏居中容器），而非视口最右侧。
  *
  * 与 `/agents` 共用 AgentChat，会话同样落库，因此这里问完可以在完整页面里接着聊。
  * 浮层自己维护「当前会话」：关掉再打开回到刚才那条，想换会话走「历史」弹窗，
@@ -210,6 +213,11 @@ export function AgentLauncher() {
     [conversationId, loadConversation, startNew],
   );
 
+  /** 顶部/侧边扳钮都统一用右下角 Dock 式缩回（见 globals.css 的 agent-genie-close） */
+  const closePanel = React.useCallback(() => {
+    setOpen(false);
+  }, []);
+
   // 已经在完整工作台里了，不再挂一个跳到自己的按钮
   if (pathname === "/agents" || pathname.startsWith("/agents/")) return null;
 
@@ -224,41 +232,52 @@ export function AgentLauncher() {
         aria-label="问智能体"
         title="问智能体"
         onClick={() => setOpen(true)}
+        aria-hidden={open || undefined}
+        tabIndex={open ? -1 : 0}
+        /* 入口按钮贴着页面主体右缘（居中容器边缘），宽屏下不飘到视口最右侧 */
+        style={{ right: "max(1rem, calc((100vw - var(--container-page)) / 2))" }}
         className={cn(
-          "fixed right-4 bottom-5 z-30 size-11 rounded-full border border-border/70 bg-card/85 shadow-md backdrop-blur-md sm:right-6",
-          "transition-transform duration-[var(--motion-quick)] ease-[var(--ease-maple)] hover:-translate-y-0.5",
+          "agent-fab fixed bottom-5 z-30 size-11 sm:bottom-6",
+          "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+          open
+            ? "pointer-events-none scale-90 opacity-0"
+            : "pointer-events-auto scale-100 opacity-100",
         )}
       >
         <SparklesIcon className="size-5 text-primary" aria-hidden />
       </Button>
 
-      <Sheet open={open} onOpenChange={setOpen}>
+      <Sheet open={open} onOpenChange={setOpen} modal={false}>
         <SheetContent
           side="right"
-          className="gap-0 p-0 data-[side=right]:w-[calc(100vw-1rem)] data-[side=right]:shadow-xl data-[side=right]:max-sm:rounded-l-[calc(var(--radius-lg)+0.25rem)] data-[side=right]:sm:w-3/4 data-[side=right]:sm:max-w-[30rem] data-[side=right]:lg:max-w-[37rem]"
+          showOverlay={false}
+          showCloseButton={false}
+          /* 非模态浮窗：不挡背后页面、点外面不关，只认两个收起按钮（及显式跳转链接） */
+          onInteractOutside={(event) => event.preventDefault()}
+          onPointerDownOutside={(event) => event.preventDefault()}
+          onFocusOutside={(event) => event.preventDefault()}
+          onEscapeKeyDown={(event) => event.preventDefault()}
+          className="agent-float-panel gap-0 p-0 data-[side=right]:w-[calc(100vw-1rem)] data-[side=right]:max-sm:rounded-l-[calc(var(--radius-lg)+0.25rem)]"
         >
-          {/* 手机端专用关闭手柄：半嵌在面板左缘、正好坐在那条 16px 玻璃带上。
-              点带子本身就能关（遮罩的 outside-interaction 一直是通的），但没有任何
-              可点暗示；手柄把这块空白变成显式操作，拇指也够得着。桌面端面板不贴边，
-              头部已有 X，不再叠一层入口 */}
+          {/* 左侧折叠钮：半嵌在面板左侧边框上，点击向后斜下方缩回入口按钮；
+              桌面与移动端都保留 */}
           <Button
             type="button"
             variant="ghost"
             size="icon-sm"
-            onClick={() => setOpen(false)}
-            aria-label="关闭智能体面板"
-            title="关闭（也可点击左侧背景）"
+            onClick={closePanel}
+            aria-label="收起智能体面板"
+            title="收起智能体面板"
             className={cn(
-              "absolute top-1/2 left-0 z-20 -translate-x-1/2 -translate-y-1/2 rounded-full",
-              "hidden size-7 border border-border/70 bg-card/90 text-muted-foreground shadow-md backdrop-blur-md",
-              "hover:text-foreground",
-              "max-sm:flex",
+              "agent-side-handle absolute top-1/2 left-0 z-20 -translate-x-1/2 -translate-y-1/2 rounded-full",
+              "flex size-7 bg-transparent text-muted-foreground",
+              "hover:bg-transparent hover:text-foreground",
             )}
           >
             <ChevronRightIcon className="size-4" aria-hidden />
           </Button>
 
-          <SheetHeader className="border-b border-border/60 pr-12">
+          <SheetHeader className="border-b border-border/60">
             <div className="flex items-center justify-between gap-2">
               {/* 窄屏下控件区先收缩，标题永不换行 —— 否则「问智能体」会被挤成一列竖排字 */}
               <SheetTitle className="flex shrink-0 items-center gap-1.5 text-sm whitespace-nowrap">
@@ -288,13 +307,24 @@ export function AgentLauncher() {
                 >
                   <PlusIcon className="size-3.5" aria-hidden />
                 </Button>
+                {/* 顶部收起钮：与历史 / 新会话同一行、同尺寸对齐；原关闭叉换成向下的尖括号 */}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={closePanel}
+                  aria-label="关闭智能体面板"
+                  title="关闭智能体面板"
+                >
+                  <ChevronDownIcon className="size-3.5" aria-hidden />
+                </Button>
               </div>
             </div>
             <SheetDescription className="flex flex-wrap items-center gap-x-2 text-xs">
               随手问一句，只读你自己的内容。
               <Link
                 href={fullPageHref}
-                onClick={() => setOpen(false)}
+                onClick={closePanel}
                 className="inline-flex items-center gap-1 text-primary underline-offset-4 hover:underline"
               >
                 <ExternalLinkIcon className="size-3" aria-hidden />

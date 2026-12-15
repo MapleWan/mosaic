@@ -2561,3 +2561,199 @@ body:has(.agents-shell) footer {
     mask-image: radial-gradient(70% 60% at 50% 0%, black 10%, transparent 78%);
   }
 }
+
+/* ------------------------------------------------------------------ *
+ * 智能体悬浮窗（PC）：入口按钮 + 浮层面板样式与移入移出动效
+ *   写在 utilities 层并用 html 前缀提高特异性，才能压过 SheetContent
+ *   自带的 bg-popover / shadow-lg / animate-in 等 utility。
+ * ------------------------------------------------------------------ */
+@layer utilities {
+  /* 侧边折叠钮：背景保持透明，不加描边，只留一层主题色柔光，像隐在面板边框上的一枚玻璃小钮 */
+  html .agent-side-handle {
+    border-radius: 9999px;
+    background-color: transparent;
+    box-shadow:
+      var(--glass-highlight),
+      0 0 16px -4px color-mix(in srgb, var(--primary) 36%, transparent);
+    transition:
+      box-shadow var(--motion-standard) var(--ease-maple),
+      color var(--motion-standard) var(--ease-maple),
+      scale var(--motion-standard) var(--ease-maple);
+  }
+
+  html .agent-side-handle:hover {
+    scale: 1.08;
+    box-shadow:
+      var(--glass-highlight),
+      0 0 22px -2px color-mix(in srgb, var(--primary) 52%, transparent);
+  }
+
+  @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    html .agent-side-handle {
+      -webkit-backdrop-filter: blur(10px) saturate(150%);
+      backdrop-filter: blur(10px) saturate(150%);
+    }
+  }
+
+  /* 入口按钮：玻璃底 + 主题色光晕，与目录胶囊同一套语言；悬停上浮放大并扩散光晕 */
+  html .agent-fab {
+    border-radius: 9999px;
+    background-color: color-mix(in srgb, var(--card) 68%, transparent);
+    border: 1px solid color-mix(in srgb, var(--primary) 32%, transparent);
+    box-shadow:
+      var(--glass-highlight),
+      0 10px 26px -14px color-mix(in srgb, var(--primary) 55%, transparent),
+      0 0 22px -6px color-mix(in srgb, var(--primary) 38%, transparent);
+    transition:
+      translate var(--motion-standard) var(--ease-maple),
+      scale var(--motion-standard) var(--ease-maple),
+      box-shadow var(--motion-standard) var(--ease-maple),
+      border-color var(--motion-standard) var(--ease-maple),
+      background-color var(--motion-standard) var(--ease-maple),
+      opacity var(--motion-standard) var(--ease-maple);
+  }
+
+  html.dark .agent-fab {
+    border-color: color-mix(in srgb, var(--primary) 44%, rgb(255 255 255 / 0.14));
+  }
+
+  html .agent-fab:hover {
+    translate: 0 -3px;
+    scale: 1.05;
+    border-color: color-mix(in srgb, var(--primary) 48%, transparent);
+    background-color: color-mix(in srgb, var(--card) 80%, transparent);
+    box-shadow:
+      var(--glass-highlight),
+      0 14px 32px -14px color-mix(in srgb, var(--primary) 70%, transparent),
+      0 0 32px -2px color-mix(in srgb, var(--primary) 52%, transparent);
+  }
+
+  html .agent-fab:active {
+    translate: 0 0;
+    scale: 0.94;
+  }
+
+  @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    html .agent-fab,
+    html .agent-float-panel[data-slot="sheet-content"] {
+      -webkit-backdrop-filter: blur(20px) saturate(170%);
+      backdrop-filter: blur(20px) saturate(170%);
+    }
+  }
+
+  /* PC 浮层面板：不再贴边，改为与页面主体右缘对齐的悬浮玻璃卡；
+     悬停时上浮 2px、边框亮起主题色柔光。 */
+  @media (min-width: 640px) {
+    html .agent-float-panel[data-slot="sheet-content"] {
+      top: 0.75rem;
+      bottom: 0.75rem;
+      right: max(1rem, calc((100vw - var(--container-page)) / 2));
+      height: auto;
+      width: min(46rem, calc(100vw - 2rem));
+      border: 1px solid color-mix(in srgb, var(--foreground) 10%, transparent);
+      border-radius: var(--radius-xl);
+      background-color: color-mix(in srgb, var(--card) 78%, transparent);
+      box-shadow:
+        var(--glass-shadow),
+        var(--glass-highlight);
+      transition:
+        translate var(--motion-standard) var(--ease-maple),
+        box-shadow var(--motion-standard) var(--ease-maple),
+        border-color var(--motion-standard) var(--ease-maple),
+        background-color var(--motion-standard) var(--ease-maple);
+    }
+
+    html .agent-float-panel[data-slot="sheet-content"]:hover {
+      translate: 0 -2px;
+      border-color: color-mix(in srgb, var(--primary) 26%, transparent);
+      background-color: color-mix(in srgb, var(--card) 86%, transparent);
+      box-shadow:
+        var(--glass-shadow),
+        var(--glass-highlight),
+        0 0 34px -10px color-mix(in srgb, var(--primary) 30%, transparent);
+    }
+
+    html.dark .agent-float-panel[data-slot="sheet-content"] {
+      border-color: rgb(255 255 255 / 0.1);
+    }
+
+    html.dark .agent-float-panel[data-slot="sheet-content"]:hover {
+      border-color: color-mix(in srgb, var(--primary) 34%, rgb(255 255 255 / 0.14));
+    }
+  }
+
+  /* 移入：从右侧滑入并轻微放大 */
+  html .agent-float-panel[data-slot="sheet-content"][data-state="open"] {
+    animation: agent-float-in var(--motion-slow) var(--ease-maple) backwards;
+  }
+
+  /* 移出：仿 macOS Dock 的「神奇效果」——以右下角为锚点斜向下压缩收拢到悬浮入口按钮，
+     像窗口被吸回程序坞；位移/缩放与淡出拆开，后半段才淡出。
+     放在媒体查询外，移动端同样生效；更高特异性压过 Sheet 自带的 animate 类 */
+  html .agent-float-panel[data-slot="sheet-content"][data-state="closed"] {
+    transform-origin: right bottom;
+    animation:
+      agent-genie-close 520ms cubic-bezier(0.4, 0, 0.2, 1) forwards,
+      agent-float-fade 280ms linear 240ms forwards;
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    html .agent-fab,
+    html .agent-float-panel[data-slot="sheet-content"] {
+      background-color: var(--card);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+
+    html .agent-side-handle {
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+      box-shadow: 0 1px 0 0 var(--border);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html .agent-fab,
+    html .agent-side-handle {
+      transition: none;
+    }
+
+    html .agent-float-panel[data-slot="sheet-content"] {
+      animation: none !important;
+      transition: none;
+    }
+  }
+}
+
+@keyframes agent-float-in {
+  from {
+    opacity: 0;
+    translate: 1.75rem 0;
+    scale: 0.97;
+  }
+}
+
+@keyframes agent-genie-close {
+  from {
+    translate: 0 0;
+    scale: 1 1;
+    rotate: 0deg;
+  }
+
+  to {
+    /* 斜向下 + 横向略拉宽、纵向大幅压扁：像被吸进右下角的程序坞图标 */
+    translate: 0.75rem 1.75rem;
+    scale: 0.12 0.04;
+    rotate: 1.2deg;
+  }
+}
+
+@keyframes agent-float-fade {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
+}
