@@ -95,8 +95,9 @@ export function useAgentModelSelection(models: LlmModelConfigDto[]) {
  * 按供应商分组而不是平铺：「同一个人配了 3 家 8 个模型」是常态，平铺列表里找模型
  * 要靠肉眼扫全表；分组后先定位供应商再挑具体模型，和设置页的展示口径也一致。
  *
- * 触发胶囊只留厂商图标：模型名太长会挤走输入框的宽度，而品牌图标已经足够表明
- * 「这一句用谁回答」；完整模型名放在 title / aria-label 里，悬停或读屏都能拿到。
+ * 触发胶囊在宽屏带上模型名：只靠品牌图标分辨「哪一档模型」太依赖记忆，而输入框
+ * 底栏在桌面端有富余宽度，直接写出来更省事；窄屏（<lg）空间紧张，仍只留图标，
+ * 完整模型名放在 title / aria-label 里，悬停或读屏都能拿到。
  */
 export function AgentModelPicker({
   models,
@@ -115,6 +116,8 @@ export function AgentModelPicker({
   const current = value ? models.find((model) => model.id === value) : null;
   const fallback = defaultModelOf(models);
   const label = current?.displayName ?? (fallback ? `默认 · ${fallback.displayName}` : "默认模型");
+  // 胶囊上的文字比 title 短一截：跟随默认模型时只写模型名，「默认」这层语义交给下拉列表
+  const shortLabel = current?.displayName ?? fallback?.displayName ?? "默认模型";
   // 胶囊上的图标跟着「实际会干活的模型」：没手选时展示的是默认模型的厂商
   const currentProvider = current?.provider ?? fallback?.provider ?? null;
 
@@ -149,6 +152,7 @@ export function AgentModelPicker({
           ) : (
             <CpuIcon className="size-3.5 shrink-0 text-primary/80" aria-hidden />
           )}
+          <span className="hidden max-w-40 shrink truncate text-xs lg:inline-block">{shortLabel}</span>
           <ChevronDownIcon className="size-3 shrink-0 opacity-60" aria-hidden />
         </Button>
       </DropdownMenuTrigger>

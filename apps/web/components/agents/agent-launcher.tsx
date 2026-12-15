@@ -43,6 +43,7 @@ import type {
   AgentCatalogDto,
   AgentConversationDetailDto,
   LlmModelConfigDto,
+  ViewerUserDto,
 } from "@maple/shared";
 
 /**
@@ -92,9 +93,10 @@ function writeLastConversation(id: string | null): void {
  * 与 `/agents` 共用 AgentChat，会话同样落库，因此这里问完可以在完整页面里接着聊。
  * 浮层自己维护「当前会话」：关掉再打开回到刚才那条，想换会话走「历史」弹窗，
  * 想重新开始走「新会话」—— 三件事都在头部一行里，不额外发明第二套导航。
- * 只在登录且站点开关打开时由 app/layout.tsx 渲染。
+ * 只在登录且站点开关打开时由 app/layout.tsx 渲染，viewer.user 随 props 传进来
+ * 给提问气泡画昵称 + 头像。
  */
-export function AgentLauncher() {
+export function AgentLauncher({ user = null }: { user?: ViewerUserDto | null }) {
   const [open, setOpen] = React.useState(false);
   /** 打开动画期间临时关掉面板的毛玻璃：大面积 backdrop-filter 逐帧重采样是掉帧主因 */
   const [panelAnimating, setPanelAnimating] = React.useState(false);
@@ -360,6 +362,7 @@ export function AgentLauncher() {
                 sessionKey={sessionKey}
                 detail={detail}
                 catalog={catalog}
+                self={user}
                 modelConfigId={modelConfigId}
                 models={models}
                 onModelChange={selectModel}

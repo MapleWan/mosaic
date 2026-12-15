@@ -106,7 +106,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
               {(agentsEnabled || viewer.authenticated) && (
                 <div className="launcher-dock" role="toolbar" aria-label="快捷入口">
                   {viewer.authenticated && <NotesLauncher />}
-                  {agentsEnabled && <AgentLauncher />}
+                  {agentsEnabled && <AgentLauncher user={viewer.user} />}
                 </div>
               )}
               {/* 管理员重置密码后：临时密码用户被不可关闭的弹窗强制改密 */}

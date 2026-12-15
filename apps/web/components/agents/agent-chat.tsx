@@ -28,6 +28,7 @@ import {
   type AgentProposalResolution,
   type AgentToolItemDto,
   type LlmModelConfigDto,
+  type ViewerUserDto,
 } from "@maple/shared";
 
 /** 首屏建议问：都落在本期真实存在的能力上（只读 journal.getToday），不许诺做不到的事 */
@@ -53,6 +54,8 @@ export type AgentChatProps = {
   detail?: AgentConversationDetailDto | null;
   /** 目录：用来补历史气泡的智能体标题，以及展示长度上限 */
   catalog?: AgentCatalogDto | null;
+  /** 当前用户：提问气泡的昵称 + 头像抬头（宿主从 viewer 拿） */
+  self?: ViewerUserDto | null;
   /** 本轮使用的模型配置；null = 跟随服务端默认模型 */
   modelConfigId?: string | null;
   /** 可选的模型列表与切换回调：给了就把选择器摆在发送按钮旁，不给则输入区不出现这个控件 */
@@ -78,6 +81,7 @@ export function AgentChat({
   sessionKey,
   detail = null,
   catalog = null,
+  self = null,
   modelConfigId = null,
   models = [],
   onModelChange,
@@ -392,6 +396,7 @@ export function AgentChat({
                   compact={compact}
                   animateIn={!seenIdsRef.current?.has(entry.id)}
                   agentTitle={titleFor(entry)}
+                  self={self}
                   cancelling={cancelling}
                   onCancel={stop}
                   onProposalDecision={decideProposal}

@@ -27,6 +27,7 @@ import type {
   AgentConversationListDto,
   AgentUsageDto,
   LlmModelConfigDto,
+  ViewerUserDto,
 } from "@maple/shared";
 
 /**
@@ -46,6 +47,8 @@ export type AgentWorkspaceProps = {
   models: LlmModelConfigDto[];
   usage: AgentUsageDto | null;
   unavailableReason: string | null;
+  /** 当前用户：提问气泡的昵称 + 头像抬头 */
+  self?: ViewerUserDto | null;
 };
 
 export function AgentWorkspace({
@@ -56,6 +59,7 @@ export function AgentWorkspace({
   models,
   usage,
   unavailableReason,
+  self = null,
 }: AgentWorkspaceProps) {
   const router = useRouter();
   const [drawerOpen, setDrawerOpen] = React.useState(false);
@@ -170,6 +174,7 @@ export function AgentWorkspace({
           sessionKey={sessionKey}
           detail={detail}
           catalog={catalog}
+          self={self}
           modelConfigId={modelConfigId}
           models={models}
           onModelChange={select}

@@ -69,6 +69,8 @@ export type ChatEntry =
       kind: "user";
       id: string;
       text: string;
+      /** 提问时间：直播取发送瞬间，回放取 run.startedAt；气泡上展示到秒 */
+      createdAt: string | null;
       /**
        * 提问附带的图片。
        *
@@ -83,6 +85,11 @@ export type ChatEntry =
       runId: string | null;
       agentKey: string | null;
       agentTitle: string | null;
+      /**
+       * 气泡上展示的时间：开跑时是开始时间，run.finished / run.failed 收尾时
+       * 换成结束时刻 —— 用户关心的是「这句回答几点答完的」。
+       */
+      createdAt: string | null;
       text: string;
       /**
        * 决策回喂（settle）续写的总结。
@@ -91,6 +98,14 @@ export type ChatEntry =
        * 发生在用户点了批准之后，应该落在提案卡下面，否则读起来像「先总结后审批」。
        */
       settleText: string;
+      /**
+       * 决策回喂（settle）是否在跑：只在直播期间为 true，由 store 置位 / 清除。
+       *
+       * 原气泡的 state 早已收尾，总结轮不该把它改回 running（见 applySettleEvent），
+       * 但渲染层需要另一个信号在提案卡下方画出 loading 占位，否则用户点完批准
+       * 到第一个 token 之间什么都不出现，看起来像没生效。
+       */
+      settling: boolean;
       state: AssistantRunState;
       /** run.failed 面向用户的那句话，直接画在气泡里，不再另开错误区 */
       failure: string | null;
@@ -152,6 +167,7 @@ export function userEntry(text: string, images: DraftImage[] = []): UserEntry {
     kind: "user",
     id: nextLocalId("u"),
     text,
+    createdAt: new Date().toISOString(),
     attachments: images.map((image, index) => ({
       // 本地暂用序号当 id：这一份只用于气泡 key，真 id 在服务端写完才回来
       id: `draft-${index}`,
@@ -170,8 +186,10 @@ export function pendingAssistant(): AssistantEntry {
     runId: null,
     agentKey: null,
     agentTitle: null,
+    createdAt: new Date().toISOString(),
     text: "",
     settleText: "",
+    settling: false,
     state: "running",
     failure: null,
     tools: [],
@@ -227,6 +245,8 @@ function mergeDecisionRun(prev: AssistantEntry, run: AgentRunWithStepsDto): Assi
   return {
     ...prev,
     runId: run.id,
+    // 总结轮收尾后，展示时间跟着推到总结结束那一刻
+    createdAt: run.finishedAt ?? prev.createdAt,
     text: prev.text,
     settleText: run.answer ? joinAnswer(prev.settleText, run.answer) : prev.settleText,
     // 总结轮自己失败不该把原回答标红，只在气泡尾部补一句
@@ -253,6 +273,7 @@ export function historyToEntries(runs: AgentRunWithStepsDto[]): ChatEntry[] {
         kind: "user",
         id: `${run.id}-u`,
         text: run.inputPreview,
+        createdAt: run.startedAt,
         attachments: run.attachments,
       });
     }
@@ -268,8 +289,10 @@ export function historyToEntries(runs: AgentRunWithStepsDto[]): ChatEntry[] {
         run.steps.find((step) => step.agentKey !== "supervisor")?.agentKey ??
         null,
       agentTitle: null,
+      createdAt: run.finishedAt ?? run.startedAt,
       text: run.answer,
       settleText: "",
+      settling: false,
       state:
         run.status === "cancelled"
           ? "cancelled"
@@ -372,11 +395,18 @@ export function applyEvent(entry: AssistantEntry, event: AgentStreamEvent): Assi
     case "run.finished":
       return {
         ...entry,
+        // 收尾时刻把展示时间换成结束时间：直播与回放（finishedAt）同一口径
+        createdAt: new Date().toISOString(),
         usage: event.usage,
         state: event.truncated ? "truncated" : event.status === "cancelled" ? "cancelled" : event.status === "failed" ? "failed" : "done",
       };
     case "run.failed":
-      return { ...entry, state: entry.state === "cancelled" ? "cancelled" : "failed", failure: event.message };
+      return {
+        ...entry,
+        createdAt: new Date().toISOString(),
+        state: entry.state === "cancelled" ? "cancelled" : "failed",
+        failure: event.message,
+      };
     default:
       return entry;
   }
@@ -403,9 +433,19 @@ export function applySettleEvent(entry: AssistantEntry, event: AgentStreamEvent)
       // 总结续写进 settleText，渲染在提案卡之后（见 AgentMessage）
       return { ...entry, settleText: entry.settleText + event.text };
     case "run.finished":
-      return { ...entry, usage: accumulateUsage(entry.usage, event.usage) };
+      return {
+        ...entry,
+        settling: false,
+        createdAt: new Date().toISOString(),
+        usage: accumulateUsage(entry.usage, event.usage),
+      };
     case "run.failed":
-      return { ...entry, failure: entry.failure ?? event.message };
+      return {
+        ...entry,
+        settling: false,
+        createdAt: new Date().toISOString(),
+        failure: entry.failure ?? event.message,
+      };
     default:
       return applyEvent(entry, event);
   }

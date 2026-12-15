@@ -314,6 +314,9 @@ class AgentSessionStore {
 
     session.activeId = anchorId;
     session.running = true;
+    // 先把原气泡标成「总结中」：开流到第一个 token 之间有模型延迟，
+    // 没有这个信号的话提案卡下方什么都不出现，用户不知道点没点上
+    this.patchActive(session, (entry) => ({ ...entry, settling: true }), true);
     this.syncRunning();
 
     const controller = new AbortController();
@@ -336,6 +339,9 @@ class AgentSessionStore {
         );
       }
     } finally {
+      // 204（无需总结）与开流前失败都走这里：一个事件没到时 applySettleEvent
+      // 清不掉标记，必须在收尾处兜底，否则 loading 占位会永远挂着
+      this.patchActive(session, (entry) => (entry.settling ? { ...entry, settling: false } : entry), true);
       session.abort = null;
       session.activeId = null;
       session.running = false;

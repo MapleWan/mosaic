@@ -110,6 +110,7 @@ export default async function AgentsPage({ searchParams }: AgentsPageProps) {
       conversationId={activeId}
       detail={detailResult?.ok ? detailResult.data : null}
       catalog={catalog}
+      self={access.viewer.user ?? null}
       conversations={conversationsResult.ok ? conversationsResult.data : null}
       models={modelsResult.ok ? modelsResult.data.items : []}
       usage={usageResult.ok ? usageResult.data : null}
