@@ -5,6 +5,7 @@ import {
   AlertCircleIcon,
   CheckCircle2Icon,
   CloudUploadIcon,
+  FolderOpenIcon,
   Loader2Icon,
   RotateCcwIcon,
   Trash2Icon,
@@ -255,39 +256,71 @@ export function UploadPanel({ spaces, defaultSpaceId = null, onUploaded }: Uploa
       aria-labelledby="upload-heading"
       className="glass-panel scroll-mt-24 p-4 sm:p-5"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 id="upload-heading" className="font-serif text-base font-medium tracking-tight">
-            批量上传
-          </h2>
-          <p className="mt-1 font-mono text-[0.7rem] text-muted-foreground">
-            单文件 ≤ 10MB · 单次最多 {IMAGE_MAX_FILES} 张 · jpeg / png / webp / gif / avif
-          </p>
-        </div>
+      <div>
+        <h2 id="upload-heading" className="font-serif text-base font-medium tracking-tight">
+          批量上传
+        </h2>
+        <p className="mt-1 font-mono text-[0.7rem] text-muted-foreground">
+          单文件 ≤ 10MB · 单次最多 {IMAGE_MAX_FILES} 张 · jpeg / png / webp / gif / avif
+        </p>
+      </div>
 
-        <div className="flex items-center gap-2">
-          <span className="hidden text-xs text-muted-foreground sm:inline">上传到</span>
-          <Select
-            value={spaceId}
-            onValueChange={(value) => {
-              spaceRef.current = value;
-              setSpaceId(value);
-            }}
-            disabled={busy}
+      {/*
+        上传目标空间单独成一条并高亮：之前挤在标题右侧的小下拉里，默认还落在未归类，
+        用户经常传完才发现图片进了「未归类」——目标空间必须一眼看到、一眼能改。
+      */}
+      <div
+        className={cn(
+          "mt-4 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 rounded-[var(--radius-lg)] border px-3 py-2",
+          spaceId === UNASSIGNED
+            ? "border-amber-500/40 bg-amber-500/10"
+            : "border-primary/25 bg-primary/5",
+        )}
+      >
+        <FolderOpenIcon
+          className={cn(
+            "size-4 shrink-0",
+            spaceId === UNASSIGNED ? "text-amber-600 dark:text-amber-400" : "text-primary",
+          )}
+          aria-hidden
+        />
+        <span className="text-sm font-medium">上传到</span>
+        <Select
+          value={spaceId}
+          onValueChange={(value) => {
+            spaceRef.current = value;
+            setSpaceId(value);
+          }}
+          disabled={busy}
+        >
+          <SelectTrigger
+            size="sm"
+            className={cn(
+              "min-w-36 max-w-56 bg-background/70 font-medium",
+              spaceId === UNASSIGNED && "border-amber-500/50",
+            )}
+            aria-label="上传目标空间"
           >
-            <SelectTrigger size="sm" className="max-w-44" aria-label="上传目标空间">
-              <SelectValue placeholder="未归类" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={UNASSIGNED}>未归类</SelectItem>
-              {spaces.map((space) => (
-                <SelectItem key={space.id} value={space.id}>
-                  {space.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+            <SelectValue placeholder="未归类" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={UNASSIGNED}>未归类</SelectItem>
+            {spaces.map((space) => (
+              <SelectItem key={space.id} value={space.id}>
+                {space.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {spaceId === UNASSIGNED ? (
+          <span className="text-xs text-amber-700 dark:text-amber-300">
+            未选空间，图片会落进「未归类」
+          </span>
+        ) : (
+          <span className="text-xs text-muted-foreground">
+            下面的拖拽或选文件都会归入这个空间
+          </span>
+        )}
       </div>
 
       <label

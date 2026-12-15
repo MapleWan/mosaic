@@ -31,12 +31,20 @@ export default async function ImagesPage() {
     );
   }
 
-  const [listResult, spacesResult] = await Promise.all([
-    attempt(apiGet<Paginated<ImageDto>>("/images?page=1&pageSize=12")),
-    attempt(apiGet<SpaceDto[]>("/spaces?mine=true")),
-  ]);
-
+  // 先拉自己的空间：默认空间决定了首屏图片筛选与上传目标，也决定首屏列表按哪个空间取
+  const spacesResult = await attempt(apiGet<SpaceDto[]>("/spaces?mine=true"));
   const spaces = spacesResult.ok ? spacesResult.data : [];
+
+  // 默认空间口径与首页一致：个人资料里的「默认空间」优先，未设置时回退到排序最前的自有空间
+  const defaultSpace =
+    spaces.find((space) => space.id === access.viewer.user?.defaultSpaceId) ??
+    spaces.find((space) => space.canManage) ??
+    null;
+
+  // 首屏列表必须按默认空间取数，否则筛选器选中的空间和列表内容对不上
+  const query = new URLSearchParams({ page: "1", pageSize: "12" });
+  if (defaultSpace) query.set("spaceId", defaultSpace.id);
+  const listResult = await attempt(apiGet<Paginated<ImageDto>>(`/images?${query.toString()}`));
 
   return (
     <div className="mx-auto w-full max-w-page px-4 py-10 sm:px-6 sm:py-12">
@@ -63,7 +71,11 @@ export default async function ImagesPage() {
       </header>
 
       {listResult.ok ? (
-        <ImageLibrary initialList={listResult.data} spaces={spaces} />
+        <ImageLibrary
+          initialList={listResult.data}
+          spaces={spaces}
+          defaultSpaceId={defaultSpace?.id ?? null}
+        />
       ) : (
         <PageError
           error={listResult.error}

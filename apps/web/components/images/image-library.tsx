@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
+  FolderOpenIcon,
   ImageIcon,
   ImagesIcon,
   RefreshCwIcon,
@@ -53,6 +54,8 @@ function formatDay(value: string): string {
 type ImageLibraryProps = {
   initialList: Paginated<ImageDto>;
   spaces: SpaceDto[];
+  /** 用户默认空间：空间筛选与上传目标默认选中它，而不是「全部空间 / 未归类」 */
+  defaultSpaceId?: string | null;
 };
 
 /**
@@ -60,12 +63,16 @@ type ImageLibraryProps = {
  *
  * - 来源分两档：「写作素材」（默认）与「对话附图」；对话附图只回看，不提供上传；
  * - 素材库内再按「全部 / 未归类 / 具体空间」筛选；未归类在客户端过滤；
+ * - 默认选中用户默认空间（与首页同口径）；首屏列表由服务端按同一空间取数；
  * - 服务端分页 + 客户端分页混合，页面大小 12；
  * - 上传成功回到第一页并刷新；删除后当前页空了自动回退一页。
  */
-export function ImageLibrary({ initialList, spaces }: ImageLibraryProps) {
+export function ImageLibrary({ initialList, spaces, defaultSpaceId = null }: ImageLibraryProps) {
+  // 默认空间必须确实在自己的空间列表里才用，否则退回「全部空间」
+  const defaultFilter: Filter =
+    defaultSpaceId && spaces.some((space) => space.id === defaultSpaceId) ? defaultSpaceId : ALL;
   const [source, setSource] = React.useState<ImageSource>(SOURCE_LIBRARY);
-  const [filter, setFilter] = React.useState<Filter>(ALL);
+  const [filter, setFilter] = React.useState<Filter>(defaultFilter);
   const [page, setPage] = React.useState(1);
   const [list, setList] = React.useState<Paginated<ImageDto>>(initialList);
   const [loading, setLoading] = React.useState(false);
@@ -173,22 +180,35 @@ export function ImageLibrary({ initialList, spaces }: ImageLibraryProps) {
     setPage(1);
   }
 
-  /** 换来源时把空间筛选复位：对话附图不归属任何空间 */
+  /** 换来源时把空间筛选复位：对话附图不归属任何空间，切回写作素材回到默认空间 */
   function handleSourceChange(value: string) {
     setSource(value === SOURCE_AGENT ? SOURCE_AGENT : SOURCE_LIBRARY);
-    setFilter(ALL);
+    setFilter(defaultFilter);
     setPage(1);
   }
 
   const hasImages = list.total > 0;
+  const filterSpaceName =
+    filter !== ALL && filter !== UNASSIGNED ? (spaceNameById.get(filter) ?? null) : null;
   const filterLabel = isAgentView
     ? "对话附图"
     : filter === ALL
       ? "全部图片"
       : filter === UNASSIGNED
         ? "未归类图片"
-        : "当前空间图片";
-  const uploadSpaceId = filter === ALL || filter === UNASSIGNED ? null : filter;
+        : filterSpaceName
+          ? `「${filterSpaceName}」的图片`
+          : "当前空间图片";
+  // 上传目标跟随具体空间筛选；但「全部空间」回退到默认空间而不是未归类 ——
+  // 否则默认视图下上传会静默落进未归类，用户经常传错地方
+  const uploadSpaceId =
+    filter === ALL
+      ? defaultFilter === ALL
+        ? null
+        : defaultFilter
+      : filter === UNASSIGNED
+        ? null
+        : filter;
 
   return (
     <div className="space-y-6">
@@ -224,7 +244,8 @@ export function ImageLibrary({ initialList, spaces }: ImageLibraryProps) {
             </Select>
             {!isAgentView && (
               <Select value={filter} onValueChange={handleFilterChange}>
-                <SelectTrigger size="sm" className="max-w-44" aria-label="按空间筛选">
+                <SelectTrigger size="sm" className="max-w-48" aria-label="按空间筛选">
+                  <FolderOpenIcon className="size-3.5 text-muted-foreground" aria-hidden />
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
