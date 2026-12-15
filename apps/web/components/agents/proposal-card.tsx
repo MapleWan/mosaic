@@ -1,9 +1,10 @@
 "use client";
 
 import * as React from "react";
-import { CheckIcon, FileClockIcon, XIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon, FileClockIcon, XIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import type { AgentProposalResolution, ProposalInteraction } from "@maple/shared";
 import type { ProposalItem } from "./chat-model";
 
@@ -49,6 +50,17 @@ export function ProposalCard({
   const [choice, setChoice] = React.useState<string | null>(null);
   const [text, setText] = React.useState("");
 
+  // 终态提案默认折叠成一行：结论已定，预览内容继续铺在对话里只会挡住审批后的总结。
+  // 待确认必须展开着（用户要在这里做决定）；失败自动展开，把 errorMessage 摆出来。
+  // 手动点标题行仍可随时展开 / 收起。
+  const [open, setOpen] = React.useState(pending);
+  const lastStatus = React.useRef(proposal.status);
+  React.useEffect(() => {
+    if (lastStatus.current === proposal.status) return;
+    lastStatus.current = proposal.status;
+    setOpen(proposal.status === "pending" || proposal.status === "failed");
+  }, [proposal.status]);
+
   const multiFilter = interaction?.type === "multiFilter" ? interaction : null;
   const selectedCount = multiFilter ? multiFilter.options.filter((o) => selected.has(o.value)).length : 0;
   // 全不勾 / 没选 / 没填时拦住批准：服务端也会 400，但让按钮先灰掉比点了才报错好
@@ -73,13 +85,36 @@ export function ProposalCard({
 
   return (
     <div className="rounded-[var(--radius-lg)] border border-border/70 bg-card/60 px-3 py-2.5">
-      <div className="flex items-start gap-2">
-        <FileClockIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
-        <div className="min-w-0 flex-1">
-          <p className="text-xs text-muted-foreground">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        title={open ? "收起提案详情" : "展开提案详情"}
+        className="flex w-full items-start gap-2 rounded-[var(--radius-md)] text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      >
+        <ProposalStatusIcon status={proposal.status} />
+        <span className="min-w-0 flex-1">
+          <span
+            className={cn(
+              "block text-xs text-muted-foreground",
+              proposal.status === "failed" && "text-destructive",
+            )}
+          >
             提案 · <span className="font-mono">{proposal.toolKey}</span> · {STATUS_TEXT[proposal.status]}
-          </p>
-          <p className="mt-1 text-sm break-words text-foreground/90">{proposal.summary}</p>
+          </span>
+          <span className="mt-1 block text-sm break-words text-foreground/90">{proposal.summary}</span>
+        </span>
+        <ChevronRightIcon
+          className={cn(
+            "mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform duration-[var(--motion-quick)]",
+            open && "rotate-90",
+          )}
+          aria-hidden
+        />
+      </button>
+
+      {open && (
+        <div className="ml-6">
           {multiFilter ? (
             <MultiFilterPicker
               interaction={multiFilter}
@@ -100,7 +135,7 @@ export function ProposalCard({
             <p className="mt-1 text-xs text-destructive">{proposal.errorMessage}</p>
           )}
         </div>
-      </div>
+      )}
 
       {pending && (
         <div className="mt-2.5 flex flex-wrap items-center gap-2">
@@ -133,6 +168,20 @@ export function ProposalCard({
       )}
     </div>
   );
+}
+
+/** 状态图标：待确认 / 成功 / 失败 / 拒绝一眼可辨，折叠后剩这一行也能看出结论 */
+function ProposalStatusIcon({ status }: { status: ProposalItem["status"] }) {
+  if (status === "approved" || status === "applied") {
+    return <CheckIcon className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />;
+  }
+  if (status === "failed") {
+    return <XIcon className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden />;
+  }
+  if (status === "rejected") {
+    return <XIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />;
+  }
+  return <FileClockIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />;
 }
 
 /** 交互控件统一装这个框：与入参预览同构，视觉上是「卡中卡」 */

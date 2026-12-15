@@ -252,9 +252,16 @@ export function AgentMessage({
   }
 
   const running = entry.state === "running";
+  const hasText = entry.text.trim().length > 0;
+  const hasSettleText = entry.settleText.trim().length > 0;
+  // 复制的是整条回答：审批前正文 + 审批后总结，与阅读顺序一致
+  const copyText = [entry.text, entry.settleText]
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join("\n\n");
   // 流式途中一个字都还没到时不渲染空气泡，否则会闪出一个只有状态条的空壳
   const showBody =
-    entry.text.trim().length > 0 || entry.tools.length > 0 || entry.proposals.length > 0;
+    hasText || hasSettleText || entry.tools.length > 0 || entry.proposals.length > 0;
 
   return (
     <li className={cn("group flex flex-col gap-2", animateIn && "agent-entry-in")}>
@@ -270,7 +277,7 @@ export function AgentMessage({
 
       {showBody && (
         <div className="flex flex-col gap-2.5">
-          {entry.text.trim() ? (
+          {hasText ? (
             <MarkdownClient content={entry.text} className="prose-journal" />
           ) : running ? (
             <p className="text-sm text-muted-foreground">正在组织回答…</p>
@@ -306,6 +313,11 @@ export function AgentMessage({
             ))
           )}
 
+          {/* 审批后的总结落在提案之后：它是用户点完批准 / 拒绝才发生的事 */}
+          {hasSettleText && (
+            <MarkdownClient content={entry.settleText} className="prose-journal" />
+          )}
+
           {/* 取消也会带一句 errorMessage，但那不是故障；只有真失败才值得红框 */}
           {entry.state === "failed" && entry.failure && (
             <p className="rounded-[var(--radius-lg)] border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
@@ -323,8 +335,8 @@ export function AgentMessage({
           cancelling={cancelling}
           onCancel={onCancel}
         />
-        {entry.text.trim().length > 0 && (
-          <CopyMessageButton text={entry.text} label="复制回答" />
+        {copyText.length > 0 && (
+          <CopyMessageButton text={copyText} label="复制回答" />
         )}
       </div>
     </li>

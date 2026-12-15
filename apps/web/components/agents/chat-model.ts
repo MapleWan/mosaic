@@ -84,6 +84,13 @@ export type ChatEntry =
       agentKey: string | null;
       agentTitle: string | null;
       text: string;
+      /**
+       * 决策回喂（settle）续写的总结。
+       *
+       * 单独成段而不是拼进 text：text 渲染在提案卡**上面**，而审批后的总结在时间上
+       * 发生在用户点了批准之后，应该落在提案卡下面，否则读起来像「先总结后审批」。
+       */
+      settleText: string;
       state: AssistantRunState;
       /** run.failed 面向用户的那句话，直接画在气泡里，不再另开错误区 */
       failure: string | null;
@@ -164,6 +171,7 @@ export function pendingAssistant(): AssistantEntry {
     agentKey: null,
     agentTitle: null,
     text: "",
+    settleText: "",
     state: "running",
     failure: null,
     tools: [],
@@ -219,7 +227,8 @@ function mergeDecisionRun(prev: AssistantEntry, run: AgentRunWithStepsDto): Assi
   return {
     ...prev,
     runId: run.id,
-    text: run.answer ? joinAnswer(prev.text, run.answer) : prev.text,
+    text: prev.text,
+    settleText: run.answer ? joinAnswer(prev.settleText, run.answer) : prev.settleText,
     // 总结轮自己失败不该把原回答标红，只在气泡尾部补一句
     failure:
       prev.failure ?? (run.status === "failed" ? (run.errorMessage ?? "总结没跟上") : null),
@@ -260,6 +269,7 @@ export function historyToEntries(runs: AgentRunWithStepsDto[]): ChatEntry[] {
         null,
       agentTitle: null,
       text: run.answer,
+      settleText: "",
       state:
         run.status === "cancelled"
           ? "cancelled"
@@ -386,13 +396,12 @@ export function applySettleEvent(entry: AssistantEntry, event: AgentStreamEvent)
   switch (event.type) {
     case "run.started":
       // runId 换成总结轮的，停止按钮在总结期间取消的是这一轮
-      return {
-        ...entry,
-        runId: event.runId,
-        text: entry.text.trim() ? `${entry.text}\n\n` : entry.text,
-      };
+      return { ...entry, runId: event.runId };
     case "agent.started":
       return entry;
+    case "token":
+      // 总结续写进 settleText，渲染在提案卡之后（见 AgentMessage）
+      return { ...entry, settleText: entry.settleText + event.text };
     case "run.finished":
       return { ...entry, usage: accumulateUsage(entry.usage, event.usage) };
     case "run.failed":
