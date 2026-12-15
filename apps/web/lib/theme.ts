@@ -35,20 +35,20 @@ export const PALETTE_OPTIONS: ReadonlyArray<{
 }> = [
   {
     value: "mint",
-    label: "薄荷晨雾",
-    hint: "薄荷晨雾：清透绿意、圆角、无衬线",
+    label: "薄荷绿",
+    hint: "薄荷绿：清透绿意、大圆角、无衬线",
     swatch: "linear-gradient(145deg, oklch(0.97 0.02 165), oklch(0.55 0.1 166))",
   },
   {
     value: "kraft",
-    label: "牛皮纸笺",
-    hint: "牛皮纸笺：暖米纸感、细边、衬线",
+    label: "牛皮纸",
+    hint: "牛皮纸：暖米纸感、细边、衬线",
     swatch: "linear-gradient(145deg, oklch(0.94 0.03 85), oklch(0.42 0.045 62))",
   },
   {
     value: "violet",
-    label: "紫藤暮光",
-    hint: "紫藤暮光：柔和紫色、玻璃质感、无衬线",
+    label: "暮光紫",
+    hint: "暮光紫：柔和紫色、玻璃质感、无衬线",
     swatch: "linear-gradient(145deg, oklch(0.96 0.025 292), oklch(0.55 0.16 292))",
   },
   {
@@ -59,14 +59,14 @@ export const PALETTE_OPTIONS: ReadonlyArray<{
   },
   {
     value: "sakura",
-    label: "樱粉",
-    hint: "樱粉：柔粉低饱和、大圆角、轻玻璃",
+    label: "樱花粉",
+    hint: "樱花粉：柔粉低饱和、大圆角、轻玻璃",
     swatch: "linear-gradient(145deg, oklch(0.97 0.02 350), oklch(0.56 0.14 350))",
   },
   {
     value: "ink",
-    label: "水墨",
-    hint: "水墨：黑白极简、墨色主调、利落细边",
+    label: "水墨黑",
+    hint: "水墨黑：黑白极简、墨色主调、利落细边",
     swatch: "linear-gradient(145deg, oklch(0.97 0.002 90), oklch(0.24 0.004 90))",
   },
 ];

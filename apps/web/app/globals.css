@@ -437,7 +437,7 @@ html[data-theme="kraft"].dark {
   --noise-opacity: 0.035;
 }
 
-/* 2.6 violet light · 紫藤暮光 --------------------------------------- */
+/* 2.6 violet light · 暮光紫 ----------------------------------------- */
 html[data-theme="violet"] {
   --background: oklch(0.98 0.012 285);
   --foreground: oklch(0.25 0.025 285);
@@ -505,7 +505,7 @@ html[data-theme="violet"] {
   --noise-opacity: 0;
 }
 
-/* 2.7 violet dark · 紫藤暮光 ---------------------------------------- */
+/* 2.7 violet dark · 暮光紫 ------------------------------------------ */
 html[data-theme="violet"].dark {
   --background: oklch(0.18 0.02 285);
   --foreground: oklch(0.95 0.012 285);
@@ -709,7 +709,7 @@ html[data-theme="celadon"].dark {
   --noise-opacity: 0;
 }
 
-/* 2.10 sakura light · 樱粉 ------------------------------------------ */
+/* 2.10 sakura light · 樱花粉 ---------------------------------------- */
 html[data-theme="sakura"] {
   --background: oklch(0.985 0.01 350);
   --foreground: oklch(0.25 0.024 350);
@@ -777,7 +777,7 @@ html[data-theme="sakura"] {
   --noise-opacity: 0;
 }
 
-/* 2.11 sakura dark · 樱粉 ------------------------------------------- */
+/* 2.11 sakura dark · 樱花粉 ----------------------------------------- */
 html[data-theme="sakura"].dark {
   --background: oklch(0.185 0.016 350);
   --foreground: oklch(0.95 0.01 350);
@@ -845,7 +845,7 @@ html[data-theme="sakura"].dark {
   --noise-opacity: 0;
 }
 
-/* 2.12 ink light · 水墨 --------------------------------------------- */
+/* 2.12 ink light · 水墨黑 ------------------------------------------- */
 html[data-theme="ink"] {
   --background: oklch(0.985 0.002 90);
   --foreground: oklch(0.2 0.003 90);
@@ -912,7 +912,7 @@ html[data-theme="ink"] {
   --noise-opacity: 0.02;
 }
 
-/* 2.13 ink dark · 水墨 ---------------------------------------------- */
+/* 2.13 ink dark · 水墨黑 -------------------------------------------- */
 html[data-theme="ink"].dark {
   --background: oklch(0.165 0.002 90);
   --foreground: oklch(0.93 0.003 90);
