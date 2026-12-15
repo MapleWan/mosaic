@@ -63,7 +63,17 @@ export function AgentWorkspace({
 }: AgentWorkspaceProps) {
   const router = useRouter();
   const [drawerOpen, setDrawerOpen] = React.useState(false);
-  const { modelConfigId, select } = useAgentModelSelection(models);
+  /**
+   * 模型跟着会话走：切到哪条会话就用它自己记住的那个模型。
+   *
+   * detail.conversation.id 与当前会话对不上时（路由刚切、RSC 还没回来）宁可当没有 ——
+   * 先用旧会话的模型渲染再改回来，中间那一帧会让人以为模型被改了。
+   */
+  const { modelConfigId, select } = useAgentModelSelection(models, {
+    conversationId,
+    storedModelConfigId:
+      detail && detail.conversation.id === conversationId ? detail.modelConfigId : null,
+  });
 
   /**
    * 侧栏高亮的即时值：点了一条会话和 RSC 返回之间隔着一次导航，

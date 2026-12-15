@@ -542,6 +542,9 @@ model AgentConversation {
   userId    String   @map("user_id")
   /// 标题取首条用户消息的截断，用户可改（本期未开放改名）
   title     String   @default("")
+  /// 这条会话当前使用的模型配置；null = 跟随「设置 → AI 模型」里的默认模型。
+  /// 不建外键：模型配置被删后这里会悬空，前端读到失效 id 就回落默认模型。
+  modelConfigId String? @map("model_config_id")
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 

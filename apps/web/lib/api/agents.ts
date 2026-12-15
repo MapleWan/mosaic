@@ -16,6 +16,7 @@ import {
   type AgentCatalogDto,
   type AgentConversationDetailDto,
   type AgentConversationListDto,
+  type AgentConversationModelDto,
   type AgentProposalDto,
   type AgentRunDto,
   type AgentStreamEvent,
@@ -190,6 +191,22 @@ export async function listAgentConversations(
 /** 单条会话回放：浮层恢复上次会话时按需拉取 */
 export async function getAgentConversation(conversationId: string): Promise<AgentConversationDetailDto> {
   return api.get<AgentConversationDetailDto>(`/agents/conversations/${encodeURIComponent(conversationId)}`);
+}
+
+/**
+ * 记住这条会话用哪个模型（会话级模型记忆）。
+ *
+ * modelConfigId 必传：null = 改回跟随默认模型。不传字段是「不改」，
+ * 两者语义不同，前端不能靠省略表达“清除”。
+ */
+export async function updateAgentConversationModel(
+  conversationId: string,
+  modelConfigId: string | null,
+): Promise<AgentConversationModelDto> {
+  return api.patch<AgentConversationModelDto>(
+    `/agents/conversations/${encodeURIComponent(conversationId)}/model`,
+    { modelConfigId },
+  );
 }
 
 /** 能力清单：浮层自己取一份，历史气泡才能显示智能体标题与长度上限 */

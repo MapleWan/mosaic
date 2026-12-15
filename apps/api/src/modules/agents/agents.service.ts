@@ -10,6 +10,7 @@ import {
   type AgentConversationDetailDto,
   type AgentConversationListDto,
   type AgentConversationListQuery,
+  type AgentConversationModelDto,
   type AgentProposalDto,
   type AgentProposalResolution,
   type AgentRunDto,
@@ -173,6 +174,7 @@ export class AgentsService {
       select: {
         id: true,
         title: true,
+        modelConfigId: true,
         createdAt: true,
         updatedAt: true,
         _count: { select: { runs: true } },
@@ -201,12 +203,61 @@ export class AgentsService {
         runCount: conversation._count.runs,
         lastStatus: (conversation.runs[0]?.status as AgentRunStatus | undefined) ?? null,
       },
+      // 会话级模型记忆：前端切换会话时拿它初始化模型选择器
+      modelConfigId: conversation.modelConfigId,
       runs: runs.map((run) => ({
         ...toRunDto(run),
         steps: run.steps.map(toStepDto),
         proposals: run.proposals.map((proposal) => toProposalDto(proposal)),
       })),
     };
+  }
+
+  /**
+   * 记住这条会话用哪个模型（会话级模型记忆）。
+   *
+   * 模型不是「全局偏好」而是「这条会话用谁回答」：用户同时维护多条会话时，
+   * A 用推理模型问代码、B 用便宜模型问琐事，模型跟着会话走才不用每次来回切。
+   * null = 改回跟随「设置 → AI 模型」里的默认模型。
+   *
+   * 只写 modelConfigId 一个字段，并显式把 updatedAt 写回原值 ——
+   * `@updatedAt` 只在行被写时推进，而会话列表靠它排「最近聊过的那条」，
+   * 换模型不算一次对话，不该把这条会话顶到最前。
+   */
+  async updateConversationModel(
+    viewer: Viewer,
+    conversationId: string,
+    modelConfigId: string | null,
+  ): Promise<AgentConversationModelDto> {
+    const userId = requireUserId(viewer);
+    const conversation = await this.prisma.agentConversation.findFirst({
+      where: { id: conversationId, userId },
+      select: { id: true, updatedAt: true },
+    });
+    if (!conversation) {
+      throw this.conversationNotFound();
+    }
+
+    if (modelConfigId) {
+      // 指向他人配置与指向不存在的配置同构返回 404，不泄露该 id 是否存在
+      const owned = await this.prisma.llmModelConfig.findFirst({
+        where: { id: modelConfigId, userId },
+        select: { id: true },
+      });
+      if (!owned) {
+        throw new NotFoundException({
+          statusCode: 404,
+          code: ErrorCode.NOT_FOUND,
+          message: '没有找到这个模型配置',
+        });
+      }
+    }
+
+    await this.prisma.agentConversation.update({
+      where: { id: conversation.id },
+      data: { modelConfigId, updatedAt: conversation.updatedAt },
+    });
+    return { modelConfigId };
   }
 
   /**

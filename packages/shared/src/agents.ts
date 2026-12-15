@@ -407,8 +407,31 @@ export type AgentConversationListDto = z.infer<typeof AgentConversationListDtoSc
 export const AgentConversationDetailDtoSchema = z.object({
   conversation: AgentConversationSummaryDtoSchema,
   runs: z.array(AgentRunWithStepsDtoSchema),
+  /**
+   * 这条会话当前使用的模型配置；null = 跟随「设置 → AI 模型」里的默认模型。
+   *
+   * 放在详情顶层而不是 summary 里：列表项只够画一条可点击的历史，不必带模型；
+   * 而模型是「这条会话用谁回答」的属性，切换会话时前端要拿它初始化选择器。
+   */
+  modelConfigId: z.string().nullable(),
 });
 export type AgentConversationDetailDto = z.infer<typeof AgentConversationDetailDtoSchema>;
+
+/**
+ * PATCH /agents/conversations/:id/model 的入参与返回。
+ *
+ * 字段必填（可显式为 null）：null 与「不传」语义不同 ——
+ * null = 改回跟随默认模型，不传 = 这次不改。
+ */
+export const UpdateAgentConversationModelInputSchema = z.object({
+  modelConfigId: z.string().min(1).max(64).nullable(),
+});
+export type UpdateAgentConversationModelInput = z.infer<typeof UpdateAgentConversationModelInputSchema>;
+
+export const AgentConversationModelDtoSchema = z.object({
+  modelConfigId: z.string().nullable(),
+});
+export type AgentConversationModelDto = z.infer<typeof AgentConversationModelDtoSchema>;
 
 /** GET /api/agents/usage：当日 token 消耗与剩余额度（按 Asia/Shanghai 日历日） */
 export const AgentUsageDtoSchema = z.object({

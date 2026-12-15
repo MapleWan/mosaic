@@ -114,7 +114,12 @@ export function AgentLauncher({ user = null }: { user?: ViewerUserDto | null }) 
   const [draftNonce, setDraftNonce] = React.useState(0);
   const pathname = usePathname();
 
-  const { modelConfigId, select: selectModel } = useAgentModelSelection(models);
+  const { modelConfigId, select: selectModel } = useAgentModelSelection(models, {
+    conversationId,
+    // 会话详情还在路上时不当真：用旧会话的模型闪一下不如先按默认算
+    storedModelConfigId:
+      detail && detail.conversation.id === conversationId ? detail.modelConfigId : null,
+  });
 
   /** 模型 / 目录只拉一次；设置页改完配置下次整页加载就会是新的 */
   const resourcesLoaded = React.useRef(false);

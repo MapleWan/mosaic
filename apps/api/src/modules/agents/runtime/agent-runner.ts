@@ -391,8 +391,14 @@ export class AgentRunner {
   ): Promise<{ id: string; title: string }> {
     if (!request.conversationId) {
       const created = await this.prisma.agentConversation.create({
-        // 只发了图没写字：标题得有个可辨认的种子，否则侧栏会出现一条空标题
-        data: { userId, title: previewText(request.message, 60) || '图片提问' },
+        data: {
+          userId,
+          // 只发了图没写字：标题得有个可辨认的种子，否则侧栏会出现一条空标题
+          title: previewText(request.message, 60) || '图片提问',
+          // 会话记住这一轮用的模型：草稿态切过模型时，这是它第一次落库的地方；
+          // 没选过就是 null —— 新会话默认跟随「设置 → AI 模型」里的默认模型
+          modelConfigId: request.modelConfigId ?? null,
+        },
         select: { id: true, title: true },
       });
       return created;

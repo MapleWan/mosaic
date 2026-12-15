@@ -5,6 +5,7 @@ import {
   HttpCode,
   NotFoundException,
   Param,
+  Patch,
   Post,
   Query,
   Res,
@@ -19,17 +20,20 @@ import {
   AgentProposalApproveInputSchema,
   AgentProposalDecisionInputSchema,
   ErrorCode,
+  UpdateAgentConversationModelInputSchema,
   type AgentCatalogDto,
   type AgentChatInput,
   type AgentConversationDetailDto,
   type AgentConversationListDto,
   type AgentConversationListQuery,
+  type AgentConversationModelDto,
   type AgentProposalApproveInput,
   type AgentProposalDecisionInput,
   type AgentProposalDto,
   type AgentRunDto,
   type AgentStreamEvent,
   type AgentUsageDto,
+  type UpdateAgentConversationModelInput,
   type Viewer,
 } from '@maple/shared';
 import { SessionGuard } from '../../common/auth/session.guard.js';
@@ -217,6 +221,24 @@ export class AgentsController {
   ): Promise<AgentConversationDetailDto> {
     requireId(id, '没有找到这个会话');
     return this.agents.getConversation(viewer, id);
+  }
+
+  /**
+   * 记住这条会话用哪个模型。
+   *
+   * 模型是会话的属性而不是全局偏好：多条会话并行时，各自用哪个模型才不会互相踩。
+   * body 里的 modelConfigId 必填（可显式为 null = 改回跟随默认模型），
+   * 不传字段与传 null 语义不同，不给「不传」留歧义。
+   */
+  @Patch('conversations/:id/model')
+  updateConversationModel(
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(UpdateAgentConversationModelInputSchema))
+    body: UpdateAgentConversationModelInput,
+    @CurrentViewer() viewer: Viewer,
+  ): Promise<AgentConversationModelDto> {
+    requireId(id, '没有找到这个会话');
+    return this.agents.updateConversationModel(viewer, id, body.modelConfigId);
   }
 
   /** 停止一条正在跑的 run（幂等，已结束的只回当前状态） */

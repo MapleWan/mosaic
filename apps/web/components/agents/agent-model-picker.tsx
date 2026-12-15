@@ -14,17 +14,10 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { updateAgentConversationModel } from "@/lib/api/agents";
+import { toErrorMessage } from "@/lib/api/client";
 import { cn } from "@/lib/utils";
 import { LLM_PROVIDER_PRESETS, type LlmModelConfigDto } from "@maple/shared";
-
-/**
- * 模型选择的落点：存 localStorage 而不是会话字段。
- *
- * 换模型是「这一阵子想用谁」的偏好，不是某条会话的属性 —— 存进会话意味着每次换会话
- * 都要重新挑一遍。存 id 而不是整套配置：配置被删后只剩一个失效 id，回落到默认模型即可，
- * 不会把旧的服务地址 / Key 提示一起搬出来。
- */
-const MODEL_STORAGE_KEY = "mosaic.agent.modelConfigId";
 
 function providerLabel(provider: string): string {
   const preset = (LLM_PROVIDER_PRESETS as Record<string, { label: string } | undefined>)[provider];
@@ -44,46 +37,78 @@ export function defaultModelOf(models: LlmModelConfigDto[]): LlmModelConfigDto |
   return models.find((model) => model.isDefault) ?? models[0] ?? null;
 }
 
-export function useAgentModelSelection(models: LlmModelConfigDto[]) {
+/**
+ * 会话级模型选择：模型是「这条会话用谁回答」的属性，因此落库而不是 localStorage。
+ *
+ * 为什么不再是全局偏好：用户会同时维护多条会话 —— A 用推理模型问代码、
+ * B 用便宜模型问琐事，模型跟着会话走才不用每次来回切。落库还顺带解决了
+ * 「刷新 / 换浏览器 / 换入口（工作台 ↔ 浮层）还对不上」的问题。
+ *
+ * 新会话一律从「跟随默认模型」起步（null）：那是「这条会话还没选过模型」的干净状态，
+ * 用户切了才记下来。
+ */
+export function useAgentModelSelection(
+  models: LlmModelConfigDto[],
+  options: {
+    /** 当前会话 id；null = 还没建会话的草稿 */
+    conversationId?: string | null;
+    /** 会话库里记着的模型（会话详情的 modelConfigId） */
+    storedModelConfigId?: string | null;
+  } = {},
+) {
+  const { conversationId = null, storedModelConfigId = null } = options;
   const [modelConfigId, setModelConfigId] = React.useState<string | null>(null);
+  /** 当前选择的旁路镜像：保存失败要回滚，回滚需要一个不受闭包影响的旧值 */
+  const currentRef = React.useRef<string | null>(null);
 
-  // 首帧不读 localStorage：RSC 与浏览器渲染的内容必须一致，恢复放在挂载后
+  // 换会话 = 换模型：库里记着什么就用什么
+  const prevConversationRef = React.useRef<string | null>(conversationId);
   React.useEffect(() => {
-    if (typeof window === "undefined") return;
-    let stored: string | null = null;
-    try {
-      stored = window.localStorage.getItem(MODEL_STORAGE_KEY);
-    } catch {
-      return;
+    const previous = prevConversationRef.current;
+    prevConversationRef.current = conversationId;
+    // 草稿转正（首次提问拿到会话 id）：刚提交给服务端的模型就是这条会话的模型，
+    // 库里详情还没回来（此时还是 null），不能用它把刚选好的模型盖回默认。
+    if (previous === null && conversationId !== null) return;
+    currentRef.current = storedModelConfigId;
+    setModelConfigId(storedModelConfigId);
+  }, [conversationId, storedModelConfigId]);
+
+  /**
+   * 模型配置被删后，会话里记的 id 会悬空（那边不建外键）。
+   * 悬空 id 跑起来只会报错，不如回落默认模型，并顺手把失效记录清掉。
+   */
+  React.useEffect(() => {
+    if (!modelConfigId) return;
+    // 列表还没拉回来时不能判失效，否则会把刚选好的模型误清成默认
+    if (models.length === 0) return;
+    if (models.some((model) => model.id === modelConfigId)) return;
+    currentRef.current = null;
+    setModelConfigId(null);
+    if (conversationId) {
+      void updateAgentConversationModel(conversationId, null).catch(() => {
+        // 清不掉也不影响使用：下次进来前端照样回落默认
+      });
     }
-    // 配置可能已被删除：列表里没有就回落默认模型，顺手清掉失效记录
-    if (!stored) return;
-    if (models.some((model) => model.id === stored)) {
-      setModelConfigId(stored);
-    } else {
-      try {
-        window.localStorage.removeItem(MODEL_STORAGE_KEY);
-      } catch {
-        // 隐私模式下写不了，忽略
-      }
-    }
-  }, [models]);
+  }, [models, modelConfigId, conversationId]);
 
   const select = React.useCallback(
     (id: string | null) => {
+      const previous = currentRef.current;
+      currentRef.current = id;
       setModelConfigId(id);
-      try {
-        if (id) window.localStorage.setItem(MODEL_STORAGE_KEY, id);
-        else window.localStorage.removeItem(MODEL_STORAGE_KEY);
-      } catch {
-        // 存不了就只在本页生效，不影响这一轮对话
-      }
       const label = id
         ? (models.find((model) => model.id === id)?.displayName ?? "所选模型")
         : defaultModelOf(models)?.displayName;
       toast.success(label ? `已切换模型：${label}` : "已切换回默认模型");
+      // 草稿还没建会话：先记在本地，随下一条提问发给服务端，建会话时一并落库
+      if (!conversationId) return;
+      void updateAgentConversationModel(conversationId, id).catch((error) => {
+        currentRef.current = previous;
+        setModelConfigId(previous);
+        toast.error(toErrorMessage(error, "模型切换没能保存，已恢复原来的选择"));
+      });
     },
-    [models],
+    [conversationId, models],
   );
 
   return { modelConfigId, select };
