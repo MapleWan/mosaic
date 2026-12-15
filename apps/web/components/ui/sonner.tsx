@@ -40,8 +40,10 @@ const Toaster = ({ ...props }: ToasterProps) => {
       }
       toastOptions={{
         classNames: {
+          // 主题色薄膜（primary 12%）叠在 55% 透明的 popover 底上：比实色浮层更透，又带一点主题色；
+          // 混色走 sRGB（OKLCH 里跟 transparent 混会把色相拽向暖黄）
           toast:
-            "cn-toast !rounded-xl !border-border/70 !bg-popover/95 !text-popover-foreground !shadow-lg !backdrop-blur-xl",
+            "cn-toast !rounded-xl !border-primary/20 !bg-[color-mix(in_srgb,var(--primary)_12%,color-mix(in_srgb,var(--popover)_55%,transparent))] !text-popover-foreground !shadow-lg !backdrop-blur-xl !backdrop-saturate-150",
         },
       }}
       {...props}

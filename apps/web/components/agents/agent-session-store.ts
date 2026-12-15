@@ -254,6 +254,34 @@ class AgentSessionStore {
     this.sync(session);
   }
 
+  /**
+   * 忘掉一条会话：掐断它还在跑的流，并把它的消息与缓存从内存里清掉。
+   *
+   * 会话被删掉后，那条流再写下去就是写进虚空 —— 服务端已经没有这条会话了。
+   * 这里 abort 的是本地连接，服务端会把它记成一次「客户端中途关闭」。
+   */
+  removeConversation(conversationId: string): void {
+    const targets = new Set<Session>();
+    for (const session of this.sessions.values()) {
+      if (session.conversationId === conversationId) targets.add(session);
+    }
+    if (targets.size === 0) return;
+
+    for (const session of targets) {
+      session.abort?.abort();
+      session.entries = [];
+      session.running = false;
+      session.activeId = null;
+      session.proposalBusy = null;
+      // 先同步再删 key：订阅者要从快照里看到「这条会话空了」
+      this.sync(session);
+    }
+    for (const [key, session] of [...this.sessions.entries()]) {
+      if (targets.has(session)) this.sessions.delete(key);
+    }
+    this.syncRunning();
+  }
+
   async decideProposal(
     key: string,
     proposalId: string,

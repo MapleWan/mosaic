@@ -11,6 +11,7 @@ import {
   type AgentConversationListDto,
   type AgentConversationListQuery,
   type AgentConversationModelDto,
+  type AgentConversationTitleDto,
   type AgentProposalDto,
   type AgentProposalResolution,
   type AgentRunDto,
@@ -29,6 +30,7 @@ import { allAgentDefinitions, DIRECT_AGENT } from './registry/index.js';
 import { listAgentToolCatalog } from './tools/registry.js';
 import { AgentRunner, RUN_CANCELLED_CODE, type AgentRunRequest } from './runtime/agent-runner.js';
 import { AuditService } from './runtime/audit.service.js';
+import { AgentCheckpointerService } from './runtime/checkpointer.js';
 import { applyUserBudgetOverrides } from './runtime/budget.js';
 import { requireUserId } from './runtime/agent-context.js';
 import { ProposalExecutor, toProposalDto } from './runtime/proposal-executor.js';
@@ -53,6 +55,7 @@ export class AgentsService {
     private readonly runner: AgentRunner,
     private readonly audit: AuditService,
     private readonly proposals: ProposalExecutor,
+    private readonly checkpointer: AgentCheckpointerService,
   ) {}
 
   /** 驱动一次对话；SSE 帧的写出与断连由 controller 持有 */
@@ -258,6 +261,75 @@ export class AgentsService {
       data: { modelConfigId, updatedAt: conversation.updatedAt },
     });
     return { modelConfigId };
+  }
+
+  /**
+   * 改会话标题。
+   *
+   * 标题只是给人看的名字，不影响会话内容与模型选择，所以写得很窄：
+   * 只改 title 一个字段，并显式回写 updatedAt —— 改标题不是一次对话，
+   * 不该把这条会话顶到「最近聊过」的最前。
+   */
+  async updateConversationTitle(
+    viewer: Viewer,
+    conversationId: string,
+    title: string,
+  ): Promise<AgentConversationTitleDto> {
+    const userId = requireUserId(viewer);
+    const conversation = await this.prisma.agentConversation.findFirst({
+      where: { id: conversationId, userId },
+      select: { id: true, updatedAt: true },
+    });
+    if (!conversation) {
+      throw this.conversationNotFound();
+    }
+
+    // 换行与连续空白压成空格：标题在侧栏与页头都是单行展示
+    const next = title.replace(/\s+/g, " ").trim();
+    await this.prisma.agentConversation.update({
+      where: { id: conversation.id },
+      data: { title: next, updatedAt: conversation.updatedAt },
+    });
+    return { title: next };
+  }
+
+  /**
+   * 删掉一条会话，连同它的对话内容一起抹掉。
+   *
+   * 删除顺序有讲究：
+   * 1. 先停掉在飞的 run —— 否则它收尾时还会往一条已经没了的会话上写状态；
+   * 2. 再删 run（steps 随外键级联删）—— runs 的外键是 SET NULL，反过来先删会话的话，
+   *    run 会变成查不回来的孤儿，而它的正文还留在库里；
+   * 3. 最后删会话本身，以及 LangGraph 的会话记忆（thread_id = 会话 id）。
+   *
+   * 待确认的提案也一起删：它的内容属于这条会话，留下来就是一份没人认领的写操作。
+   */
+  async deleteConversation(viewer: Viewer, conversationId: string): Promise<void> {
+    const userId = requireUserId(viewer);
+    const conversation = await this.prisma.agentConversation.findFirst({
+      where: { id: conversationId, userId },
+      select: { id: true },
+    });
+    if (!conversation) {
+      throw this.conversationNotFound();
+    }
+
+    const running = await this.prisma.agentRun.findMany({
+      where: { conversationId: conversation.id, userId, status: { in: ['queued', 'running'] } },
+      select: { id: true },
+    });
+    for (const run of running) {
+      this.runner.cancel(userId, run.id);
+    }
+
+    await this.prisma.agentProposal.deleteMany({
+      where: { userId, run: { conversationId: conversation.id } },
+    });
+    await this.prisma.agentRun.deleteMany({ where: { conversationId: conversation.id, userId } });
+    await this.prisma.agentConversation.delete({ where: { id: conversation.id } });
+
+    // LangGraph 的会话记忆：会话没了，记忆留着只是占地方的孤儿数据
+    await this.checkpointer.deleteThread(conversation.id);
   }
 
   /**

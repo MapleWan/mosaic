@@ -433,6 +433,27 @@ export const AgentConversationModelDtoSchema = z.object({
 });
 export type AgentConversationModelDto = z.infer<typeof AgentConversationModelDtoSchema>;
 
+/**
+ * PATCH /agents/conversations/:id/title 的入参与返回。
+ *
+ * 标题默认取首条提问的截断，用户可以改成任何自己想看的名字。
+ * - 允许留空：留空 = 「未命名会话」，比悄悄退回首条提问更诚实（用户会以为编辑没生效）；
+ * - 换行与连续空白压成空格：标题在侧栏与页头都是单行展示，塞进换行会把布局撑乱。
+ */
+export const UpdateAgentConversationTitleInputSchema = z.object({
+  title: z
+    .string()
+    .max(200)
+    .transform((value) => value.replace(/\s+/g, " ").trim())
+    .refine((value) => value.length <= 120, { message: "标题最多 120 个字符" }),
+});
+export type UpdateAgentConversationTitleInput = z.infer<typeof UpdateAgentConversationTitleInputSchema>;
+
+export const AgentConversationTitleDtoSchema = z.object({
+  title: z.string(),
+});
+export type AgentConversationTitleDto = z.infer<typeof AgentConversationTitleDtoSchema>;
+
 /** GET /api/agents/usage：当日 token 消耗与剩余额度（按 Asia/Shanghai 日历日） */
 export const AgentUsageDtoSchema = z.object({
   /** 统计口径的日历日 YYYY-MM-DD（Asia/Shanghai），与每日记录同一口径 */

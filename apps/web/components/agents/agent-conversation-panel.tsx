@@ -15,7 +15,12 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useAgentRunningIds } from "./agent-session-store";
+import {
+  AgentConversationActions,
+  AgentTitleInput,
+  useConversationTitleEditor,
+} from "./agent-conversation-actions";
+import { agentSessions, useAgentRunningIds } from "./agent-session-store";
 import { listAgentConversations } from "@/lib/api/agents";
 import { toErrorMessage } from "@/lib/api/client";
 import { formatDate, formatRelative } from "@/lib/format";
@@ -202,6 +207,26 @@ export function AgentConversationPanel({
   const groups = React.useMemo(() => groupConversations(items), [items]);
   const searching = debouncedQuery.length > 0;
 
+  /** 改完标题就地更新列表项：重拉整页会打断正在滚的列表 */
+  const handleRenamed = React.useCallback((id: string, title: string) => {
+    setItems((prev) => prev.map((item) => (item.id === id ? { ...item, title } : item)));
+  }, []);
+
+  /**
+   * 删掉一条会话：列表里拿掉它，正在跑的流一并掐掉 ——
+   * 会话都没了，那条流再写下去就是写进虚空。
+   * 删掉的正好是当前会话时回到「新会话」，否则页面会停在一个已不存在的会话上。
+   */
+  const handleDeleted = React.useCallback(
+    (id: string) => {
+      setItems((prev) => prev.filter((item) => item.id !== id));
+      setTotal((prev) => Math.max(0, prev - 1));
+      agentSessions.removeConversation(id);
+      if (id === activeId) onSelect(null);
+    },
+    [activeId, onSelect],
+  );
+
   return (
     <div className={cn("flex min-h-0 flex-1 flex-col", className)}>
       <div className="flex flex-col gap-2 px-2 pt-2 pb-1">
@@ -307,6 +332,8 @@ export function AgentConversationPanel({
                         active={item.id === activeId}
                         live={runningIds.includes(item.id)}
                         onSelect={() => onSelect(item.id)}
+                        onRenamed={handleRenamed}
+                        onDeleted={handleDeleted}
                       />
                     </li>
                   ))}
@@ -339,70 +366,102 @@ function ConversationRow({
   active,
   live,
   onSelect,
+  onRenamed,
+  onDeleted,
 }: {
   item: AgentConversationSummaryDto;
   active: boolean;
   /** 仓库里有在跑的流：比库里的 lastStatus 更实时，切换会话也能看到 */
   live: boolean;
   onSelect: () => void;
+  onRenamed: (id: string, title: string) => void;
+  onDeleted: (id: string) => void;
 }) {
   const status = item.lastStatus ? STATUS_LABEL[item.lastStatus] : undefined;
+  const editor = useConversationTitleEditor({
+    conversationId: item.id,
+    title: item.title,
+    onSaved: (title) => onRenamed(item.id, title),
+  });
+
+  // 编辑态：整行换成输入框（行内编辑，不弹窗）
+  if (editor.editing) {
+    return (
+      <div className="flex items-center gap-1 px-1 py-1">
+        <AgentTitleInput editor={editor} className="h-7 flex-1 rounded-[var(--radius-sm)] text-xs" />
+      </div>
+    );
+  }
 
   return (
-    <button
-      type="button"
-      onClick={onSelect}
-      aria-current={active ? "true" : undefined}
-      title={item.title || "未命名会话"}
+    <div
       className={cn(
-        "group flex w-full items-start gap-2 rounded-[var(--radius-md)] px-2 py-2 text-left",
+        "group relative flex w-full items-start gap-0.5 rounded-[var(--radius-md)]",
         "transition-colors duration-[var(--motion-quick)] ease-[var(--ease-maple)]",
-        "hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+        "hover:bg-accent/50 focus-within:bg-accent/50",
         active ? "bg-accent/75" : "bg-transparent",
       )}
     >
-      <span
-        aria-hidden
-        className={cn(
-          "mt-1.5 size-1.5 shrink-0 rounded-full",
-          live ? "bg-primary" : (status?.dot ?? (active ? "bg-primary" : "bg-transparent")),
-        )}
-      />
-      <span className="min-w-0 flex-1">
+      <button
+        type="button"
+        onClick={onSelect}
+        aria-current={active ? "true" : undefined}
+        title={item.title || "未命名会话"}
+        className="flex min-w-0 flex-1 items-start gap-2 rounded-[var(--radius-md)] px-2 py-2 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      >
         <span
+          aria-hidden
           className={cn(
-            "block truncate text-[0.8rem] leading-snug",
-            active ? "text-foreground" : "text-foreground/85 group-hover:text-foreground",
+            "mt-1.5 size-1.5 shrink-0 rounded-full",
+            live ? "bg-primary" : (status?.dot ?? (active ? "bg-primary" : "bg-transparent")),
           )}
-        >
-          {item.title || "未命名会话"}
+        />
+        <span className="min-w-0 flex-1">
+          <span
+            className={cn(
+              "block truncate text-[0.8rem] leading-snug",
+              active ? "text-foreground" : "text-foreground/85 group-hover:text-foreground",
+            )}
+          >
+            {item.title || "未命名会话"}
+          </span>
+          <span className="mt-0.5 flex items-center gap-1.5 text-[0.65rem] text-muted-foreground">
+            <span>{formatRelative(item.updatedAt)}</span>
+            {item.runCount > 0 && (
+              <>
+                <span aria-hidden>·</span>
+                <span>{item.runCount} 轮</span>
+              </>
+            )}
+            {live ? (
+              <>
+                <span aria-hidden>·</span>
+                <span className="inline-flex items-center gap-1 text-primary">
+                  <LoaderIcon className="size-2.5 animate-spin" aria-hidden />
+                  生成中
+                </span>
+              </>
+            ) : status ? (
+              <>
+                <span aria-hidden>·</span>
+                <span className={item.lastStatus === "failed" ? "text-destructive" : undefined}>
+                  {status.text}
+                </span>
+              </>
+            ) : null}
+          </span>
         </span>
-        <span className="mt-0.5 flex items-center gap-1.5 text-[0.65rem] text-muted-foreground">
-          <span>{formatRelative(item.updatedAt)}</span>
-          {item.runCount > 0 && (
-            <>
-              <span aria-hidden>·</span>
-              <span>{item.runCount} 轮</span>
-            </>
-          )}
-          {live ? (
-            <>
-              <span aria-hidden>·</span>
-              <span className="inline-flex items-center gap-1 text-primary">
-                <LoaderIcon className="size-2.5 animate-spin" aria-hidden />
-                生成中
-              </span>
-            </>
-          ) : status ? (
-            <>
-              <span aria-hidden>·</span>
-              <span className={item.lastStatus === "failed" ? "text-destructive" : undefined}>
-                {status.text}
-              </span>
-            </>
-          ) : null}
-        </span>
-      </span>
-    </button>
+      </button>
+      {/* 操作按钮浮在行尾：不占标题宽度，悬停 / 聚焦才显形 */}
+      <div className="pointer-events-none absolute top-1/2 right-1 flex -translate-y-1/2 items-center gap-0.5 rounded-[var(--radius-sm)] bg-card/70 p-0.5 opacity-0 backdrop-blur-sm transition-opacity duration-[var(--motion-quick)] group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
+        <AgentConversationActions
+          editor={editor}
+          conversationId={item.id}
+          title={item.title}
+          runCount={item.runCount}
+          onDeleted={() => onDeleted(item.id)}
+        />
+      </div>
+    </div>
   );
 }

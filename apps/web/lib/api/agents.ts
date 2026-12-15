@@ -17,6 +17,7 @@ import {
   type AgentConversationDetailDto,
   type AgentConversationListDto,
   type AgentConversationModelDto,
+  type AgentConversationTitleDto,
   type AgentProposalDto,
   type AgentRunDto,
   type AgentStreamEvent,
@@ -207,6 +208,26 @@ export async function updateAgentConversationModel(
     `/agents/conversations/${encodeURIComponent(conversationId)}/model`,
     { modelConfigId },
   );
+}
+
+/**
+ * 改会话标题。
+ *
+ * 标题只影响显示，不影响会话内容与模型选择；留空就是「未命名会话」。
+ */
+export async function updateAgentConversationTitle(
+  conversationId: string,
+  title: string,
+): Promise<AgentConversationTitleDto> {
+  return api.patch<AgentConversationTitleDto>(
+    `/agents/conversations/${encodeURIComponent(conversationId)}/title`,
+    { title },
+  );
+}
+
+/** 删掉一条会话（连同里面的对话内容）；服务端 204 无正文 */
+export async function deleteAgentConversation(conversationId: string): Promise<void> {
+  await api.delete(`/agents/conversations/${encodeURIComponent(conversationId)}`);
 }
 
 /** 能力清单：浮层自己取一份，历史气泡才能显示智能体标题与长度上限 */

@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   NotFoundException,
@@ -21,12 +22,14 @@ import {
   AgentProposalDecisionInputSchema,
   ErrorCode,
   UpdateAgentConversationModelInputSchema,
+  UpdateAgentConversationTitleInputSchema,
   type AgentCatalogDto,
   type AgentChatInput,
   type AgentConversationDetailDto,
   type AgentConversationListDto,
   type AgentConversationListQuery,
   type AgentConversationModelDto,
+  type AgentConversationTitleDto,
   type AgentProposalApproveInput,
   type AgentProposalDecisionInput,
   type AgentProposalDto,
@@ -34,6 +37,7 @@ import {
   type AgentStreamEvent,
   type AgentUsageDto,
   type UpdateAgentConversationModelInput,
+  type UpdateAgentConversationTitleInput,
   type Viewer,
 } from '@maple/shared';
 import { SessionGuard } from '../../common/auth/session.guard.js';
@@ -239,6 +243,38 @@ export class AgentsController {
   ): Promise<AgentConversationModelDto> {
     requireId(id, '没有找到这个会话');
     return this.agents.updateConversationModel(viewer, id, body.modelConfigId);
+  }
+
+  /**
+   * 改会话标题。
+   *
+   * 标题默认取首条提问的截断，用户可以改成自己看得懂的名字；
+   * 留空就是「未命名会话」，不会被自动改回首条提问。
+   */
+  @Patch('conversations/:id/title')
+  updateConversationTitle(
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(UpdateAgentConversationTitleInputSchema))
+    body: UpdateAgentConversationTitleInput,
+    @CurrentViewer() viewer: Viewer,
+  ): Promise<AgentConversationTitleDto> {
+    requireId(id, '没有找到这个会话');
+    return this.agents.updateConversationTitle(viewer, id, body.title);
+  }
+
+  /**
+   * 删掉一条会话，连同它的对话内容。
+   *
+   * 204 无正文：删干净了就不需要回什么，前端只需把这一条从列表里拿掉。
+   */
+  @Delete('conversations/:id')
+  @HttpCode(204)
+  async deleteConversation(
+    @Param('id') id: string,
+    @CurrentViewer() viewer: Viewer,
+  ): Promise<void> {
+    requireId(id, '没有找到这个会话');
+    await this.agents.deleteConversation(viewer, id);
   }
 
   /** 停止一条正在跑的 run（幂等，已结束的只回当前状态） */

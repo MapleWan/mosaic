@@ -57,6 +57,21 @@ export class AgentCheckpointerService implements OnModuleDestroy {
     return this.saver;
   }
 
+  /**
+   * 删掉一条会话的会话记忆。
+   *
+   * 会话没了，checkpoint 里的 thread 就没人引用了：它还占着库，
+   * 而同一个 thread_id 再被用到时会把旧记忆读出来。清理失败只记日志 ——
+   * 这是善后，不该让「删会话」这件事失败。
+   */
+  async deleteThread(threadId: string): Promise<void> {
+    try {
+      await this.get().deleteThread(threadId);
+    } catch (error: unknown) {
+      this.logger.warn(`会话记忆清理失败 thread=${threadId}: ${String(error)}`);
+    }
+  }
+
   async onModuleDestroy(): Promise<void> {
     if (!this.pool) {
       return;

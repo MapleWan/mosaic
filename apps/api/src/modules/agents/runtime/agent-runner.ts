@@ -320,7 +320,7 @@ export class AgentRunner {
       errorMessage: status === 'cancelled' ? cancelMessage(signal) : null,
     });
     // 会话列表按 updatedAt 排，本轮无论文本长短都要把活跃时间顶上去
-    await this.touchConversation(conversation, request.message, answer);
+    await this.touchConversation(conversation, answer);
 
     request.onEvent({ type: 'run.finished', runId, conversationId, status, usage, truncated: usage.truncated });
   }
@@ -418,20 +418,17 @@ export class AgentRunner {
     return found;
   }
 
-  private async touchConversation(
-    conversation: { id: string; title: string },
-    message: string,
-    answer: string,
-  ): Promise<void> {
+  private async touchConversation(conversation: { id: string }, answer: string): Promise<void> {
     if (!answer) {
       return;
     }
     try {
       await this.prisma.agentConversation.update({
         where: { id: conversation.id },
-        // 写回同一个 title 看似多余，但 `@updatedAt` 只在行真的被写时才会推进，
-        // 而会话列表要靠它把「最近聊过的那条」排到最前
-        data: { title: conversation.title || previewText(message, 60) || '图片提问' },
+        // 只推进活跃时间，不碰 title：用户可能在这一轮跑完之前改过标题，
+        // 写回本轮开始时的快照会把那次编辑覆盖掉。
+        // `updatedAt` 要显式写 —— `@updatedAt` 只在行真的被写时才会推进
+        data: { updatedAt: new Date() },
       });
     } catch (error) {
       this.logger.warn(`会话活跃时间更新失败 conversation=${conversation.id}: ${describe(error)}`);

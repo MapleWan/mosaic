@@ -5,8 +5,14 @@ import { useRouter } from "next/navigation";
 import { PanelLeftIcon } from "lucide-react";
 
 import { AgentChat } from "./agent-chat";
+import {
+  AgentConversationActions,
+  AgentTitleInput,
+  useConversationTitleEditor,
+} from "./agent-conversation-actions";
 import { AgentConversationPanel } from "./agent-conversation-panel";
 import { useAgentModelSelection } from "./agent-model-picker";
+import { agentSessions } from "./agent-session-store";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
@@ -135,7 +141,35 @@ export function AgentWorkspace({
     [conversationId, router],
   );
 
-  const title = detail?.conversation.title?.trim() || (conversationId ? "会话" : "新会话");
+  /**
+   * 页头标题：默认取服务端那份，用户改过之后先显示本地的，
+   * 再让 router.refresh() 把 RSC 的数据也拉齐（侧栏与页头不能各说各话）。
+   */
+  const [titleOverride, setTitleOverride] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    setTitleOverride(null);
+  }, [conversationId]);
+
+  const serverTitle = detail?.conversation.title?.trim() ?? "";
+  const displayTitle = titleOverride ?? serverTitle;
+  const title = displayTitle.trim() ? displayTitle : conversationId ? "未命名会话" : "新会话";
+
+  const titleEditor = useConversationTitleEditor({
+    conversationId,
+    title: serverTitle,
+    onSaved: (next) => {
+      setTitleOverride(next);
+      router.refresh();
+    },
+  });
+
+  /** 删掉当前会话：内存里的那条流一并掐掉，页面回到「新会话」 */
+  const handleDeleteConversation = React.useCallback(() => {
+    if (!conversationId) return;
+    agentSessions.removeConversation(conversationId);
+    router.push("/agents");
+  }, [conversationId, router]);
+
   const sessionKey = conversationId ? `conv:${conversationId}` : `page:draft:${draftNonce}`;
 
   return (
@@ -153,7 +187,7 @@ export function AgentWorkspace({
       </aside>
 
       <section aria-label="对话" className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border/60 px-2 sm:px-3">
+        <header className="group flex h-12 shrink-0 items-center gap-2 border-b border-border/60 px-2 sm:px-3">
           <Button
             type="button"
             variant="ghost"
@@ -166,13 +200,31 @@ export function AgentWorkspace({
             <PanelLeftIcon className="size-4" aria-hidden />
           </Button>
 
-          <div className="flex min-w-0 flex-1 items-baseline gap-2">
-            <h1 className="truncate text-[0.82rem] font-medium text-foreground/90" title={title}>
-              {title}
-            </h1>
+          <div className="relative flex min-w-0 flex-1 items-baseline gap-2">
+            {titleEditor.editing ? (
+              <AgentTitleInput
+                editor={titleEditor}
+                className="h-7 min-w-0 max-w-md flex-1 rounded-[var(--radius-sm)] text-[0.82rem]"
+              />
+            ) : (
+              <h1 className="truncate text-[0.82rem] font-medium text-foreground/90" title={title}>
+                {title}
+              </h1>
+            )}
             <span className="hidden shrink-0 text-[0.65rem] text-muted-foreground sm:inline">
               主智能体
             </span>
+            {/* 浮在标题区右端：不占标题宽度，悬停 / 聚焦才显形 */}
+            {conversationId && !titleEditor.editing && (
+              <AgentConversationActions
+                editor={titleEditor}
+                conversationId={conversationId}
+                title={serverTitle}
+                runCount={detail?.conversation.runCount}
+                onDeleted={handleDeleteConversation}
+                className="pointer-events-none absolute top-1/2 right-0 -translate-y-1/2 rounded-[var(--radius-sm)] bg-card/70 p-0.5 opacity-0 backdrop-blur-sm transition-opacity duration-[var(--motion-quick)] group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"
+              />
+            )}
           </div>
 
           {usage && <UsagePill usage={usage} />}
