@@ -1,5 +1,5 @@
 /**
- * 双维度主题：色板（mint / kraft / violet / celadon / sakura）× 模式（light / dark / system）。
+ * 双维度主题：色板（mint / kraft / violet / celadon / sakura / ink）× 模式（light / dark / system）。
  *
  * 这是一个纯函数 + 浏览器 API 的小模块，被三处共用：
  * - app/layout.tsx 的内联首帧脚本（逻辑以字符串形式内联，不 import 本文件）
@@ -7,7 +7,7 @@
  * - components/theme/theme-controls.tsx（用户操作入口）
  */
 
-export type Palette = "mint" | "kraft" | "violet" | "celadon" | "sakura";
+export type Palette = "mint" | "kraft" | "violet" | "celadon" | "sakura" | "ink";
 export type Mode = "light" | "dark" | "system";
 export type ResolvedMode = "light" | "dark";
 
@@ -17,7 +17,14 @@ export const MODE_COOKIE = "maple_mode";
 export const DEFAULT_PALETTE: Palette = "violet";
 export const DEFAULT_MODE: Mode = "system";
 
-export const PALETTES: readonly Palette[] = ["mint", "kraft", "violet", "celadon", "sakura"];
+export const PALETTES: readonly Palette[] = [
+  "mint",
+  "kraft",
+  "violet",
+  "celadon",
+  "sakura",
+  "ink",
+];
 export const MODES: readonly Mode[] = ["light", "dark", "system"];
 
 export const PALETTE_OPTIONS: ReadonlyArray<{
@@ -56,6 +63,12 @@ export const PALETTE_OPTIONS: ReadonlyArray<{
     hint: "樱粉：柔粉低饱和、大圆角、轻玻璃",
     swatch: "linear-gradient(145deg, oklch(0.97 0.02 350), oklch(0.56 0.14 350))",
   },
+  {
+    value: "ink",
+    label: "水墨",
+    hint: "水墨：黑白极简、墨色主调、利落细边",
+    swatch: "linear-gradient(145deg, oklch(0.97 0.002 90), oklch(0.24 0.004 90))",
+  },
 ];
 
 /** Cookie 一年有效，全站可见，SameSite=Lax（Next 的 Server Action / 同站请求可用） */
@@ -67,7 +80,8 @@ export function isPalette(value: unknown): value is Palette {
     value === "kraft" ||
     value === "violet" ||
     value === "celadon" ||
-    value === "sakura"
+    value === "sakura" ||
+    value === "ink"
   );
 }
 
@@ -147,7 +161,7 @@ export function readDomTheme(): { palette: Palette; resolved: ResolvedMode } {
 export const THEME_INIT_SCRIPT = `(function(){try{
 var d=document.documentElement;
 function c(n){var m=document.cookie.match(new RegExp("(?:^|;\\\\s*)"+n+"=([^;]*)"));return m?decodeURIComponent(m[1]):null;}
-var p=c("${PALETTE_COOKIE}");if(p!=="mint"&&p!=="kraft"&&p!=="violet"&&p!=="celadon"&&p!=="sakura")p="${DEFAULT_PALETTE}";
+var p=c("${PALETTE_COOKIE}");if(p!=="mint"&&p!=="kraft"&&p!=="violet"&&p!=="celadon"&&p!=="sakura"&&p!=="ink")p="${DEFAULT_PALETTE}";
 var m=c("${MODE_COOKIE}");if(m!=="light"&&m!=="dark"&&m!=="system")m="${DEFAULT_MODE}";
 var dark=m==="dark"||(m==="system"&&window.matchMedia("(prefers-color-scheme: dark)").matches);
 d.dataset.theme=p;d.classList.toggle("dark",dark);d.style.colorScheme=dark?"dark":"light";

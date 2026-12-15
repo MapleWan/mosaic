@@ -87,8 +87,8 @@
 }
 
 /* ------------------------------------------------------------------ *
- * 2. 十套同构 token 块（顺序与特异性即优先级）
- *    html → mint → mint.dark → kraft → kraft.dark → violet → violet.dark → celadon → celadon.dark → sakura → sakura.dark
+ * 2. 十二套同构 token 块（顺序与特异性即优先级）
+ *    html → mint → mint.dark → kraft → kraft.dark → violet → violet.dark → celadon → celadon.dark → sakura → sakura.dark → ink → ink.dark
  *    每块必须定义全量 token，漏一个就会掉回下面的兜底（violet light）。
  * ------------------------------------------------------------------ */
 
@@ -845,6 +845,140 @@ html[data-theme="sakura"].dark {
   --noise-opacity: 0;
 }
 
+/* 2.12 ink light · 水墨 --------------------------------------------- */
+html[data-theme="ink"] {
+  --background: oklch(0.985 0.002 90);
+  --foreground: oklch(0.2 0.003 90);
+  --card: oklch(0.995 0.001 90);
+  --card-foreground: oklch(0.2 0.003 90);
+  --popover: oklch(0.998 0.001 90);
+  --popover-foreground: oklch(0.2 0.003 90);
+  --primary: oklch(0.24 0.004 90);
+  --primary-foreground: oklch(0.985 0.002 90);
+  --secondary: oklch(0.955 0.003 90);
+  --secondary-foreground: oklch(0.3 0.004 90);
+  --muted: oklch(0.96 0.003 90);
+  --muted-foreground: oklch(0.5 0.004 90);
+  --accent: oklch(0.93 0.006 90);
+  --accent-foreground: oklch(0.24 0.004 90);
+  --destructive: oklch(0.52 0.17 26);
+  --destructive-foreground: oklch(0.99 0.005 60);
+  --border: oklch(0.88 0.004 90);
+  --input: oklch(0.89 0.004 90);
+  --ring: oklch(0.35 0.005 90);
+  --link: oklch(0.32 0.005 90);
+  --link-hover: oklch(0.22 0.005 90);
+
+  --chart-1: oklch(0.24 0.004 90);
+  --chart-2: oklch(0.42 0.004 90);
+  --chart-3: oklch(0.58 0.004 90);
+  --chart-4: oklch(0.7 0.004 90);
+  --chart-5: oklch(0.8 0.004 90);
+
+  --radius: 0.375rem;
+
+  --sidebar: oklch(0.975 0.002 90);
+  --sidebar-foreground: oklch(0.2 0.003 90);
+  --sidebar-primary: oklch(0.24 0.004 90);
+  --sidebar-primary-foreground: oklch(0.985 0.002 90);
+  --sidebar-accent: oklch(0.93 0.006 90);
+  --sidebar-accent-foreground: oklch(0.24 0.004 90);
+  --sidebar-border: oklch(0.88 0.004 90);
+  --sidebar-ring: oklch(0.35 0.005 90);
+
+  --font-body: "Noto Sans SC", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-title: "Noto Serif SC", "Songti SC", ui-serif, Georgia, "Times New Roman", serif;
+  --font-code: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
+    "Liberation Mono", "PingFang SC", monospace;
+
+  --glass-bg: oklch(1 0 0 / 0.72);
+  --glass-border: oklch(0.3 0.004 90 / 0.14);
+  --glass-highlight: inset 0 1px 0 0 rgb(255 255 255 / 0.55);
+  --glass-shadow: 0 18px 44px -36px oklch(0.2 0.004 90 / 0.35);
+  --glass-blur: 0px;
+  --glass-saturate: 100%;
+
+  --page-glow: radial-gradient(
+      62rem 42rem at 10% -10%,
+      oklch(0.85 0.004 90 / 0.45),
+      transparent 62%
+    ),
+    radial-gradient(
+      46rem 32rem at 94% 4%,
+      oklch(0.9 0.003 90 / 0.28),
+      transparent 58%
+    );
+  --noise-opacity: 0.02;
+}
+
+/* 2.13 ink dark · 水墨 ---------------------------------------------- */
+html[data-theme="ink"].dark {
+  --background: oklch(0.165 0.002 90);
+  --foreground: oklch(0.93 0.003 90);
+  --card: oklch(0.205 0.003 90);
+  --card-foreground: oklch(0.93 0.003 90);
+  --popover: oklch(0.225 0.003 90);
+  --popover-foreground: oklch(0.93 0.003 90);
+  --primary: oklch(0.9 0.003 90);
+  --primary-foreground: oklch(0.18 0.003 90);
+  --secondary: oklch(0.26 0.003 90);
+  --secondary-foreground: oklch(0.9 0.003 90);
+  --muted: oklch(0.24 0.003 90);
+  --muted-foreground: oklch(0.7 0.004 90);
+  --accent: oklch(0.29 0.004 90);
+  --accent-foreground: oklch(0.95 0.003 90);
+  --destructive: oklch(0.7 0.16 22);
+  --destructive-foreground: oklch(0.2 0.03 25);
+  --border: oklch(1 0 0 / 12%);
+  --input: oklch(1 0 0 / 18%);
+  --ring: oklch(0.75 0.004 90);
+  --link: oklch(0.85 0.003 90);
+  --link-hover: oklch(0.95 0.003 90);
+
+  --chart-1: oklch(0.9 0.003 90);
+  --chart-2: oklch(0.72 0.003 90);
+  --chart-3: oklch(0.56 0.004 90);
+  --chart-4: oklch(0.42 0.004 90);
+  --chart-5: oklch(0.3 0.004 90);
+
+  --radius: 0.375rem;
+
+  --sidebar: oklch(0.185 0.002 90);
+  --sidebar-foreground: oklch(0.93 0.003 90);
+  --sidebar-primary: oklch(0.9 0.003 90);
+  --sidebar-primary-foreground: oklch(0.18 0.003 90);
+  --sidebar-accent: oklch(0.29 0.004 90);
+  --sidebar-accent-foreground: oklch(0.95 0.003 90);
+  --sidebar-border: oklch(1 0 0 / 12%);
+  --sidebar-ring: oklch(0.75 0.004 90);
+
+  --font-body: "Noto Sans SC", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-title: "Noto Serif SC", "Songti SC", ui-serif, Georgia, "Times New Roman", serif;
+  --font-code: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
+    "Liberation Mono", "PingFang SC", monospace;
+
+  --glass-bg: oklch(0.21 0.003 90 / 0.72);
+  --glass-border: rgb(255 255 255 / 0.1);
+  --glass-highlight: inset 0 1px 0 0 rgb(255 255 255 / 0.08);
+  --glass-shadow: 0 26px 60px -44px rgb(0 0 0 / 0.9);
+  --glass-blur: 0px;
+  --glass-saturate: 100%;
+
+  --page-glow: radial-gradient(
+      62rem 42rem at 8% -12%,
+      oklch(0.4 0.004 90 / 0.18),
+      transparent 60%
+    ),
+    radial-gradient(
+      48rem 34rem at 92% 2%,
+      oklch(0.35 0.003 90 / 0.12),
+      transparent 58%
+    );
+  --noise-opacity: 0.02;
+}
+
 /* ------------------------------------------------------------------ *
  * 3. 基础层
  * ------------------------------------------------------------------ */
@@ -1583,6 +1717,20 @@ body:has(.agents-shell) footer {
       transform: translateY(-2px);
       box-shadow: 0 22px 44px -28px oklch(0.55 0.13 350 / 0.42);
     }
+  }
+
+  /* ink：小圆角 + 墨线细边，无玻璃浮层感 */
+  html[data-theme="ink"] [data-slot="card"] {
+    border-radius: var(--radius-md);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--foreground) 10%, transparent);
+  }
+
+  html[data-theme="ink"] [data-slot="button"] {
+    border-radius: var(--radius-sm);
+  }
+
+  html[data-theme="ink"] [data-slot="badge"] {
+    letter-spacing: 0.04em;
   }
 
   /* kraft：小圆角 + 细边 + 纸感阴影 */
