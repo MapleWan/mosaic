@@ -139,8 +139,10 @@ type TocPref = {
   collapsed: boolean;
 };
 
-const TOC_PREF_KEY = "mosaic:toc-pref";
-const DEFAULT_TOC_PREF: TocPref = { side: "right", collapsed: false };
+/* 默认收起为贴边的「目录」胶囊，避免目录卡常驻遮挡阅读；
+   换键为 v2，丢弃旧版默认展开时写下的 collapsed:false 偏好 */
+const TOC_PREF_KEY = "mosaic:toc-pref:v2";
+const DEFAULT_TOC_PREF: TocPref = { side: "right", collapsed: true };
 
 function readTocPref(): TocPref {
   if (typeof window === "undefined") return DEFAULT_TOC_PREF;
@@ -164,7 +166,7 @@ function readTocPref(): TocPref {
  *   隐藏后缩成一枚贴边的「目录」胶囊按钮；
  * - 移动端（xl 以下）不占正文列，右侧边框中部一枚玻璃标签唤出从右侧滑出的抽屉，
  *   点选章节后自动收起；遮罩、Esc 均可关闭；
- * - 左右与折叠偏好（仅桌面）存入 localStorage；
+ * - 默认折叠为「目录」胶囊，点击展开；展开 / 收起与左右偏好（仅桌面）存入 localStorage；
  * - 正文容器在 xl 下预留了侧边距（见文章页），两边切换都不会压到正文。
  */
 export function FloatingToc({ items, className, title = "本页目录" }: TocProps) {

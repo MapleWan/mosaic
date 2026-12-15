@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { Metadata } from "next";
 
 import { BackToTop } from "@/components/layout/back-to-top";
+import { ArticleScrollReset } from "@/components/layout/article-scroll-reset";
 import { NavProgressProvider, TopProgressBar } from "@/components/layout/nav-progress";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
@@ -93,6 +94,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
               <main id="main" className="flex-1">
                 {children}
               </main>
+              <ArticleScrollReset />
               <BackToTop />
               <SiteFooter siteName={siteName} tagline={tagline} viewer={viewer} />
               {/* 底部居中悬浮坞：便笺与智能体共用一枚玻璃胶囊，点击或上滑打开各自面板；
