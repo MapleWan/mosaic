@@ -1954,15 +1954,30 @@ body:has(.agents-shell) footer {
     --tw-prose-td-borders: var(--border);
 
     max-width: 44rem;
-    font-size: 1.0625rem;
-    line-height: 1.8;
+    font-size: 1rem;
+    line-height: 1.75;
     line-break: strict;
     text-wrap: pretty;
     font-family: var(--font-body);
   }
 
   .prose-maple :where(p, li, dd) {
-    line-height: 1.8;
+    line-height: 1.75;
+  }
+
+  /* 段落与块的纵向节奏统一收紧一档：
+     typography 插件默认 1.25em 段距 + 旧版 1.8 行高在中文正文里偏松，
+     页面整体显得「大」。这里改用 rem 为基准，让段距、标题间距与块间距更紧凑。 */
+  .prose-maple > :where(p) {
+    margin-block: 1rem;
+  }
+
+  .prose-maple > :first-child {
+    margin-top: 0;
+  }
+
+  .prose-maple > :last-child {
+    margin-bottom: 0;
   }
 
   /* 阅读页正文放宽：默认 .prose-maple 为 44rem（编辑器 / 预览用），
@@ -2039,10 +2054,39 @@ body:has(.agents-shell) footer {
     position: relative;
   }
 
+  .prose-maple :where(h1) {
+    font-size: 1.75em;
+    line-height: 1.35;
+    margin-top: 0;
+    margin-bottom: 0.9rem;
+  }
+
   .prose-maple :where(h2) {
-    margin-top: 2.6em;
-    padding-bottom: 0.35em;
+    font-size: 1.35em;
+    line-height: 1.45;
+    margin-top: 2rem;
+    margin-bottom: 0.6rem;
+    padding-bottom: 0.3rem;
     border-bottom: 1px solid var(--border);
+  }
+
+  .prose-maple :where(h3) {
+    font-size: 1.15em;
+    line-height: 1.5;
+    margin-top: 1.5rem;
+    margin-bottom: 0.5rem;
+  }
+
+  .prose-maple :where(h4) {
+    font-size: 1.05em;
+    line-height: 1.55;
+    margin-top: 1.25rem;
+    margin-bottom: 0.4rem;
+  }
+
+  .prose-maple :where(ul, ol) {
+    margin-block: 0.9rem;
+    padding-inline-start: 1.35em;
   }
 
   /* 标题锚点 */
@@ -2083,7 +2127,8 @@ body:has(.agents-shell) footer {
     border-inline-start: 3px solid var(--primary);
     background-color: color-mix(in srgb, var(--accent) 45%, transparent);
     border-radius: var(--radius-md);
-    padding: 0.9em 1.15em;
+    margin-block: 1.25rem;
+    padding: 0.75em 1em;
     font-style: normal;
     quotes: "「" "」" "『" "』";
   }
@@ -2129,7 +2174,7 @@ body:has(.agents-shell) footer {
 
   .prose-maple :where(hr) {
     border-color: var(--border);
-    margin-block: 3em;
+    margin-block: 2rem;
   }
 
   .prose-maple :where(table) {
@@ -2137,6 +2182,7 @@ body:has(.agents-shell) footer {
     width: 100%;
     overflow-x: auto;
     border-collapse: collapse;
+    margin-block: 1.4rem;
     font-size: 0.94em;
   }
 
@@ -2148,7 +2194,7 @@ body:has(.agents-shell) footer {
   }
 
   .prose-maple :where(th, td) {
-    padding: 0.6em 0.9em;
+    padding: 0.5em 0.8em;
     border: 1px solid var(--border);
     text-align: start;
   }
@@ -2163,7 +2209,7 @@ body:has(.agents-shell) footer {
   }
 
   .prose-maple :where(figure) {
-    margin-block: 2em;
+    margin-block: 1.5rem;
   }
 
   .prose-maple :where(figcaption) {
@@ -2177,7 +2223,7 @@ body:has(.agents-shell) footer {
 /* 8. 代码块（rehype-pretty-code / shiki 双主题） ---------------------- */
 @layer utilities {
   .prose-maple figure[data-rehype-pretty-code-figure] {
-    margin-block: 1.9em;
+    margin-block: 1.5rem;
   }
 
   .prose-maple figure[data-rehype-pretty-code-figure] pre {
@@ -2185,10 +2231,10 @@ body:has(.agents-shell) footer {
     color: var(--shiki-light, var(--foreground));
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
-    padding: 1.05rem 1.2rem;
+    padding: 0.95rem 1.1rem;
     overflow-x: auto;
     font-size: 0.875rem;
-    line-height: 1.7;
+    line-height: 1.65;
     tab-size: 2;
   }
 
@@ -2266,7 +2312,7 @@ body:has(.agents-shell) footer {
 /* 8.2 Mermaid 图表（客户端 MermaidBlock） --------------------------- */
 @layer utilities {
   .prose-maple .mermaid-figure {
-    margin-block: 1.9em;
+    margin-block: 1.5rem;
   }
 
   /* 整图可点击：打开全屏预览 */
@@ -2315,21 +2361,50 @@ body:has(.agents-shell) footer {
     padding: 1.2rem 1.4rem;
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
-    /* mermaid default 主题按浅底设计，容器用近白的 card 托底 */
+    /* 配色已由 lib/mermaid-theme.ts 按站点 token 构建，容器统一用卡片底色托底 */
     background-color: var(--card);
     overflow-x: auto;
-  }
-
-  html.dark .prose-maple .mermaid-diagram {
-    background-color: color-mix(in srgb, var(--muted) 60%, transparent);
   }
 
   .prose-maple .mermaid-diagram svg {
     display: block;
     margin-inline: auto;
-    /* mermaid 会在 svg 上写内联 max-width，这里强制不超出正文宽 */
-    max-width: 100% !important;
+    /* 不要覆盖 mermaid 写在 svg 上的内联 max-width（那是图的自然宽度）：
+       覆盖成 100% !important 会把小图强行放大到正文宽度，文字被等比撑得很大。
+       容器窄于自然宽度时，mermaid 自己的 width="100%" 会等比缩小。 */
     height: auto;
+  }
+
+  /* mermaid 的 HTML label 渲染在 <foreignObject> 里，尺寸是在挂到 body 的临时容器
+     中测量出来的；注入 .prose-maple 后，正文的 p / code 等排版规则会改变行高与边距，
+     导致内容高度超过 foreignObject 的测量值而被裁剪（形状里的文字被截断）。
+     这里把标签内部还原成 mermaid 的 1.5 行高口径并清掉正文边距。 */
+  .prose-maple .mermaid-diagram svg foreignObject
+    :where(p, li, dd, ul, ol, h1, h2, h3, h4, h5, h6, blockquote, table, pre, figure) {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font-size: inherit;
+    font-family: inherit;
+    line-height: 1.5;
+    color: inherit;
+    text-wrap: initial;
+  }
+
+  .prose-maple .mermaid-diagram svg foreignObject :where(code) {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font-family: var(--font-code);
+    font-size: 0.9em;
+    line-height: inherit;
+    color: inherit;
+  }
+
+  .prose-maple .mermaid-diagram svg foreignObject :where(strong) {
+    font-weight: 700;
   }
 
   /* 加载中 / 解析失败：回退为源码展示，观感对齐普通代码块 */

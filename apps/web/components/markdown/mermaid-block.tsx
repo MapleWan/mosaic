@@ -17,6 +17,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { buildMermaidConfig } from "@/lib/mermaid-theme";
 import { readDomTheme } from "@/lib/theme";
 
 /**
@@ -25,8 +26,8 @@ import { readDomTheme } from "@/lib/theme";
  * - 由 lib/rehype-mermaid-block.ts 把代码块转成 <mermaid-block> 节点后，
  *   经 components 表映射到这里，源码通过唯一 text 子节点传入；
  * - mermaid 体积很大，用动态 import 按需加载（页面上没有图就不进 bundle 执行）；
- * - 主题跟随 DOM 上的 .dark（与 lib/theme.ts 的「DOM 是唯一事实来源」约定一致），
- *   用 MutationObserver 订阅 <html> 变化后重渲染；
+ * - 主题跟随 DOM 上的 .dark / data-theme（与 lib/theme.ts 的「DOM 是唯一事实来源」约定一致），
+ *   用 MutationObserver 订阅 <html> 变化后按站点 token 重建 mermaid 主题并重渲染；
  * - 解析失败 / 加载中回退为源码展示，SSR 首帧同样是源码，无水合错位；
  * - 渲染成功后整图可点击，打开全屏 Dialog：支持缩放（50%–300%）与拖拽平移。
  */
@@ -90,12 +91,7 @@ export function MermaidBlock({ children }: MermaidBlockProps) {
         const mermaid = await loadMermaid();
         if (cancelled) return;
         const { resolved } = readDomTheme();
-        mermaid.initialize({
-          startOnLoad: false,
-          securityLevel: "strict",
-          theme: resolved === "dark" ? "dark" : "default",
-          fontFamily: "inherit",
-        });
+        mermaid.initialize(buildMermaidConfig(resolved));
         const { svg: nextSvg } = await mermaid.render(id, source);
         if (!cancelled) {
           setSvg(nextSvg);
