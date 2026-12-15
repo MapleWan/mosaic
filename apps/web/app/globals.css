@@ -81,9 +81,14 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 
   /* 全站统一内容容器宽度（顶栏 / 各页 / footer / loading 共用）：
-     宽屏下让顶栏与正文铺得更开、同时保持上下左缘对齐；调宽窄只改这一行。
-     与编辑器外壳 max-w-[86rem] 同一套宽度语言。用 max-w-page 引用。 */
-  --container-page: 86rem;
+     笔记本及以下固定 86rem；宽屏（≥1600）起按视口 86% 平滑放宽，上限 112rem，
+     避免 2K / 4K 屏上内容缩成居中的一小条、两侧留白大得不合比例。
+     用 max-w-page 引用。 */
+  --container-page: clamp(86rem, 86vw, 112rem);
+
+  /* 超宽屏断点：2K 及以上。文章网格在此宽度从三列升为四列，
+     卡片宽度与大屏容器同步长胖时保持不变。 */
+  --breakpoint-3xl: 114rem;
 }
 
 /* ------------------------------------------------------------------ *
@@ -1271,6 +1276,48 @@ html[data-theme="kraft"] body::after {
 
   html.dark .toc-float-pill {
     border-color: color-mix(in srgb, var(--primary) 42%, rgb(255 255 255 / 0.12));
+  }
+
+  /* 宽屏阅读列：xl 起正文按 54rem 居中；挂有悬浮目录时再为两侧目录带让位
+     （每侧 16rem = 目录 14rem + 间距 1rem + 边距 1rem），视口不够宽时正文自动收窄，
+     保证目录始终贴着正文、既不会压在正文上也不会离得太远。 */
+  @media (min-width: 80rem) {
+    .post-reading-column {
+      width: 100%;
+      max-width: 54rem;
+      margin-inline: auto;
+    }
+
+    .post-reading-column[data-has-toc] {
+      max-width: min(54rem, calc(100vw - 32rem));
+    }
+  }
+
+  /* 悬浮目录停靠在阅读列外侧：跟着正文列走，而不是钉在视口最边上
+     （大屏下两者会隔开一大片空白）。偏移 = 阅读列到视口边缘的余量 − 目录宽 14rem − 间距 1rem，
+     不够时退回贴边 1rem。 */
+  .toc-float-dock[data-side="right"] {
+    right: 1rem;
+  }
+
+  .toc-float-dock[data-side="left"] {
+    left: 1rem;
+  }
+
+  @media (min-width: 80rem) {
+    .toc-float-dock[data-side="right"] {
+      right: max(
+        1rem,
+        calc((100vw - min(54rem, calc(100vw - 32rem))) / 2 - 15rem)
+      );
+    }
+
+    .toc-float-dock[data-side="left"] {
+      left: max(
+        1rem,
+        calc((100vw - min(54rem, calc(100vw - 32rem))) / 2 - 15rem)
+      );
+    }
   }
 
   /* 展开的悬浮目录：鼠标移入时浮起一档，边缘亮起主题色柔光；移出收回 */

@@ -45,7 +45,7 @@ export function PostGridSkeleton({ columns = 2, count, className }: PostGridSkel
         "grid list-none gap-4 sm:gap-5",
         columns === 1 && "grid-cols-1",
         columns === 2 && "grid-cols-1 md:grid-cols-2",
-        columns === 3 && "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3",
+        columns === 3 && "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 3xl:grid-cols-4",
         className,
       )}
     >

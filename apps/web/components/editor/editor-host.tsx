@@ -1270,7 +1270,7 @@ export function EditorHost({ mode, space, tags, series, post }: EditorHostProps)
   return (
     <div className="min-h-[calc(100dvh-4rem)]">
       <header className="glass-bar sticky top-16 z-30 border-b border-border/60">
-        <div className="mx-auto w-full max-w-[86rem] px-3 sm:px-5">
+        <div className="mx-auto w-full max-w-page px-3 sm:px-5">
           <div className="flex min-h-12 flex-wrap items-center gap-1.5 py-1">
             <Button
               type="button"
@@ -1408,7 +1408,7 @@ export function EditorHost({ mode, space, tags, series, post }: EditorHostProps)
 
       {conflict && (
         <div role="alert" className="border-b border-destructive/30 bg-destructive/10">
-          <div className="mx-auto flex w-full max-w-[86rem] flex-wrap items-center gap-2 px-3 py-2 sm:px-5">
+          <div className="mx-auto flex w-full max-w-page flex-wrap items-center gap-2 px-3 py-2 sm:px-5">
             <CircleAlertIcon className="size-4 shrink-0 text-destructive" aria-hidden />
             <p className="min-w-0 flex-1 text-xs leading-relaxed">
               内容已在别处更新。重新载入会丢弃这里的改动；覆盖会把当前编辑写入服务端。
@@ -1444,7 +1444,7 @@ export function EditorHost({ mode, space, tags, series, post }: EditorHostProps)
       {/* 保存失败常驻警示：不因 toast 消失而丢失错误信息，随时可点重试 */}
       {saveState.phase === "error" && !conflict && (
         <div role="alert" className="border-b border-destructive/30 bg-destructive/10">
-          <div className="mx-auto flex w-full max-w-[86rem] flex-wrap items-center gap-2 px-3 py-2 sm:px-5">
+          <div className="mx-auto flex w-full max-w-page flex-wrap items-center gap-2 px-3 py-2 sm:px-5">
             <CircleAlertIcon className="size-4 shrink-0 text-destructive" aria-hidden />
             <p className="min-w-0 flex-1 text-xs leading-relaxed">
               {saveState.message ?? "保存失败"}
@@ -1463,7 +1463,7 @@ export function EditorHost({ mode, space, tags, series, post }: EditorHostProps)
         </div>
       )}
 
-      <div className="mx-auto flex w-full max-w-[86rem] items-start gap-6 px-3 sm:px-5">
+      <div className="mx-auto flex w-full max-w-page items-start gap-6 px-3 sm:px-5">
         <main className="mx-auto w-full min-w-0 max-w-[54rem] flex-1">
           <div className="pb-10 pt-6 sm:pt-8">
             {/* 一张连续的“纸”：标题与正文同处一个书写面，避免标题浮在纸外、正文单独成框的割裂感 */}

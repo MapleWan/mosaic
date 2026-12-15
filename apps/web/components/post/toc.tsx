@@ -229,10 +229,10 @@ export function FloatingToc({ items, className, title = "本页目录" }: TocPro
        收起时胶囊从边缘滑入并亮起光晕，展开时反过来。 */}
     <div
       className={cn(
-        "pointer-events-none fixed top-1/2 z-40 hidden -translate-y-1/2 xl:block",
-        pref.side === "left" ? "left-4" : "right-4",
+        "toc-float-dock pointer-events-none fixed top-1/2 z-40 hidden -translate-y-1/2 xl:block",
         className,
       )}
+      data-side={pref.side}
       style={{ "--toc-hide-x": hideX } as React.CSSProperties}
     >
       <nav
@@ -306,7 +306,8 @@ export function FloatingToc({ items, className, title = "本页目录" }: TocPro
         </button>
       </nav>
 
-      {/* 收起后的胶囊贴着视口左右边框，只保留向内一侧的圆角，像从屏边探出的小标签 */}
+      {/* 收起后的胶囊停在阅读列外侧、紧挨正文的位置（与原目录卡同一条停靠带），
+          大屏下既不飘到视口最边上，展开后也能在原位附近出现 */}
       <button
         type="button"
         onClick={() => setPref((cur) => ({ ...cur, collapsed: false }))}
@@ -315,11 +316,9 @@ export function FloatingToc({ items, className, title = "本页目录" }: TocPro
         tabIndex={collapsed ? 0 : -1}
         title="展开目录"
         className={cn(
-          "toc-float-pill absolute top-1/2 flex -translate-y-1/2 items-center gap-1.5 py-2 text-xs font-medium text-foreground/85",
-          pref.side === "left"
-            ? "left-[-1rem] rounded-e-full rounded-s-none border-s-0 ps-2.5 pe-3.5"
-            : "right-[-1rem] rounded-s-full rounded-e-none border-e-0 ps-3.5 pe-2.5",
-          /* 鼠标移入时从屏边往内探出一小步 + 放大，光晕在 CSS :hover 里扩散；移出收回 */
+          "toc-float-pill absolute top-1/2 flex -translate-y-1/2 items-center gap-1.5 px-3 py-2 text-xs font-medium text-foreground/85",
+          pref.side === "left" ? "right-0" : "left-0",
+          /* 鼠标移入时往正文方向探出一小步 + 放大，光晕在 CSS :hover 里扩散；移出收回 */
           pref.side === "left" ? "hover:translate-x-1" : "hover:-translate-x-1",
           "hover:scale-105",
           "active:scale-95",

@@ -26,7 +26,6 @@ import { formatDate, formatReadingTime } from "@/lib/format";
 import { absoluteUrl, pageMetadata } from "@/lib/seo";
 import { SITE_HOME_HREF } from "@/lib/site-home";
 import { extractToc, readingTime } from "@/lib/toc";
-import { cn } from "@/lib/utils";
 
 type PostPageProps = {
   params: Promise<{ space: string; slug: string }>;
@@ -129,17 +128,15 @@ export default async function PostPage({ params, searchParams }: PostPageProps) 
   );
 
   return (
-    <div
-      className={cn(
-        "mx-auto w-full max-w-page px-4 pb-8 pt-4 sm:px-6 sm:pb-10 sm:pt-5",
-        /* 桌面悬浮目录贴在视口一侧，xl 下给正文两侧留出目录宽度，左右换边都不压正文 */
-        hasToc && "xl:px-64",
-      )}
-    >
-      <article>
+    <div className="mx-auto w-full max-w-page px-4 pb-8 pt-4 sm:px-6 sm:pb-10 sm:pt-5">
+      <article
+        className="post-reading-column"
+        /* xl 起正文按阅读列居中；有目录时两侧再为悬浮目录让位（样式见 globals.css） */
+        data-has-toc={hasToc ? "" : undefined}
+      >
         {/* 文章操作条：返回链接 + owner 操作，随正文滚动悬浮在顶栏下方。
-           玻璃配方与顶栏 SiteHeader 完全一致，两条叠起来读作同一块玻璃面 */}
-        <div className="sticky top-16 z-30 -mx-4 border-b border-border/60 bg-background/70 px-4 py-2 backdrop-blur-xl backdrop-saturate-150 supports-[backdrop-filter]:bg-background/60 sm:-mx-6 sm:px-6">
+            玻璃配方与顶栏 SiteHeader 完全一致，两条叠起来读作同一块玻璃面 */}
+        <div className="sticky top-16 z-30 -mx-4 border-b border-border/60 bg-background/70 px-4 py-2 backdrop-blur-xl backdrop-saturate-150 supports-[backdrop-filter]:bg-background/60 sm:-mx-6 sm:px-6 xl:mx-0 xl:px-0">
           <div className="flex items-center justify-between gap-3">
             <Link
               href={backHref}
