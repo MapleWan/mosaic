@@ -2642,46 +2642,120 @@ body:has(.agents-shell) footer {
     }
   }
 
-  /* 入口按钮：玻璃底 + 主题色光晕，与目录胶囊同一套语言；悬停上浮放大并扩散光晕 */
-  html .agent-fab {
+  /* 底部居中快捷坞：把便笺与智能体两个入口合成一枚扁平的玻璃胶囊。
+     四边内边距对称，扁圆按钮（宽 44px 高 32px）+ 中间细分隔线；悬停整坞上浮、光晕微扩。 */
+  html .launcher-dock {
+    position: fixed;
+    left: 50%;
+    bottom: max(1.25rem, env(safe-area-inset-bottom));
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    gap: 0.125rem;
+    padding: 0.25rem;
     border-radius: 9999px;
-    background-color: color-mix(in srgb, var(--card) 68%, transparent);
-    border: 1px solid color-mix(in srgb, var(--primary) 32%, transparent);
+    background-color: color-mix(in srgb, var(--card) 42%, transparent);
+    border: 1px solid color-mix(in srgb, var(--foreground) 10%, transparent);
     box-shadow:
       var(--glass-highlight),
-      0 10px 26px -14px color-mix(in srgb, var(--primary) 55%, transparent),
-      0 0 22px -6px color-mix(in srgb, var(--primary) 38%, transparent);
+      0 12px 28px -20px color-mix(in srgb, var(--foreground) 42%, transparent),
+      0 0 18px -12px color-mix(in srgb, var(--primary) 36%, transparent);
+    translate: -50% 0;
+    transition:
+      translate var(--motion-standard) var(--ease-maple),
+      box-shadow var(--motion-standard) var(--ease-maple),
+      border-color var(--motion-standard) var(--ease-maple),
+      background-color var(--motion-standard) var(--ease-maple);
+  }
+
+  /* 两个子入口都隐藏时不占位（如在 /journal/notes 或 /agents 整页里） */
+  html .launcher-dock:not(:has(button)) {
+    display: none;
+  }
+
+  html.dark .launcher-dock {
+    border-color: rgb(255 255 255 / 0.12);
+  }
+
+  html .launcher-dock:hover {
+    translate: -50% -2px;
+    border-color: color-mix(in srgb, var(--primary) 26%, transparent);
+    background-color: color-mix(in srgb, var(--card) 58%, transparent);
+    box-shadow:
+      var(--glass-highlight),
+      0 16px 32px -20px color-mix(in srgb, var(--foreground) 45%, transparent),
+      0 0 24px -8px color-mix(in srgb, var(--primary) 44%, transparent);
+  }
+
+  @media (min-width: 640px) {
+    html .launcher-dock {
+      bottom: max(1.5rem, env(safe-area-inset-bottom));
+    }
+  }
+
+  /* 坞内入口按钮：仅图标、透明底，扁平胶囊形（44×32）；悬停/打开时亮起，上滑时通过 translate 跟手抬起 */
+  html .launcher-dock-item {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.75rem;
+    height: 2rem;
+    padding: 0;
+    border-radius: 9999px;
+    color: var(--muted-foreground);
+    cursor: pointer;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
     transition:
       translate var(--motion-standard) var(--ease-maple),
       scale var(--motion-standard) var(--ease-maple),
-      box-shadow var(--motion-standard) var(--ease-maple),
-      border-color var(--motion-standard) var(--ease-maple),
-      background-color var(--motion-standard) var(--ease-maple),
-      opacity var(--motion-standard) var(--ease-maple);
+      background-color var(--motion-quick) var(--ease-maple),
+      color var(--motion-quick) var(--ease-maple);
   }
 
-  html.dark .agent-fab {
-    border-color: color-mix(in srgb, var(--primary) 44%, rgb(255 255 255 / 0.14));
+  /* 两个入口之间的细分隔线：画在后一个按钮的左侧空隙里，只有一个入口时自动不出现 */
+  html .launcher-dock-item + .launcher-dock-item::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: -0.125rem;
+    width: 1px;
+    height: 1rem;
+    translate: 0 -50%;
+    border-radius: 9999px;
+    background-color: color-mix(in srgb, var(--foreground) 14%, transparent);
+    pointer-events: none;
   }
 
-  html .agent-fab:hover {
-    translate: 0 -3px;
-    scale: 1.05;
-    border-color: color-mix(in srgb, var(--primary) 48%, transparent);
-    background-color: color-mix(in srgb, var(--card) 80%, transparent);
-    box-shadow:
-      var(--glass-highlight),
-      0 14px 32px -14px color-mix(in srgb, var(--primary) 70%, transparent),
-      0 0 32px -2px color-mix(in srgb, var(--primary) 52%, transparent);
+  html .launcher-dock-item:hover {
+    scale: 1.06;
+    background-color: color-mix(in srgb, var(--primary) 10%, transparent);
+    color: var(--foreground);
   }
 
-  html .agent-fab:active {
-    translate: 0 0;
+  html .launcher-dock-item:active {
     scale: 0.94;
   }
 
+  html .launcher-dock-item[data-active] {
+    background-color: color-mix(in srgb, var(--primary) 12%, transparent);
+    color: var(--primary);
+  }
+
+  html .launcher-dock-item-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
   @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
-    html .agent-fab,
+    html .launcher-dock {
+      -webkit-backdrop-filter: blur(14px) saturate(150%);
+      backdrop-filter: blur(14px) saturate(150%);
+    }
+
     html .agent-float-panel[data-slot="sheet-content"] {
       -webkit-backdrop-filter: blur(20px) saturate(170%);
       backdrop-filter: blur(20px) saturate(170%);
@@ -2694,7 +2768,9 @@ body:has(.agents-shell) footer {
     html .agent-float-panel[data-slot="sheet-content"] {
       top: 0.75rem;
       bottom: 0.75rem;
-      right: max(1rem, calc((100vw - var(--container-page)) / 2));
+      /* 与收起动画共用：面板右缘距视口右侧的距离，用来算出看向底部居中坞的水平位移 */
+      --agent-panel-right: max(1rem, calc((100vw - var(--container-page)) / 2));
+      right: var(--agent-panel-right);
       height: auto;
       width: min(46rem, calc(100vw - 2rem));
       border: 1px solid color-mix(in srgb, var(--foreground) 10%, transparent);
@@ -2729,23 +2805,59 @@ body:has(.agents-shell) footer {
     }
   }
 
-  /* 移入：从右侧滑入并轻微放大 */
-  html .agent-float-panel[data-slot="sheet-content"][data-state="open"] {
-    animation: agent-float-in var(--motion-slow) var(--ease-maple) backwards;
+  /* 便笺浮层的开合：和智能体浮窗同一套「从底部居中坞里膨胀 / 收拢」语言。
+     浮层水平居中于便笺按钮，以自身底部中点为锚点、向下位移即可落回按钮。
+     仅动画 translate / scale / opacity 并提前分层；收起时关掉毛玻璃防止重采样。
+     写在 utilities 层并用高特异性压过 popover.tsx 自带的 data-open:animate-in / zoom 等。 */
+  html .note-float-panel[data-slot="popover-content"][data-state="open"] {
+    transform-origin: center bottom;
+    will-change: translate, scale, opacity;
+    animation: note-genie-in 280ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
   }
 
-  /* 移出：仿 macOS Dock 的「神奇效果」——以右下角为锚点斜向下压缩收拢到悬浮入口按钮，
-     像窗口被吸回程序坞；位移/缩放与淡出拆开，后半段才淡出。
+  html .note-float-panel[data-slot="popover-content"][data-state="closed"] {
+    transform-origin: center bottom;
+    will-change: translate, scale, opacity;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background-color: color-mix(in srgb, var(--popover) 94%, transparent);
+    animation: note-genie-out 240ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  }
+
+  /* 打开动画期间关闭大面积 backdrop-filter（由 agent-launcher 在动画结束后移除 data-animating），
+     用略实一点的底色过渡；配合 will-change 提前分层，避免逐帧重采样背景掉帧 */
+  html .agent-float-panel[data-slot="sheet-content"][data-animating] {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background-color: color-mix(in srgb, var(--card) 88%, transparent);
+  }
+
+  /* 移入：与收起同一条轨迹的反向——从底部居中悬浮坞的位置向上、向右展开成完整卡片；
+     只动 translate / scale / opacity 三个可合成属性 */
+  html .agent-float-panel[data-slot="sheet-content"][data-state="open"] {
+    transform-origin: center bottom;
+    will-change: translate, scale, opacity;
+    animation: agent-genie-open 420ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  }
+
+  /* 移出：仿 macOS Dock 的「神奇效果」——以底部居中为锚点，向下并向屏幕中线的快捷坞
+     斜向压缩收拢（位移量由面板宽度与 --agent-panel-right 算出），像窗口被吸回居中坞的图标里；
+     位移/缩放与淡出拆开，后半段才淡出。
+     动画期间关掉 backdrop-filter 并用更实的底色代替，减少每帧重采样；
      放在媒体查询外，移动端同样生效；更高特异性压过 Sheet 自带的 animate 类 */
   html .agent-float-panel[data-slot="sheet-content"][data-state="closed"] {
-    transform-origin: right bottom;
+    transform-origin: center bottom;
+    will-change: translate, scale, opacity;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background-color: color-mix(in srgb, var(--card) 88%, transparent);
     animation:
-      agent-genie-close 520ms cubic-bezier(0.4, 0, 0.2, 1) forwards,
-      agent-float-fade 280ms linear 240ms forwards;
+      agent-genie-close 460ms cubic-bezier(0.4, 0, 0.2, 1) forwards,
+      agent-float-fade 240ms linear 210ms forwards;
   }
 
   @media (prefers-reduced-transparency: reduce) {
-    html .agent-fab,
+    html .launcher-dock,
     html .agent-float-panel[data-slot="sheet-content"] {
       background-color: var(--card);
       -webkit-backdrop-filter: none;
@@ -2760,7 +2872,8 @@ body:has(.agents-shell) footer {
   }
 
   @media (prefers-reduced-motion: reduce) {
-    html .agent-fab,
+    html .launcher-dock,
+    html .launcher-dock-item,
     html .agent-side-handle {
       transition: none;
     }
@@ -2772,11 +2885,43 @@ body:has(.agents-shell) footer {
   }
 }
 
-@keyframes agent-float-in {
+@keyframes note-genie-in {
   from {
     opacity: 0;
-    translate: 1.75rem 0;
-    scale: 0.97;
+    /* 从便笺按钮位置向上、向外泛开：下方 30px 处、高度压扁成一条 */
+    translate: 0 1.9rem;
+    scale: 0.2 0.12;
+  }
+
+  55% {
+    opacity: 1;
+  }
+}
+
+@keyframes note-genie-out {
+  from {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1 1;
+  }
+
+  to {
+    opacity: 0;
+    translate: 0 1.9rem;
+    scale: 0.2 0.12;
+  }
+}
+
+@keyframes agent-genie-open {
+  from {
+    opacity: 0;
+    /* 从收起终点（底部居中坞）反向展开；横向公式与 agent-genie-close 完全对称 */
+    translate: calc(50% + var(--agent-panel-right, 0px) - 50vw) -2.1rem;
+    scale: 0.12 0.04;
+  }
+
+  45% {
+    opacity: 1;
   }
 }
 
@@ -2788,10 +2933,10 @@ body:has(.agents-shell) footer {
   }
 
   to {
-    /* 斜向下 + 横向略拉宽、纵向大幅压扁：像被吸进右下角的程序坞图标 */
-    translate: 0.75rem 1.75rem;
+    /* 横向：把面板中心拉到视口正中（50vw）；纵向：落到底部居中坞的中心附近。
+       横向位移 = 自身中心相对视口中心的偏差，展开成 calc(50% + 右边距 - 50vw) */
+    translate: calc(50% + var(--agent-panel-right, 0px) - 50vw) -2.1rem;
     scale: 0.12 0.04;
-    rotate: 1.2deg;
   }
 }
 

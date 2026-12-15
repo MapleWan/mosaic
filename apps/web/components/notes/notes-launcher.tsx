@@ -12,14 +12,15 @@ import { createNote, listNotes } from "@/lib/api/notes";
 import { toErrorMessage } from "@/lib/api/client";
 import { formatRelative } from "@/lib/format";
 import { Button } from "@/components/ui/button";
+import { LauncherDockButton } from "@/components/layout/launcher-dock";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "cn";
 
 /**
- * 左下角全局速记浮层：与右下角智能体按钮（agent-launcher）对称。
+ * 全局速记入口：与智能体共用底部居中的快捷坞（见 launcher-dock）。
  *
  * 便笺的价值在「三秒接住念头」，所以入口不藏在 /journal/notes 里，
- * 任何页面点一下就能写；Enter 即存且不关面板，连记多条不打断思路。
+ * 任何页面点一下（或在坞里按住上滑）就能写；Enter 即存且不关面板，连记多条不打断思路。
  * 已经在便笺墙页时不再渲染——那页顶部自带同款速记条。
  */
 export function NotesLauncher() {
@@ -80,31 +81,26 @@ export function NotesLauncher() {
   return (
     <Popover open={open} onOpenChange={(next) => setOpen(next)}>
       <PopoverTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
+        <LauncherDockButton
           aria-label="速记便笺"
-          title="速记便笺"
-          className={cn(
-            "fixed left-4 bottom-5 z-30 size-11 rounded-full border border-border/70 bg-card/85 shadow-md backdrop-blur-md sm:left-6",
-            "transition-transform duration-[var(--motion-quick)] ease-[var(--ease-maple)] hover:-translate-y-0.5",
-          )}
-        >
-          <StickyNoteIcon className="size-5 text-primary" aria-hidden />
-          {todayCount > 0 && (
-            <span className="absolute -top-0.5 -right-0.5 flex min-w-4.5 items-center justify-center rounded-full bg-primary px-1 text-[0.6rem] font-semibold text-primary-foreground">
-              {todayCount > 99 ? "99+" : todayCount}
-            </span>
-          )}
-        </Button>
+          label="便笺"
+          icon={<StickyNoteIcon className="size-4 text-primary" aria-hidden />}
+          badge={
+            todayCount > 0 ? (
+              <span className="absolute -top-0.5 -right-0.5 flex min-w-4.5 items-center justify-center rounded-full bg-primary px-1 text-[0.6rem] font-semibold text-primary-foreground tabular-nums">
+                {todayCount > 99 ? "99+" : todayCount}
+              </span>
+            ) : undefined
+          }
+          active={open}
+        />
       </PopoverTrigger>
 
       <PopoverContent
-        align="start"
+        align="center"
         side="top"
-        sideOffset={12}
-        className="w-[min(21.5rem,calc(100vw-2.5rem))] origin-bottom-left p-3.5"
+        sideOffset={16}
+        className="note-float-panel w-[min(21.5rem,calc(100vw-2.5rem))] p-3.5"
         onOpenAutoFocus={(event) => {
           // 焦点直接进输入框，省一次 Tab；不 prevent 默认会被 Radix 抓到关闭按钮
           event.preventDefault();

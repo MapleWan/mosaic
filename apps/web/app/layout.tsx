@@ -93,11 +93,16 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
               <main id="main" className="flex-1">
                 {children}
               </main>
-              <BackToTop raised={agentsEnabled} />
+              <BackToTop />
               <SiteFooter siteName={siteName} tagline={tagline} viewer={viewer} />
-              {agentsEnabled && <AgentLauncher />}
-              {/* 便笺速记浮层：左下角与智能体按钮对称，仅登录用户可见（接口本就 SessionGuard 保护） */}
-              {viewer.authenticated && <NotesLauncher />}
+              {/* 底部居中悬浮坞：便笺与智能体共用一枚玻璃胶囊，点击或上滑打开各自面板；
+                  两个子入口在各自的完整页面里会自行隐藏，都隐藏时坞整体不占位 */}
+              {(agentsEnabled || viewer.authenticated) && (
+                <div className="launcher-dock" role="toolbar" aria-label="快捷入口">
+                  {viewer.authenticated && <NotesLauncher />}
+                  {agentsEnabled && <AgentLauncher />}
+                </div>
+              )}
               {/* 管理员重置密码后：临时密码用户被不可关闭的弹窗强制改密 */}
               <MustChangePasswordDialog required={viewer.user?.mustChangePassword === true} />
             </TooltipProvider>

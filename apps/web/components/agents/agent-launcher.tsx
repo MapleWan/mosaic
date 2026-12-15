@@ -18,6 +18,7 @@ import { toast } from "sonner";
 import { AgentConversationPanel } from "./agent-conversation-panel";
 import { useAgentModelSelection } from "./agent-model-picker";
 import { agentSessions } from "./agent-session-store";
+import { LauncherDockButton } from "@/components/layout/launcher-dock";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -85,7 +86,8 @@ function writeLastConversation(id: string | null): void {
 /**
  * 全站悬浮入口：不做成第二个聊天页，只做「随手问一句」。
  *
- * 入口按钮与浮层面板都对齐页面主体右缘（宽屏居中容器），而非视口最右侧。
+ * 入口按钮与便笺共用底部居中的快捷坞（见 launcher-dock），点击或按住上滑都能打开；
+ * 浮层面板仍对齐页面主体右缘（宽屏居中容器）。
  *
  * 与 `/agents` 共用 AgentChat，会话同样落库，因此这里问完可以在完整页面里接着聊。
  * 浮层自己维护「当前会话」：关掉再打开回到刚才那条，想换会话走「历史」弹窗，
@@ -94,6 +96,8 @@ function writeLastConversation(id: string | null): void {
  */
 export function AgentLauncher() {
   const [open, setOpen] = React.useState(false);
+  /** 打开动画期间临时关掉面板的毛玻璃：大面积 backdrop-filter 逐帧重采样是掉帧主因 */
+  const [panelAnimating, setPanelAnimating] = React.useState(false);
   const [pickerOpen, setPickerOpen] = React.useState(false);
   const [conversationId, setConversationId] = React.useState<string | null>(null);
   const [detail, setDetail] = React.useState<AgentConversationDetailDto | null>(null);
@@ -218,6 +222,18 @@ export function AgentLauncher() {
     setOpen(false);
   }, []);
 
+  const openPanel = React.useCallback(() => {
+    setPanelAnimating(true);
+    setOpen(true);
+  }, []);
+
+  // 动画结束后恢复毛玻璃；用定时器兑底（prefers-reduced-motion 下不会触发 animationend）
+  React.useEffect(() => {
+    if (!panelAnimating) return;
+    const timer = window.setTimeout(() => setPanelAnimating(false), 560);
+    return () => window.clearTimeout(timer);
+  }, [panelAnimating]);
+
   // 已经在完整工作台里了，不再挂一个跳到自己的按钮
   if (pathname === "/agents" || pathname.startsWith("/agents/")) return null;
 
@@ -226,32 +242,22 @@ export function AgentLauncher() {
 
   return (
     <>
-      <Button
-        type="button"
-        size="icon"
+      <LauncherDockButton
         aria-label="问智能体"
-        title="问智能体"
-        onClick={() => setOpen(true)}
-        aria-hidden={open || undefined}
-        tabIndex={open ? -1 : 0}
-        /* 入口按钮贴着页面主体右缘（居中容器边缘），宽屏下不飘到视口最右侧 */
-        style={{ right: "max(1rem, calc((100vw - var(--container-page)) / 2))" }}
-        className={cn(
-          "agent-fab fixed bottom-5 z-30 size-11 sm:bottom-6",
-          "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-          open
-            ? "pointer-events-none scale-90 opacity-0"
-            : "pointer-events-auto scale-100 opacity-100",
-        )}
-      >
-        <SparklesIcon className="size-5 text-primary" aria-hidden />
-      </Button>
+        label="智能体"
+        icon={<SparklesIcon className="size-4 text-primary" aria-hidden />}
+        active={open}
+        aria-expanded={open}
+        /* 面板已打开时再点一次就收起（同顶部向下尖括号 / 左侧折叠钮） */
+        onClick={() => (open ? closePanel() : openPanel())}
+      />
 
       <Sheet open={open} onOpenChange={setOpen} modal={false}>
         <SheetContent
           side="right"
           showOverlay={false}
           showCloseButton={false}
+          data-animating={panelAnimating || undefined}
           /* 非模态浮窗：不挡背后页面、点外面不关，只认两个收起按钮（及显式跳转链接） */
           onInteractOutside={(event) => event.preventDefault()}
           onPointerDownOutside={(event) => event.preventDefault()}
