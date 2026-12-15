@@ -18,7 +18,7 @@ import { PageError } from "@/components/layout/page-error";
 import { MarkdownRenderer } from "@/components/markdown/markdown-renderer";
 import { OwnerActions } from "@/components/post/owner-actions";
 import { imageUrl } from "@/components/post/post-card";
-import { FloatingToc, TocMobile } from "@/components/post/toc";
+import { FloatingToc } from "@/components/post/toc";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { attempt, getPost, getSiteSettingsSafe, getSpace, getTags } from "@/lib/api/public";
@@ -254,8 +254,6 @@ export default async function PostPage({ params, searchParams }: PostPageProps) 
 
         <div className="mt-8">
           <div className="min-w-0">
-            <TocMobile items={toc} className="mb-6 xl:hidden" />
-
             <MarkdownRenderer content={post.contentMd} className="prose-wide" />
 
             {(post.prev || post.next) && (

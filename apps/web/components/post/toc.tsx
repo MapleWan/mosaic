@@ -6,6 +6,7 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   ListTreeIcon,
+  XIcon,
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -157,11 +158,13 @@ function readTocPref(): TocPref {
 }
 
 /**
- * 桌面端：悬浮目录卡。
+ * 桌面端：悬浮目录卡；移动端：贴右边框的悬浮标签 + 侧边抽屉。
  *
- * - fixed 悬浮在视口一侧，不占正文列；标题行提供「左右换边」与「隐藏目录」两个按钮；
- * - 隐藏后缩成一枚贴边的「目录」胶囊按钮，点一下重新展开；
- * - 左右与折叠偏好存入 localStorage，下次打开沿用；
+ * - 桌面端 fixed 悬浮在视口一侧，标题行提供「左右换边」与「隐藏目录」两个按钮，
+ *   隐藏后缩成一枚贴边的「目录」胶囊按钮；
+ * - 移动端（xl 以下）不占正文列，右侧边框中部一枚玻璃标签唤出从右侧滑出的抽屉，
+ *   点选章节后自动收起；遮罩、Esc 均可关闭；
+ * - 左右与折叠偏好（仅桌面）存入 localStorage；
  * - 正文容器在 xl 下预留了侧边距（见文章页），两边切换都不会压到正文。
  */
 export function FloatingToc({ items, className, title = "本页目录" }: TocProps) {
@@ -169,6 +172,10 @@ export function FloatingToc({ items, className, title = "本页目录" }: TocPro
   const progress = useReadingProgress();
   const [pref, setPref] = React.useState<TocPref>(DEFAULT_TOC_PREF);
   const [hydrated, setHydrated] = React.useState(false);
+  const [sheetOpen, setSheetOpen] = React.useState(false);
+  const fabRef = React.useRef<HTMLButtonElement>(null);
+  const sheetCloseRef = React.useRef<HTMLButtonElement>(null);
+  const wasSheetOpen = React.useRef(false);
 
   // 首帧先用默认值渲染，水合后再读本地偏好，避免 SSR/CSR 不一致
   React.useEffect(() => {
@@ -185,14 +192,41 @@ export function FloatingToc({ items, className, title = "本页目录" }: TocPro
     }
   }, [pref, hydrated]);
 
+  // 移动端抽屉：Esc 关闭、锁定页面滚动、打开时聚焦关闭按钮、关闭后焦点回到悬浮按钮
+  React.useEffect(() => {
+    if (!sheetOpen) {
+      if (wasSheetOpen.current) {
+        wasSheetOpen.current = false;
+        fabRef.current?.focus();
+      }
+      return;
+    }
+    wasSheetOpen.current = true;
+    sheetCloseRef.current?.focus();
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSheetOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [sheetOpen]);
+
   if (items.length === 0) return null;
 
   const collapsed = pref.collapsed;
   const hideX = pref.side === "left" ? "-1rem" : "1rem";
+  const closeSheet = () => setSheetOpen(false);
 
   return (
-    /* 面板与折叠胶囊同时挂载，靠 translate + scale + opacity 过渡做移入移出；
-       收起时胶囊从边缘滑入并亮起光晕，展开时反过来。 */
+    <>
+    {/* 面板与折叠胶囊同时挂载，靠 translate + scale + opacity 过渡做移入移出；
+       收起时胶囊从边缘滑入并亮起光晕，展开时反过来。 */}
     <div
       className={cn(
         "pointer-events-none fixed top-1/2 z-40 hidden -translate-y-1/2 xl:block",
@@ -301,30 +335,97 @@ export function FloatingToc({ items, className, title = "本页目录" }: TocPro
         <span className="font-mono text-[0.65rem] text-muted-foreground">{items.length}</span>
       </button>
     </div>
-  );
-}
 
-/** 移动端：折叠到正文顶部的 details，不占侧栏 */
-export function TocMobile({ items, className }: { items: TocItem[]; className?: string }) {
-  const active = useActiveHeading(items);
+    {/* 移动端（xl 以下）：贴右边框的玻璃标签 + 右侧滑出抽屉，与桌面目录共用同一套玻璃与光晕语言 */}
+    <div className="xl:hidden">
+      <div
+        aria-hidden
+        onClick={closeSheet}
+        className={cn(
+          "fixed inset-0 z-40 bg-black/35 backdrop-blur-[2px]",
+          "transition-opacity duration-[var(--motion-standard)] ease-[var(--ease-maple)] motion-reduce:transition-none",
+          sheetOpen ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0",
+        )}
+      />
 
-  if (items.length === 0) return null;
+      <button
+        ref={fabRef}
+        type="button"
+        onClick={() => setSheetOpen(true)}
+        aria-label="打开目录"
+        aria-expanded={sheetOpen}
+        aria-controls="mobile-toc-drawer"
+        aria-hidden={sheetOpen || undefined}
+        tabIndex={sheetOpen ? -1 : 0}
+        className={cn(
+          "toc-float-pill fixed top-1/2 right-0 z-40 flex -translate-y-1/2 items-center rounded-s-full rounded-e-none border-e-0 p-2.5 text-foreground/90",
+          "transition-[opacity,translate,scale,box-shadow,border-color] duration-[var(--motion-standard)] ease-[var(--ease-maple)] motion-reduce:transition-none",
+          "hover:-translate-x-1 hover:scale-[1.04] active:scale-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+          sheetOpen
+            ? "pointer-events-none translate-x-full scale-90 opacity-0"
+            : "pointer-events-auto translate-x-0 scale-100 opacity-100",
+        )}
+      >
+        <ListTreeIcon className="size-4 text-primary" aria-hidden />
+      </button>
 
-  return (
-    <details className={cn("glass-panel bg-card/55 px-4 py-3", className)}>
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
-        <span className="flex items-center gap-2">
-          <ListTreeIcon aria-hidden className="size-4 text-muted-foreground" />
-          目录
-          <span className="font-mono text-[0.7rem] text-muted-foreground">{items.length} 节</span>
-        </span>
-        <span aria-hidden className="text-xs text-muted-foreground">
-          展开 / 收起
-        </span>
-      </summary>
-      <div className="mt-2 border-t border-border/60 pt-2">
-        <TocLinks items={items} active={active} />
+      <div
+        id="mobile-toc-drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        aria-hidden={!sheetOpen || undefined}
+        inert={!sheetOpen || undefined}
+        style={{
+          paddingTop: "calc(1.25rem + env(safe-area-inset-top))",
+          paddingBottom: "calc(1.25rem + env(safe-area-inset-bottom))",
+        }}
+        className={cn(
+          "toc-panel toc-float-panel flex w-[min(82vw,19rem)] flex-col",
+          "rounded-s-[1.5rem] rounded-e-none border-y-0 border-e-0 ps-4 pe-3",
+          "fixed top-0 right-0 bottom-0 z-50",
+          "transition-[translate,opacity] duration-[var(--motion-standard)] ease-[var(--ease-maple)] motion-reduce:transition-none",
+          sheetOpen
+            ? "pointer-events-auto translate-x-0 opacity-100"
+            : "pointer-events-none translate-x-full opacity-0",
+        )}
+      >
+        <div className="mb-2 flex items-center gap-2">
+          <p className="flex min-w-0 flex-1 items-center gap-1.5 font-mono text-[0.65rem] tracking-[0.22em] text-muted-foreground uppercase">
+            <ListTreeIcon aria-hidden className="size-3.5 shrink-0" />
+            <span className="truncate">{title}</span>
+            <span className="shrink-0 tracking-normal normal-case">{items.length} 节</span>
+          </p>
+          <button
+            ref={sheetCloseRef}
+            type="button"
+            onClick={closeSheet}
+            aria-label="关闭目录"
+            className="grid size-8 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          >
+            <XIcon className="size-4" aria-hidden />
+          </button>
+        </div>
+
+        <div className="mb-3 h-px w-full overflow-hidden rounded-full bg-border/60">
+          <div
+            className="h-full rounded-full bg-primary transition-[width] duration-150 ease-[var(--ease-maple)]"
+            style={{ width: `${Math.round(progress * 100)}%` }}
+          />
+        </div>
+
+        <div
+          className="toc-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain pe-1"
+          onClick={(event) => {
+            if ((event.target as HTMLElement).closest("a")) closeSheet();
+          }}
+        >
+          <TocLinks items={items} active={active} />
+        </div>
       </div>
-    </details>
+    </div>
+    </>
   );
 }
+
+
