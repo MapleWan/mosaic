@@ -127,7 +127,7 @@ export function ThemeMenuSection() {
         <p className="text-[0.65rem] font-medium uppercase tracking-[0.16em] text-muted-foreground">
           主题配色
         </p>
-        <div role="group" aria-label="主题配色" className="grid grid-cols-3 gap-1">
+        <div role="group" aria-label="主题配色" className="grid grid-cols-2 gap-1">
           {PALETTE_OPTIONS.map((option) => {
             const active = option.value === palette;
             return (
