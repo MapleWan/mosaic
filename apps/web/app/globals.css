@@ -353,7 +353,7 @@ html[data-theme="kraft"] {
   --glass-border: oklch(0.42 0.045 62 / 0.16);
   --glass-highlight: inset 0 1px 0 0 rgb(255 252 244 / 0.7);
   --glass-shadow: 0 20px 44px -34px oklch(0.35 0.04 60 / 0.5);
-  --glass-blur: 14px;
+  --glass-blur: 18px;
   --glass-saturate: 120%;
 
   --page-glow: radial-gradient(
@@ -366,7 +366,7 @@ html[data-theme="kraft"] {
       oklch(0.88 0.04 74 / 0.35),
       transparent 60%
     );
-  --noise-opacity: 0.035;
+  --noise-opacity: 0.06;
 }
 
 /* 2.5 kraft dark ------------------------------------------------------ */
@@ -421,7 +421,7 @@ html[data-theme="kraft"].dark {
   --glass-border: rgb(255 255 255 / 0.1);
   --glass-highlight: inset 0 1px 0 0 rgb(255 255 255 / 0.08);
   --glass-shadow: 0 30px 70px -46px rgb(0 0 0 / 0.9);
-  --glass-blur: 16px;
+  --glass-blur: 20px;
   --glass-saturate: 120%;
 
   --page-glow: radial-gradient(
@@ -434,7 +434,7 @@ html[data-theme="kraft"].dark {
       oklch(0.4 0.04 60 / 0.28),
       transparent 58%
     );
-  --noise-opacity: 0.035;
+  --noise-opacity: 0.045;
 }
 
 /* 2.6 violet light · 暮光紫 ----------------------------------------- */
@@ -1122,6 +1122,14 @@ body::after {
 
 html.dark body::after {
   mix-blend-mode: screen;
+}
+
+/* 牛皮纸：磨砂纸面。除了细颗粒噪点，再叠一层更粗的纸齿纹理（feTurbulence 低频），
+   让暖米底色不只是平涂，而是像微微磨过的纸面；暗色下 opacity 由 token 自动压暗。 */
+html[data-theme="kraft"] body::after {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.86' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='320'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.14' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='320' height='320' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 160px 160px, 320px 320px;
 }
 
 @media (prefers-reduced-transparency: reduce) {
