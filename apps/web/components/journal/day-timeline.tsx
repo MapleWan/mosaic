@@ -314,6 +314,42 @@ export function DayTimeline({ day, entry, today }: DayTimelineProps) {
   const showNow = day === today && now !== null && timed.length > 0;
   const nowIndex = showNow ? nowInsertIndex(timed, now as number, parallelGroups) : -1;
 
+  /**
+   * 编辑 / 删除按钮组。
+   *
+   * 窄屏放卡片末尾（常驻可见，触屏没有 hover）；sm 以上贴在正文行右侧，
+   * 悬停 / 聚焦才显形——桌面端这两颗按钮是噪声，平时藏起来。
+   */
+  function renderActions(todo: TodoItemDto, className?: string) {
+    return (
+      <span className={cn("flex shrink-0 items-center gap-0.5", className)}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          disabled={busyId === todo.id}
+          onClick={() => startEdit(todo)}
+          title="编辑"
+        >
+          <PencilIcon aria-hidden />
+          <span className="sr-only">编辑「{todo.text}」</span>
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          className="text-destructive hover:text-destructive"
+          disabled={busyId === todo.id}
+          onClick={() => void handleDelete(todo)}
+          title="删除"
+        >
+          <Trash2Icon aria-hidden />
+          <span className="sr-only">删除「{todo.text}」</span>
+        </Button>
+      </span>
+    );
+  }
+
   /** 一条待办（排期与未排期共用）；timed 才显示时间刻度 */
   function renderTodo(todo: TodoItemDto, options: { timed: boolean }) {
     const isEditing = editingId === todo.id;
@@ -326,12 +362,14 @@ export function DayTimeline({ day, entry, today }: DayTimelineProps) {
       (endMinutes !== null ? endMinutes < now : startMinutes !== null && startMinutes < now);
     const timeLabel = options.timed ? formatTimeRange(todo.startTime, todo.endTime) : null;
     const group = options.timed ? parallelGroups.get(todo.id) : undefined;
+    // 窄屏不占左侧时间列，改在卡片里补一条时间标签（未排期的写「待排」）
+    const inlineTimeLabel = options.timed ? timeLabel : "待排";
 
     return (
-      <li key={todo.id} className="group/todo relative flex gap-3">
+      <li key={todo.id} className="group/todo relative flex gap-2 sm:gap-3">
         <span
           className={cn(
-            "w-28 shrink-0 pt-2.5 text-right font-mono text-xs whitespace-nowrap tabular-nums",
+            "hidden w-28 shrink-0 pt-2.5 text-right font-mono text-xs whitespace-nowrap tabular-nums sm:block",
             isPast ? "text-muted-foreground/70" : "text-muted-foreground",
           )}
         >
@@ -461,7 +499,11 @@ export function DayTimeline({ day, entry, today }: DayTimelineProps) {
                   >
                     {todo.text}
                   </p>
-                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                  <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                    {/* 窄屏：左侧时间列不占位了，时间改在卡片里补一条 */}
+                    <span className="font-mono text-[0.7rem] tabular-nums text-muted-foreground sm:hidden">
+                      {inlineTimeLabel}
+                    </span>
                     {group && (
                       <span className="inline-flex items-center gap-1 rounded-full bg-primary/12 px-1.5 py-0.5 text-[0.68rem] font-medium text-primary">
                         <span className="inline-flex size-3.5 items-center justify-center rounded-full bg-primary text-[0.58rem] font-semibold text-primary-foreground">
@@ -470,42 +512,18 @@ export function DayTimeline({ day, entry, today }: DayTimelineProps) {
                         同时进行
                       </span>
                     )}
-                    {!options.timed && timeLabel && (
-                      <span className="font-mono text-[0.7rem] text-muted-foreground">{timeLabel}</span>
-                    )}
+                    {/* 窄屏：操作按钮跟在标签行末尾，文字因此能占满整行 */}
+                    <span className="ml-auto sm:hidden">{renderActions(todo)}</span>
                   </div>
                 </div>
 
-                <div
-                  className={cn(
-                    "flex shrink-0 items-center gap-0.5 transition-opacity",
-                    "sm:opacity-0 sm:group-hover/todo-card:opacity-100 sm:group-focus-within/todo-card:opacity-100",
+                {/* sm 以上：操作按钮贴在正文行右侧，悬停 / 聚焦才显形 */}
+                <span className="hidden sm:block">
+                  {renderActions(
+                    todo,
+                    "transition-opacity sm:opacity-0 sm:group-hover/todo-card:opacity-100 sm:group-focus-within/todo-card:opacity-100",
                   )}
-                >
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    disabled={busyId === todo.id}
-                    onClick={() => startEdit(todo)}
-                    title="编辑"
-                  >
-                    <PencilIcon aria-hidden />
-                    <span className="sr-only">编辑「{todo.text}」</span>
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    className="text-destructive hover:text-destructive"
-                    disabled={busyId === todo.id}
-                    onClick={() => void handleDelete(todo)}
-                    title="删除"
-                  >
-                    <Trash2Icon aria-hidden />
-                    <span className="sr-only">删除「{todo.text}」</span>
-                  </Button>
-                </div>
+                </span>
               </div>
             </div>
           )}
@@ -515,9 +533,11 @@ export function DayTimeline({ day, entry, today }: DayTimelineProps) {
   }
 
   return (
-    <article className="glass-panel p-5 sm:p-6">
+    <article className="glass-panel p-4 sm:p-6">
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h3 className="font-serif text-lg font-medium tracking-tight">{formatDayLabel(day)}</h3>
+        <h3 className="font-serif text-base font-medium tracking-tight sm:text-lg">
+          {formatDayLabel(day)}
+        </h3>
         <span className="text-xs text-muted-foreground">{weekdayLabel(day)}</span>
         {day === today && <Badge variant="outline">今天</Badge>}
         {entry?.checkedIn && <Badge variant="secondary">已打卡</Badge>}
@@ -652,8 +672,8 @@ function ParallelGroupTrack({
   return (
     <li className="pb-2">
       {/* 组标题：几条并行 + 整组跨度 */}
-      <div className="flex items-start gap-3">
-        <span className="w-28 shrink-0" />
+      <div className="flex items-start gap-2 sm:gap-3">
+        <span className="hidden w-28 shrink-0 sm:block" />
         <span aria-hidden className="w-3 shrink-0" />
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/12 px-2 py-0.5 text-[0.68rem] font-medium text-primary">
@@ -667,8 +687,8 @@ function ParallelGroupTrack({
       </div>
 
       {/* 最大跨度主线：两端是组的开始与结束，中间有细分刻度 */}
-      <div className="mt-4 flex items-start gap-3">
-        <span className="w-28 shrink-0" />
+      <div className="mt-4 flex items-start gap-2 sm:gap-3">
+        <span className="hidden w-28 shrink-0 sm:block" />
         <span aria-hidden className="w-3 shrink-0" />
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline justify-between font-mono text-[0.62rem] text-muted-foreground">
@@ -698,8 +718,8 @@ function ParallelGroupTrack({
           const left = ((start - group.minStart) / span) * 100;
           const width = Math.max(((end - start) / span) * 100, 2);
           return (
-            <div key={todo.id} className="flex items-start gap-3">
-              <span className="w-28 shrink-0" />
+            <div key={todo.id} className="flex items-start gap-2 sm:gap-3">
+              <span className="hidden w-28 shrink-0 sm:block" />
               <span aria-hidden className="w-3 shrink-0" />
               <span className="relative h-6 flex-1">
                 {/* 序号：紧贴条形起点前面 */}
@@ -732,8 +752,8 @@ function ParallelGroupTrack({
  */
 function NowMarker({ minutes }: { minutes: number }) {
   return (
-    <li aria-hidden className="timeline-now relative flex items-center gap-3">
-      <span className="w-28 shrink-0 text-right font-mono text-[0.62rem] font-medium tracking-wide text-primary">
+    <li aria-hidden className="timeline-now relative flex items-center gap-2 sm:gap-3">
+      <span className="hidden w-28 shrink-0 text-right font-mono text-[0.62rem] font-medium tracking-wide text-primary sm:block">
         现在
       </span>
       <span className="relative w-3 shrink-0">
@@ -743,6 +763,8 @@ function NowMarker({ minutes }: { minutes: number }) {
       <span className="relative flex-1">
         <span className="timeline-now-line absolute inset-x-0 top-1/2 h-px bg-primary/45" />
         <span className="absolute top-1/2 right-0 -translate-y-1/2 rounded-full bg-primary/90 px-1.5 py-0.5 font-mono text-[0.6rem] text-primary-foreground">
+          {/* 窄屏没有左侧的「现在」刻度，标签里自己写清楚 */}
+          <span className="sm:hidden">现在 </span>
           {formatMinutes(minutes)}
         </span>
       </span>

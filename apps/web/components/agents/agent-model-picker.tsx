@@ -94,6 +94,9 @@ export function useAgentModelSelection(models: LlmModelConfigDto[]) {
  *
  * 按供应商分组而不是平铺：「同一个人配了 3 家 8 个模型」是常态，平铺列表里找模型
  * 要靠肉眼扫全表；分组后先定位供应商再挑具体模型，和设置页的展示口径也一致。
+ *
+ * 触发胶囊只留厂商图标：模型名太长会挤走输入框的宽度，而品牌图标已经足够表明
+ * 「这一句用谁回答」；完整模型名放在 title / aria-label 里，悬停或读屏都能拿到。
  */
 export function AgentModelPicker({
   models,
@@ -133,20 +136,19 @@ export function AgentModelPicker({
           variant="ghost"
           size={compact ? "sm" : "default"}
           className={cn(
-            "min-w-0 gap-1.5 rounded-full border border-border/60 bg-card/60 font-normal text-muted-foreground",
+            "min-w-0 gap-1 rounded-full border border-border/60 bg-card/60 font-normal text-muted-foreground",
             "hover:border-border hover:text-foreground",
-            compact ? "h-7 px-2.5" : "h-8 px-3",
+            compact ? "h-7 px-2" : "h-8 px-2",
             className,
           )}
           aria-label={`切换模型，当前为 ${label}`}
-          title="切换模型"
+          title={`切换模型，当前为 ${label}`}
         >
           {currentProvider ? (
             <ProviderLogo provider={currentProvider} className="size-3.5 shrink-0" />
           ) : (
             <CpuIcon className="size-3.5 shrink-0 text-primary/80" aria-hidden />
           )}
-          <span className="max-w-[10rem] truncate text-xs">{label}</span>
           <ChevronDownIcon className="size-3 shrink-0 opacity-60" aria-hidden />
         </Button>
       </DropdownMenuTrigger>

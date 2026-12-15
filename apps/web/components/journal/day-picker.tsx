@@ -81,7 +81,8 @@ export function DayPicker({ day, today }: DayPickerProps) {
         </Button>
       )}
 
-      <span className="text-xs text-muted-foreground">
+      {/* 日期全称：窄屏已经写在下方的卡片标题里了，这里不再重复一遍 */}
+      <span className="hidden text-xs text-muted-foreground sm:inline">
         {formatDayLabel(day)} {weekdayLabel(day)}
       </span>
     </div>

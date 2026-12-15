@@ -551,9 +551,13 @@ export function AgentChat({
               >
                 <ImagePlusIcon className="size-3.5" aria-hidden />
               </Button>
-              <span className="truncate pl-0.5 text-[0.65rem] text-muted-foreground">
-                {compact ? "Enter 发送" : "Enter 发送 · Shift + Enter 换行"}
-              </span>
+              {/* 「Enter 发送」只在浮层里留一句：全屏对话页的输入框周围已经有空间，
+                  再挂一行操作提示只会把底部工具条挤满；发送键的 title 已经写明 */}
+              {compact && (
+                <span className="truncate pl-0.5 text-[0.65rem] text-muted-foreground">
+                  Enter 发送
+                </span>
+              )}
             </span>
             <span className="flex items-center gap-2">
               {/* 模型选择贴着发送按钮：挑模型是「这一句用谁回答」的动作，
@@ -564,7 +568,6 @@ export function AgentChat({
                   value={modelConfigId}
                   onChange={onModelChange}
                   compact
-                  className={compact ? "max-w-[8.5rem]" : "max-w-[11rem]"}
                 />
               )}
               {lengthHint && (

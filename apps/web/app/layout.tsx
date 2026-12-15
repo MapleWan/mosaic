@@ -6,6 +6,7 @@ import { ArticleScrollReset } from "@/components/layout/article-scroll-reset";
 import { NavProgressProvider, TopProgressBar } from "@/components/layout/nav-progress";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
+import { MobileNavDock } from "@/components/layout/mobile-nav-dock";
 import { SkipLink } from "@/components/layout/skip-link";
 import { AgentLauncher } from "@/components/agents/agent-launcher";
 import { NotesLauncher } from "@/components/notes/notes-launcher";
@@ -97,6 +98,9 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
               <ArticleScrollReset />
               <BackToTop />
               <SiteFooter siteName={siteName} tagline={tagline} viewer={viewer} />
+              {/* 左侧导航坞（窄屏专用）：把顶栏在 md 以下收起的一级入口放出来，
+                  收起时只是一枚贴边手柄，点开滑出一列图标；md 以上不渲染 */}
+              <MobileNavDock viewer={viewer} spaces={spaces} agentsEnabled={agentsEnabled} />
               {/* 底部居中悬浮坞：便笺与智能体共用一枚玻璃胶囊，点击或上滑打开各自面板；
                   两个子入口在各自的完整页面里会自行隐藏，都隐藏时坞整体不占位 */}
               {(agentsEnabled || viewer.authenticated) && (

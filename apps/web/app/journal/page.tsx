@@ -83,7 +83,10 @@ export default async function JournalPage({ searchParams }: JournalPageProps) {
           >
             时间轴
           </h2>
-          <DayPicker day={selectedDay} today={today.today} />
+          {/* 窄屏：日期选择器独占一行，按钮才够大 */}
+          <div className="w-full sm:w-auto">
+            <DayPicker day={selectedDay} today={today.today} />
+          </div>
         </div>
 
         {dayResult.ok ? (

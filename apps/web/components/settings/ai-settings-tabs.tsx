@@ -34,6 +34,8 @@ type TabKey = (typeof TABS)[number]["key"];
  *
  * 前两个管理面板各自维护列表状态，切换时按需挂载——重新挂载会吃到 router.refresh()
  * 之后的最新服务端数据，避免「改了却看到旧值」。
+ *
+ * sm 以下页签只留图标（aria-label + title 兼顾读屏与悬停），与设置页 / 每日记录的页签同口径。
  */
 export function AiSettingsTabs({ llmItems, embedding, budget }: AiSettingsTabsProps) {
   const [tab, setTab] = React.useState<TabKey>("llm");
@@ -53,12 +55,14 @@ export function AiSettingsTabs({ llmItems, embedding, budget }: AiSettingsTabsPr
               id={`${id}-tab-${item.key}`}
               aria-selected={active}
               aria-controls={`${id}-panel-${item.key}`}
+              aria-label={item.label}
+              title={item.label}
               data-active={active || undefined}
-              className="bar-pill focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              className="bar-pill px-2.5 sm:px-3.5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
               onClick={() => setTab(item.key)}
             >
               <Icon className="size-4" aria-hidden />
-              {item.label}
+              <span className="hidden sm:inline">{item.label}</span>
             </button>
           );
         })}

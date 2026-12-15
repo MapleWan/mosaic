@@ -2825,8 +2825,170 @@ body:has(.agents-shell) footer {
     justify-content: center;
   }
 
+  /* 移动端左侧导航坞（窄屏专用）：顶栏在 md 以下收起的那组一级入口在这里补齐。
+     收起时是一枚浮在屏幕左缘内侧的圆形手柄（2.5rem），点开向内滑出一列图标；
+     手柄可按住拖动，位置由组件存到 localStorage；
+     材质沿用底部快捷坞（.launcher-dock）的玻璃胶囊语言，两处坞读起来是一家人。 */
+  html .mobile-nav-dock-handle {
+    position: fixed;
+    left: 1rem;
+    top: 50%;
+    /* 高于吸顶 header（z-40）与全屏对话框 / Sheet（z-50），
+       否则手柄会被顶栏或全屏工作台盖住 */
+    z-index: 60;
+    translate: 0 -50%;
+    display: grid;
+    place-items: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    padding: 0;
+    border: 1px solid color-mix(in srgb, var(--foreground) 12%, transparent);
+    border-radius: 9999px;
+    background-color: color-mix(in srgb, var(--card) 18%, transparent);
+    box-shadow:
+      var(--glass-highlight),
+      0 10px 24px -18px color-mix(in srgb, var(--foreground) 45%, transparent);
+    color: var(--muted-foreground);
+    cursor: grab;
+    /* 拖动时不让页面跟着滚动，也不要选中文本 */
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    transition:
+      color var(--motion-quick) var(--ease-maple),
+      background-color var(--motion-quick) var(--ease-maple),
+      box-shadow var(--motion-standard) var(--ease-maple),
+      scale var(--motion-quick) var(--ease-maple);
+  }
+
+  html .mobile-nav-dock-handle[data-dragging="true"] {
+    cursor: grabbing;
+    scale: 0.94;
+    box-shadow:
+      var(--glass-highlight),
+      0 14px 30px -16px color-mix(in srgb, var(--foreground) 55%, transparent),
+      0 0 18px -8px color-mix(in srgb, var(--primary) 45%, transparent);
+  }
+
+  /* 手柄图标：宫格图标自身取主题主色，跟着色板与明暗一起变
+     （SVG 里的 fill 写的是 currentColor，色值从这条规则继承） */
+  html .mobile-nav-dock-handle .mobile-nav-dock-handle-icon {
+    color: var(--primary);
+  }
+
+  html .mobile-nav-dock-handle:hover .mobile-nav-dock-handle-icon {
+    color: color-mix(in srgb, var(--primary) 78%, var(--foreground));
+  }
+
+  html .mobile-nav-dock-handle:hover {
+    color: var(--foreground);
+    background-color: color-mix(in srgb, var(--card) 34%, transparent);
+    box-shadow:
+      var(--glass-highlight),
+      0 12px 26px -18px color-mix(in srgb, var(--foreground) 50%, transparent),
+      0 0 16px -8px color-mix(in srgb, var(--primary) 40%, transparent);
+  }
+
+  html.dark .mobile-nav-dock-handle,
+  html.dark .mobile-nav-dock-list {
+    border-color: rgb(255 255 255 / 0.12);
+  }
+
+  /* 展开后的一列图标：贴着手柄向内滑出（默认在右侧，屏幕右边不够就翻到左侧）；
+     收起时用 visibility 隐藏（而非 opacity），避免看不见的按钮仍可被 Tab 选中 */
+  html .mobile-nav-dock-list {
+    position: fixed;
+    left: 3.75rem;
+    top: 50%;
+    z-index: 60;
+    translate: -0.75rem -50%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.125rem;
+    padding: 0.25rem;
+    border: 1px solid color-mix(in srgb, var(--foreground) 12%, transparent);
+    border-radius: 9999px;
+    background-color: color-mix(in srgb, var(--card) 20%, transparent);
+    box-shadow:
+      var(--glass-highlight),
+      0 12px 28px -20px color-mix(in srgb, var(--foreground) 42%, transparent),
+      0 0 18px -12px color-mix(in srgb, var(--primary) 36%, transparent);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      translate var(--motion-standard) var(--ease-maple),
+      opacity var(--motion-quick) var(--ease-maple),
+      visibility 0s linear var(--motion-standard);
+  }
+
+  html .mobile-nav-dock-list[data-open="true"] {
+    translate: 0 -50%;
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transition:
+      translate var(--motion-standard) var(--ease-maple),
+      opacity var(--motion-quick) var(--ease-maple),
+      visibility 0s;
+  }
+
+  /* 手柄被拖到屏幕右侧时，展开列改从左侧滑出，收起时也往右藏 */
+  html .mobile-nav-dock-list[data-side="left"] {
+    translate: 0.75rem -50%;
+  }
+
+  html .mobile-nav-dock-list[data-side="left"][data-open="true"] {
+    translate: 0 -50%;
+  }
+
+  /* 坞内入口：只留图标，命中区保持 36px */
+  html .mobile-nav-dock-item {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    padding: 0;
+    border-radius: 9999px;
+    color: var(--muted-foreground);
+    transition:
+      color var(--motion-quick) var(--ease-maple),
+      background-color var(--motion-quick) var(--ease-maple),
+      scale var(--motion-quick) var(--ease-maple);
+  }
+
+  html .mobile-nav-dock-item:hover {
+    color: var(--foreground);
+    background-color: color-mix(in srgb, var(--primary) 10%, transparent);
+  }
+
+  html .mobile-nav-dock-item:active {
+    scale: 0.94;
+  }
+
+  html .mobile-nav-dock-item[data-active] {
+    color: var(--primary);
+    background-color: color-mix(in srgb, var(--primary) 14%, transparent);
+  }
+
+  /* md 以上顶栏自己摆得下这些入口，坞整块不渲染 */
+  @media (min-width: 768px) {
+    html .mobile-nav-dock-handle,
+    html .mobile-nav-dock-list {
+      display: none;
+    }
+  }
+
   @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
     html .launcher-dock {
+      -webkit-backdrop-filter: blur(14px) saturate(150%);
+      backdrop-filter: blur(14px) saturate(150%);
+    }
+
+    html .mobile-nav-dock-handle,
+    html .mobile-nav-dock-list {
       -webkit-backdrop-filter: blur(14px) saturate(150%);
       backdrop-filter: blur(14px) saturate(150%);
     }
@@ -2933,6 +3095,8 @@ body:has(.agents-shell) footer {
 
   @media (prefers-reduced-transparency: reduce) {
     html .launcher-dock,
+    html .mobile-nav-dock-handle,
+    html .mobile-nav-dock-list,
     html .agent-float-panel[data-slot="sheet-content"] {
       background-color: var(--card);
       -webkit-backdrop-filter: none;
@@ -2949,6 +3113,9 @@ body:has(.agents-shell) footer {
   @media (prefers-reduced-motion: reduce) {
     html .launcher-dock,
     html .launcher-dock-item,
+    html .mobile-nav-dock-handle,
+    html .mobile-nav-dock-list,
+    html .mobile-nav-dock-item,
     html .agent-side-handle {
       transition: none;
     }
