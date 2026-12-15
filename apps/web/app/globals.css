@@ -89,49 +89,49 @@
 /* ------------------------------------------------------------------ *
  * 2. 六套同构 token 块（顺序与特异性即优先级）
  *    html → mint → mint.dark → kraft → kraft.dark → violet → violet.dark
- *    每块必须定义全量 token，漏一个就会掉回 mint light。
+ *    每块必须定义全量 token，漏一个就会掉回下面的兜底（violet light）。
  * ------------------------------------------------------------------ */
 
-/* 2.1 兜底 = mint light ------------------------------------------------ */
+/* 2.1 兜底 = violet light（默认色板） ---------------------------------- */
 html {
-  --background: oklch(0.985 0.008 165);
-  --foreground: oklch(0.24 0.02 165);
-  --card: oklch(0.995 0.004 165);
-  --card-foreground: oklch(0.24 0.02 165);
-  --popover: oklch(0.998 0.003 165);
-  --popover-foreground: oklch(0.24 0.02 165);
-  --primary: oklch(0.55 0.1 166);
-  --primary-foreground: oklch(1 0 0);
-  --secondary: oklch(0.955 0.014 165);
-  --secondary-foreground: oklch(0.32 0.03 165);
-  --muted: oklch(0.96 0.01 165);
-  --muted-foreground: oklch(0.5 0.02 165);
-  --accent: oklch(0.93 0.035 168);
-  --accent-foreground: oklch(0.3 0.025 166);
+  --background: oklch(0.98 0.012 285);
+  --foreground: oklch(0.25 0.025 285);
+  --card: oklch(0.995 0.006 285);
+  --card-foreground: oklch(0.25 0.025 285);
+  --popover: oklch(0.998 0.005 285);
+  --popover-foreground: oklch(0.25 0.025 285);
+  --primary: oklch(0.55 0.16 292);
+  --primary-foreground: oklch(0.99 0.005 292);
+  --secondary: oklch(0.955 0.018 285);
+  --secondary-foreground: oklch(0.33 0.035 285);
+  --muted: oklch(0.96 0.012 285);
+  --muted-foreground: oklch(0.5 0.025 285);
+  --accent: oklch(0.925 0.04 292);
+  --accent-foreground: oklch(0.31 0.045 292);
   --destructive: oklch(0.52 0.17 26);
   --destructive-foreground: oklch(0.99 0.005 60);
-  --border: oklch(0.89 0.012 165);
-  --input: oklch(0.9 0.012 165);
-  --ring: oklch(0.62 0.09 166);
-  --link: oklch(0.5 0.1 166);
-  --link-hover: oklch(0.44 0.09 166);
+  --border: oklch(0.89 0.018 285);
+  --input: oklch(0.9 0.018 285);
+  --ring: oklch(0.6 0.14 292);
+  --link: oklch(0.5 0.16 292);
+  --link-hover: oklch(0.43 0.15 292);
 
-  --chart-1: oklch(0.55 0.1 166);
-  --chart-2: oklch(0.62 0.08 205);
-  --chart-3: oklch(0.66 0.09 140);
-  --chart-4: oklch(0.5 0.07 250);
+  --chart-1: oklch(0.55 0.16 292);
+  --chart-2: oklch(0.62 0.12 330);
+  --chart-3: oklch(0.62 0.1 250);
+  --chart-4: oklch(0.66 0.09 205);
   --chart-5: oklch(0.72 0.1 85);
 
   --radius: 0.75rem;
 
-  --sidebar: oklch(0.975 0.008 165);
-  --sidebar-foreground: oklch(0.24 0.02 165);
-  --sidebar-primary: oklch(0.55 0.1 166);
-  --sidebar-primary-foreground: oklch(1 0 0);
-  --sidebar-accent: oklch(0.93 0.035 168);
-  --sidebar-accent-foreground: oklch(0.3 0.025 166);
-  --sidebar-border: oklch(0.89 0.012 165);
-  --sidebar-ring: oklch(0.62 0.09 166);
+  --sidebar: oklch(0.975 0.012 285);
+  --sidebar-foreground: oklch(0.25 0.025 285);
+  --sidebar-primary: oklch(0.55 0.16 292);
+  --sidebar-primary-foreground: oklch(0.99 0.005 292);
+  --sidebar-accent: oklch(0.925 0.04 292);
+  --sidebar-accent-foreground: oklch(0.31 0.045 292);
+  --sidebar-border: oklch(0.89 0.018 285);
+  --sidebar-ring: oklch(0.6 0.14 292);
 
   --font-body: "Noto Sans SC", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC",
     "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
@@ -140,21 +140,21 @@ html {
   --font-code: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
     "Liberation Mono", "PingFang SC", monospace;
 
-  --glass-bg: oklch(1 0 0 / 0.58);
-  --glass-border: oklch(0.55 0.1 166 / 0.16);
-  --glass-highlight: inset 0 1px 0 0 rgb(255 255 255 / 0.6);
-  --glass-shadow: 0 24px 60px -40px oklch(0.4 0.06 172 / 0.55);
+  --glass-bg: oklch(1 0 0 / 0.6);
+  --glass-border: oklch(0.55 0.16 292 / 0.16);
+  --glass-highlight: inset 0 1px 0 0 rgb(255 255 255 / 0.65);
+  --glass-shadow: 0 24px 60px -40px oklch(0.45 0.12 292 / 0.5);
   --glass-blur: 20px;
-  --glass-saturate: 170%;
+  --glass-saturate: 165%;
 
   --page-glow: radial-gradient(
       62rem 42rem at 10% -10%,
-      oklch(0.88 0.06 168 / 0.5),
+      oklch(0.88 0.075 292 / 0.42),
       transparent 62%
     ),
     radial-gradient(
       46rem 32rem at 94% 4%,
-      oklch(0.92 0.045 196 / 0.42),
+      oklch(0.9 0.05 330 / 0.32),
       transparent 58%
     );
   --noise-opacity: 0;

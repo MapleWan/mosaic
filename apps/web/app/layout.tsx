@@ -73,7 +73,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   const agentsEnabled = settings.agentsEnabled === true && viewer.authenticated;
 
   return (
-    <html lang="zh-CN" data-theme="mint" data-scroll-behavior="smooth" suppressHydrationWarning>
+    <html lang="zh-CN" data-theme="violet" data-scroll-behavior="smooth" suppressHydrationWarning>
       <head>
         {/* 首帧前同步主题，避免刷新闪烁；必须在 body 解析之前 */}
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />

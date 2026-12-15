@@ -14,7 +14,7 @@ export type ResolvedMode = "light" | "dark";
 export const PALETTE_COOKIE = "maple_palette";
 export const MODE_COOKIE = "maple_mode";
 
-export const DEFAULT_PALETTE: Palette = "mint";
+export const DEFAULT_PALETTE: Palette = "violet";
 export const DEFAULT_MODE: Mode = "system";
 
 export const PALETTES: readonly Palette[] = ["mint", "kraft", "violet"];
