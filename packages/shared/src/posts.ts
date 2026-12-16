@@ -260,7 +260,6 @@ export type PostContentDto = z.infer<typeof PostContentDtoSchema>;
 
 /** 智能体按标题找文章时一次最多回多少条 */
 export const MAX_POST_SEARCH_ITEMS = 20;
-
 /**
  * 按标题 / 摘要关键词找自己的文章（智能体 posts.search）。
  *
@@ -290,3 +289,42 @@ export const PostSearchDtoSchema = z.object({
   items: z.array(PostSearchItemDtoSchema),
 });
 export type PostSearchDto = z.infer<typeof PostSearchDtoSchema>;
+
+// ---------------------------------------------------------------------------
+// AI 辅助写作 · 摘要生成
+// ---------------------------------------------------------------------------
+
+/**
+ * AI 摘要请求 body 的传输上限（约 64k tokens）。
+ *
+ * 只是网络层护栏，不是业务截断——真正的截断在服务端按模型 contextWindow 精调（预留
+ * system prompt + 输出 + tokenizer 误差）。定这个值的依据：主流最小窗口（qwen-max 32k）
+ * 也能一次装下，再大对小窗口模型就是纯浪费流量；对大窗口模型（claude 200k / minimax
+ * 245k）后端会自动放宽到实际窗口。
+ */
+export const MAX_AI_SUMMARIZE_INPUT_CHARS = 128_000;
+/** 摘要输出上限，与 meta.summary 输入框对齐 */
+export const MAX_AI_SUMMARY_OUTPUT_CHARS = 500;
+
+/**
+ * 编辑器「用 AI 生成」按钮提交的载荷：直接用当前编辑器正文，不要求先保存。
+ * 服务端只负责鉴权 + 调模型，不查库、不落库。
+ */
+export const SummarizePostInputSchema = z.object({
+  title: z.string().min(1).max(200),
+  contentMd: z.string().min(1).max(MAX_AI_SUMMARIZE_INPUT_CHARS),
+  /** 省略 = 用当前用户 isDefault 的模型；无默认时后端 503 */
+  modelConfigId: z.string().min(1).optional(),
+});
+export type SummarizePostInput = z.infer<typeof SummarizePostInputSchema>;
+
+/** 摘要生成结果 + 用于展示「by xxx」的模型元信息 */
+export const SummarizePostResultDtoSchema = z.object({
+  summary: z.string().max(MAX_AI_SUMMARY_OUTPUT_CHARS),
+  model: z.object({
+    id: z.string(),
+    displayName: z.string(),
+    provider: z.string(),
+  }),
+});
+export type SummarizePostResultDto = z.infer<typeof SummarizePostResultDtoSchema>;

@@ -16,6 +16,7 @@ import {
   SaveIcon,
   SendIcon,
   Share2Icon,
+  SparklesIcon,
   Trash2Icon,
   Undo2Icon,
 } from "lucide-react";
@@ -50,6 +51,7 @@ import { cn } from "@/lib/utils";
 import { CoverPicker } from "./cover-picker";
 import { TagInput } from "./tag-input";
 import type {
+  AiSummaryState,
   EditorMeta,
   EditorMode,
   EditorStatus,
@@ -58,6 +60,110 @@ import type {
 } from "./types";
 
 const NO_SERIES = "__none__";
+
+/**
+ * AI 摘要建议卡（只在 phase !== idle 时渲染）。
+ *
+ * loading：一行骨架屏，不给用户“卸了”的安心感；
+ * ready：展示候选文本 + 采纳/换一个/忽略 三个按钮，采纳才写 meta.summary；
+ * error：一行红字 + 重试，不阻断手动输入。
+ */
+function SummarySuggestionCard(options: {
+  state: Exclude<AiSummaryState, { phase: "idle" }>;
+  onAccept: (candidate: string) => void;
+  onRegenerate: () => void;
+  onRetry: () => void;
+  onDismiss: () => void;
+}) {
+  const { state, onAccept, onRegenerate, onRetry, onDismiss } = options;
+
+  if (state.phase === "loading") {
+    return (
+      <div
+        className="editor-surface space-y-2 p-2.5 text-xs text-muted-foreground"
+        role="status"
+        aria-live="polite"
+      >
+        <div className="h-3 w-3/4 animate-pulse rounded bg-muted" />
+        <div className="h-3 w-full animate-pulse rounded bg-muted" />
+        <div className="h-3 w-2/3 animate-pulse rounded bg-muted" />
+        <p className="pt-0.5">AI 正在阅读正文…</p>
+      </div>
+    );
+  }
+
+  if (state.phase === "error") {
+    return (
+      <div
+        className="flex flex-wrap items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 px-2.5 py-2 text-xs"
+        role="alert"
+      >
+        <CircleAlertIcon className="mt-0.5 size-3.5 shrink-0 text-destructive" aria-hidden />
+        <p className="min-w-0 flex-1 leading-relaxed text-destructive">{state.message}</p>
+        <div className="flex items-center gap-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            className="h-6 px-1.5 text-xs"
+            onClick={onRetry}
+          >
+            重试
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            className="h-6 px-1.5 text-xs text-muted-foreground"
+            onClick={onDismiss}
+          >
+            关闭
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  // ready
+  return (
+    <div className="editor-surface space-y-2 rounded-md border-primary/30 bg-primary/5 p-2.5">
+      <p className="text-[0.65rem] tracking-wide text-muted-foreground uppercase">
+        AI 建议 · by {state.model.displayName}
+      </p>
+      <p className="text-xs leading-relaxed text-foreground whitespace-pre-line">
+        {state.candidate}
+      </p>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Button
+          type="button"
+          size="xs"
+          className="h-6"
+          onClick={() => onAccept(state.candidate)}
+        >
+          采纳
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="xs"
+          className="h-6"
+          onClick={onRegenerate}
+        >
+          换一个
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="xs"
+          className="h-6 text-muted-foreground hover:text-foreground"
+          onClick={onDismiss}
+        >
+          忽略
+        </Button>
+      </div>
+    </div>
+  );
+}
 
 export type MetaPanelProps = {
   /** 桌面与 Sheet 双实例，用它保证 label/input id 唯一 */
@@ -89,6 +195,12 @@ export type MetaPanelProps = {
   onUnpublish: () => void;
   onToggleVisibility: () => void;
   onDelete: () => void;
+  /** 当前用户至少配了一个可用 LLM（内置供应商需 hasApiKey，自建可无 Key），否则不渲染 AI 按钮 */
+  aiSummaryEnabled: boolean;
+  aiSummary: AiSummaryState;
+  onRunAiSummary: (mode: "first" | "another") => void;
+  onAcceptAiSummary: (candidate: string) => void;
+  onDismissAiSummary: () => void;
 };
 
 function saveStateText(state: SaveState, mode: EditorMode): string {
@@ -133,6 +245,11 @@ export function MetaPanel(props: MetaPanelProps) {
     onUnpublish,
     onToggleVisibility,
     onDelete,
+    aiSummaryEnabled,
+    aiSummary,
+    onRunAiSummary,
+    onAcceptAiSummary,
+    onDismissAiSummary,
   } = props;
 
   const busy = pending !== null;
@@ -371,9 +488,35 @@ export function MetaPanel(props: MetaPanelProps) {
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
             <Label htmlFor={summaryId}>摘要</Label>
-            <span className="font-mono text-[0.65rem] text-muted-foreground">
-              {meta.summary.length}/500
-            </span>
+            <div className="flex items-center gap-2">
+              {aiSummaryEnabled && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  className="h-6 gap-1 px-1.5 text-xs font-normal text-muted-foreground hover:text-foreground"
+                  disabled={busy || aiSummary.phase === "loading"}
+                  title={
+                    aiSummary.phase === "ready"
+                      ? "对上一版不满意，换角度重写"
+                      : "基于当前正文写一段 60-120 字的中文摘要"
+                  }
+                  onClick={() =>
+                    onRunAiSummary(aiSummary.phase === "ready" ? "another" : "first")
+                  }
+                >
+                  {aiSummary.phase === "loading" ? (
+                    <Loader2Icon className="size-3 animate-spin" aria-hidden />
+                  ) : (
+                    <SparklesIcon className="size-3" aria-hidden />
+                  )}
+                  用 AI 生成
+                </Button>
+              )}
+              <span className="font-mono text-[0.65rem] text-muted-foreground">
+                {meta.summary.length}/500
+              </span>
+            </div>
           </div>
           <Textarea
             id={summaryId}
@@ -381,10 +524,19 @@ export function MetaPanel(props: MetaPanelProps) {
             rows={3}
             maxLength={500}
             placeholder="一两句话说明这篇写什么（可选）"
-            disabled={busy}
+            disabled={busy || aiSummary.phase === "loading"}
             aria-invalid={fieldErrors.summary ? true : undefined}
             onChange={(event) => onMetaChange({ summary: event.target.value })}
           />
+          {aiSummaryEnabled && aiSummary.phase !== "idle" && (
+            <SummarySuggestionCard
+              state={aiSummary}
+              onAccept={onAcceptAiSummary}
+              onRegenerate={() => onRunAiSummary("another")}
+              onRetry={() => onRunAiSummary("first")}
+              onDismiss={onDismissAiSummary}
+            />
+          )}
           {fieldErrors.summary && (
             <p className="text-xs text-destructive" role="alert">
               {fieldErrors.summary}

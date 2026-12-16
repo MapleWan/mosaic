@@ -11,6 +11,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import {
   AssignSeriesInputSchema,
   AutosaveInputSchema,
@@ -18,6 +19,7 @@ import {
   FeedQuerySchema,
   POST_VIEW_VISITOR_COOKIE,
   PostListQuerySchema,
+  SummarizePostInputSchema,
   UpdatePostInputSchema,
   VisibilityInputSchema,
   type AssignSeriesInput,
@@ -30,6 +32,8 @@ import {
   type PostListItemDto,
   type PostListQuery,
   type PostViewResultDto,
+  type SummarizePostInput,
+  type SummarizePostResultDto,
   type UpdatePostInput,
   type Viewer,
   type VisibilityInput,
@@ -38,6 +42,7 @@ import { SessionGuard } from '../../common/auth/session.guard.js';
 import { CurrentViewer } from '../../common/auth/current-viewer.decorator.js';
 import { parseCookies, type ViewerRequest } from '../../common/http/request-context.js';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe.js';
+import { AiWritingService } from './ai-writing.service.js';
 import { PostsService } from './posts.service.js';
 
 /** 首页聚合 feed：全体用户的公开已发布文章，作者列随响应输出 */
@@ -114,7 +119,10 @@ export class SpacePostsController {
 /** 文章自身的写操作：全部仅空间 owner */
 @Controller('posts')
 export class PostsController {
-  constructor(private readonly posts: PostsService) {}
+  constructor(
+    private readonly posts: PostsService,
+    private readonly aiWriting: AiWritingService,
+  ) {}
 
   @Patch(':id')
   @UseGuards(SessionGuard)
@@ -169,5 +177,28 @@ export class PostsController {
     @CurrentViewer() viewer: Viewer,
   ): Promise<{ updatedAt: string }> {
     return this.posts.autosave(id, input, viewer);
+  }
+
+  /**
+   * AI 生成摘要：编辑器「用 AI 生成」按钮的入口。
+   *
+   * 不拉库、不拉当前已保存的正文——前端把当前编辑区的 title/contentMd 一起提交，
+   * 避免自动保存 1.5s 防抖新内容未落库时拿到旧正文。服务端不往 posts 表写入，
+   * 不写 AgentRun / AgentProposal（一次工具调用不值得往审计里塞一行）。
+   *
+   * 不挂 AgentsEnabledGuard：那是多智能体平台的总开关，摘要属于编辑器内置辅助
+   * 功能，只要用户自己配了 LLM 就应该能用。未配模型时 ChatModelFactory 抛 503。
+   */
+  @Post('summarize')
+  @UseGuards(SessionGuard)
+  @HttpCode(200)
+  @Throttle({ default: { limit: 6, ttl: 60_000 } })
+  summarize(
+    @Body(new ZodValidationPipe(SummarizePostInputSchema)) input: SummarizePostInput,
+    @CurrentViewer() viewer: Viewer,
+  ): Promise<SummarizePostResultDto> {
+    // 本轮不接客户端断连（ViewerRequest 无 abortSignal），仅靠服务端 30s 超时收口；
+    // 真需要时可以在 controller 里包一个 AbortController + res.on('close')。
+    return this.aiWriting.summarize(viewer, input);
   }
 }

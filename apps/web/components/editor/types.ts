@@ -1,7 +1,7 @@
 /**
  * 写作页内部共享类型（client 组件之间传递，不进入 RSC 边界）。
  */
-import type { Visibility } from "@maple/shared";
+import type { SummarizePostResultDto, Visibility } from "@maple/shared";
 
 export type EditorMode = "create" | "edit";
 
@@ -67,3 +67,15 @@ export type EditorApi = {
 };
 
 export type FieldErrors = Record<string, string>;
+
+/**
+ * AI 摘要建议卡的本地状态。放在 editor-host 里，MetaPanel 只消费：
+ * 建议卡与自动保存的时序耦合（采纳 → 写 meta.summary → 触发 autosave），
+ * 不提升到 editor-host 之外的话面板双实例（桌面 + 移动端 Sheet）会各自持有一份，
+ * 造成“这边采纳了那边没行”的假象。
+ */
+export type AiSummaryState =
+  | { phase: "idle" }
+  | { phase: "loading" }
+  | { phase: "ready"; candidate: string; model: SummarizePostResultDto["model"] }
+  | { phase: "error"; message: string };

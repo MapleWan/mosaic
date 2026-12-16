@@ -36,6 +36,7 @@ import type {
   UpdatePostInput,
   Visibility,
 } from "@maple/shared";
+import { LLM_PROVIDER_PRESETS, MAX_AI_SUMMARIZE_INPUT_CHARS } from "@maple/shared";
 
 import {
   AlertDialog,
@@ -67,6 +68,8 @@ import {
   setPostVisibility,
   updatePost,
 } from "@/lib/api/editor";
+import { listLlmModelConfigs } from "@/lib/api/llm-model-configs";
+import { summarizePost } from "@/lib/api/ai-writing";
 import { formatDateTime } from "@/lib/format";
 import { slugCandidateFromTitle } from "@/lib/slug";
 import { cn } from "@/lib/utils";
@@ -74,6 +77,7 @@ import { cn } from "@/lib/utils";
 import { MarkdownPreview } from "./markdown-preview";
 import { MetaPanel } from "./meta-panel";
 import type {
+  AiSummaryState,
   EditorApi,
   EditorMeta,
   EditorMode,
@@ -256,6 +260,12 @@ export function EditorHost({ mode, space, tags, series, post }: EditorHostProps)
   const [editorReady, setEditorReady] = React.useState(false);
   /** 待确认的离开目标：非空时悬阻断式确认弹窗 */
   const [leaveIntent, setLeaveIntent] = React.useState<LeaveIntent | null>(null);
+  /** AI 摘要建议卡状态；提升到 host 因为面板有桌面 + Sheet 双实例 */
+  const [aiSummary, setAiSummary] = React.useState<AiSummaryState>({ phase: "idle" });
+  /** 当前用户至少配了一个可用模型（内置供应商需 hasApiKey，自建可无 Key），否则不渲染 AI 按钮 */
+  const [aiSummaryEnabled, setAiSummaryEnabled] = React.useState(false);
+  /** 并发护栏：上一次 invoke 没回时屏蔽后面点击，避免建议卡中间被改写 */
+  const aiSummaryInFlightRef = React.useRef(false);
 
   const metaRef = React.useRef(initialMeta);
   const contentRef = React.useRef(post?.contentMd ?? "");
@@ -293,6 +303,11 @@ export function EditorHost({ mode, space, tags, series, post }: EditorHostProps)
   function updateConflict(next: ConflictInfo | null) {
     conflictRef.current = next;
     setConflict(next);
+  }
+
+  /** 建议卡状态机：phase 与内容一起写，避免 loading → ready 中间看到旧 candidate */
+  function updateAiSummary(next: AiSummaryState) {
+    setAiSummary(next);
   }
 
   function markDirty() {
@@ -634,6 +649,71 @@ export function EditorHost({ mode, space, tags, series, post }: EditorHostProps)
     latestDraftRef.current = metaToDraft(metaRef.current, markdown);
     flushedRef.current = false;
     markDirtyAndSchedule();
+  }
+
+  /* ---------------------------- AI 摘要建议卡 ---------------------------- */
+
+  /**
+   * 调一次摘要端点。
+   *
+   * - 内容来自当前编辑区（syncEditorContent），而不是已落库的正文：自动保存有 1.5s 防抖，
+   *   用户点按钮时很可能还有新输入未 flush，拉库会拿到旧正文；
+   * - 前端按 MAX_AI_SUMMARIZE_INPUT_CHARS 做一次传输截断（避免小窗口模型白走一趟网络），
+   *   服务端会再按实际 contextWindow 精调，前端不感知模型窗口；
+   * - mode === "another" 时往 contentMd 头部塞一个 HTML 注释作为重写提示，
+   *   不改后端 schema；服务端会把它当普通文本嗘给模型，模型能读到但不影响摘要输出。
+   */
+  async function runAiSummary(mode: "first" | "another") {
+    if (aiSummaryInFlightRef.current) return;
+    const draft = syncEditorContent();
+    const title = draft.title.trim();
+    if (!title) {
+      updateAiSummary({ phase: "error", message: "先写个标题，AI 才能知道这篇文章在讲什么" });
+      return;
+    }
+    const body = draft.contentMd.slice(0, MAX_AI_SUMMARIZE_INPUT_CHARS);
+    if (body.replace(/\s+/g, "").length < 20) {
+      updateAiSummary({ phase: "error", message: "正文太短，先写点内容再生成摘要" });
+      return;
+    }
+    const hint =
+      mode === "another"
+        ? "<!-- 上一版摘要不满意，请换一个角度重写：不要重复相同开头，尽量从文章目的 / 面向读者 / 关键结论的其中一项切入。 -->\n"
+        : "";
+
+    aiSummaryInFlightRef.current = true;
+    updateAiSummary({ phase: "loading" });
+    try {
+      const dto = await summarizePost({ title, contentMd: hint + body });
+      updateAiSummary({ phase: "ready", candidate: dto.summary, model: dto.model });
+    } catch (error) {
+      if (error instanceof ApiClientError && error.status === 503) {
+        updateAiSummary({
+          phase: "error",
+          message: "还没有配 AI 模型，去「设置 → AI 模型」加一个就能用", 
+        });
+      } else if (error instanceof ApiClientError && error.status === 429) {
+        updateAiSummary({ phase: "error", message: "生成太频繁，稍后再试" });
+      } else {
+        updateAiSummary({
+          phase: "error",
+          message: toErrorMessage(error, "生成失败，稍后重试"),
+        });
+      }
+    } finally {
+      aiSummaryInFlightRef.current = false;
+    }
+  }
+
+  /** 采纳：写 meta.summary，走既有自动保存；同时清建议卡 */
+  function acceptAiSummary(candidate: string) {
+    handleMetaChange({ summary: candidate });
+    updateAiSummary({ phase: "idle" });
+    toast.success("已采纳 AI 摘要");
+  }
+
+  function dismissAiSummary() {
+    updateAiSummary({ phase: "idle" });
   }
 
   /**
@@ -1189,6 +1269,30 @@ export function EditorHost({ mode, space, tags, series, post }: EditorHostProps)
     currentPathRef.current = `${pathname}${window.location.search}`;
   }, [pathname]);
 
+  // 拉一次 LLM 配置列表：失败/为空时直接不渲染 AI 按钮，避免可点但总报错的坑位。
+  // 判定口径跟 resolveRuntimeCredentials 保持一致：内置供应商强制 hasApiKey，
+  // openai_compatible 允许无 Key（本地自建）。
+  React.useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const list = await listLlmModelConfigs();
+        if (cancelled) return;
+        const usable = list.items.some((item) => {
+          const preset = LLM_PROVIDER_PRESETS[item.provider] as { apiKeyRequired?: boolean } | undefined;
+          return item.hasApiKey || preset?.apiKeyRequired === false;
+        });
+        setAiSummaryEnabled(usable);
+      } catch {
+        // 接口失败（未登录 / 网络）一律降级为不显示 AI 按钮，不影响自动保存
+        if (!cancelled) setAiSummaryEnabled(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const saveHandlerRef = React.useRef({ save: () => undefined as void });
   saveHandlerRef.current = { save: () => void saveNow() };
 
@@ -1267,6 +1371,12 @@ export function EditorHost({ mode, space, tags, series, post }: EditorHostProps)
     onUnpublish: () => void unpublish(),
     onToggleVisibility: () => void toggleVisibility(),
     onDelete: () => void deleteArticle(),
+    // AI 摘要
+    aiSummaryEnabled,
+    aiSummary,
+    onRunAiSummary: (mode: "first" | "another") => void runAiSummary(mode),
+    onAcceptAiSummary: acceptAiSummary,
+    onDismissAiSummary: dismissAiSummary,
   };
 
   return (
