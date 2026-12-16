@@ -15,6 +15,17 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogMedia,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -51,6 +62,7 @@ export function TodoList({ day, todos, onChange, className }: TodoListProps) {
   const [editDraft, setEditDraft] = React.useState("");
   const [editStart, setEditStart] = React.useState("");
   const [editEnd, setEditEnd] = React.useState("");
+  const [deleteTarget, setDeleteTarget] = React.useState<TodoItemDto | null>(null);
 
   // 异步回调里要读最新列表，避免闭包拿到上一次的快照
   const todosRef = React.useRef(todos);
@@ -362,7 +374,7 @@ export function TodoList({ day, todos, onChange, className }: TodoListProps) {
                       size="icon-sm"
                       className="text-destructive hover:text-destructive"
                       disabled={busyId === todo.id}
-                      onClick={() => void handleDelete(todo)}
+                      onClick={() => setDeleteTarget(todo)}
                       title="删除"
                     >
                       <Trash2Icon aria-hidden />
@@ -375,6 +387,37 @@ export function TodoList({ day, todos, onChange, className }: TodoListProps) {
           ))}
         </ul>
       )}
+
+      {/* 删除确认：受控弹窗，确认后立即收起，结果由 toast 承载 */}
+      <AlertDialog
+        open={deleteTarget !== null}
+        onOpenChange={(next) => {
+          if (!next) setDeleteTarget(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogMedia>
+              <Trash2Icon aria-hidden />
+            </AlertDialogMedia>
+            <AlertDialogTitle>删除待办「{deleteTarget?.text}」？</AlertDialogTitle>
+            <AlertDialogDescription>
+              删除后这条待办会从今天的清单里移除，此操作不可撤销。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                if (deleteTarget) void handleDelete(deleteTarget);
+              }}
+            >
+              确认删除
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
