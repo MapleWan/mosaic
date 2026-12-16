@@ -8,7 +8,6 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   ClockIcon,
-  EyeIcon,
   FileTextIcon,
   LibraryIcon,
   LockIcon,
@@ -18,12 +17,13 @@ import {
 import { PageError } from "@/components/layout/page-error";
 import { MarkdownRenderer } from "@/components/markdown/markdown-renderer";
 import { OwnerActions } from "@/components/post/owner-actions";
+import { PostViewCount } from "@/components/post/post-view-count";
 import { imageUrl } from "@/components/post/post-card";
 import { FloatingToc } from "@/components/post/toc";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { attempt, getPost, getSiteSettingsSafe, getSpace, getTags } from "@/lib/api/public";
-import { formatDate, formatNumber, formatReadingTime } from "@/lib/format";
+import { formatDate, formatReadingTime } from "@/lib/format";
 import { absoluteUrl, pageMetadata } from "@/lib/seo";
 import { SITE_HOME_HREF } from "@/lib/site-home";
 import { extractToc, readingTime } from "@/lib/toc";
@@ -209,13 +209,13 @@ export default async function PostPage({ params, searchParams }: PostPageProps) 
             {typeof post.viewCount === "number" && (
               <>
                 <span aria-hidden>·</span>
-                <span
-                  className="inline-flex items-center gap-1"
-                  title="同一访客当日只计一次，owner 自己访问不计数"
-                >
-                  <EyeIcon className="size-3.5" aria-hidden />
-                  {formatNumber(post.viewCount)} 阅读
-                </span>
+                <PostViewCount
+                  key={`${spaceSlug}/${slug}`}
+                  spaceSlug={spaceSlug}
+                  postSlug={slug}
+                  initialCount={post.viewCount}
+                  skip={showMarkers}
+                />
               </>
             )}
 

@@ -216,7 +216,7 @@ model Post {
   createdAt    DateTime   @default(now()) @map("created_at")
   updatedAt    DateTime   @updatedAt @map("updated_at")
   /// 累计阅读量：由 PostsService.recordView 在写入 post_views 成功时同步 +1；
-  /// owner 自己访问不计数；同一 viewerKey（登录 userId / 匿名 IP+UA hash）
+  /// owner 自己访问不计数；同一 viewerKey（登录 userId / 匿名浏览器访客标识 hash）
   /// 在同一 Asia/Shanghai 自然日内只计一次，去重靠 post_views 唯一索引。
   viewCount    Int        @default(0) @map("view_count")
 
@@ -241,7 +241,8 @@ model Post {
 /// 文章阅读明细：per-(post, viewerKey, day) 唯一一行，用来给 viewCount 去重
 ///
 /// - viewerKey 生成规则见 PostsService.buildViewerKey：登录用户 `u:<userId>`，
-///   匿名 `a:<sha256(ip|ua) 前 32 位>`；不存原始 IP/UA，避免 PII 落库。
+///   匿名优先 `a:v:<sha256(浏览器访客 Cookie maple_vid) 前 32 位>`，缺失时退化
+///   `a:<sha256(ip|ua) 前 32 位>`；不存原始标识/IP/UA，避免 PII 落库。
 /// - day 是 Asia/Shanghai 自然日（与每日记录同口径），跨零点即重新计数。
 /// - 文章删除级联清理明细；不做保留期归档，规模可控（当前站点体量下年新增 <10w 行）。
 model PostView {

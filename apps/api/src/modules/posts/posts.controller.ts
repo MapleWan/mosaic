@@ -16,6 +16,7 @@ import {
   AutosaveInputSchema,
   CreatePostInputSchema,
   FeedQuerySchema,
+  POST_VIEW_VISITOR_COOKIE,
   PostListQuerySchema,
   UpdatePostInputSchema,
   VisibilityInputSchema,
@@ -28,13 +29,14 @@ import {
   type PostDetailDto,
   type PostListItemDto,
   type PostListQuery,
+  type PostViewResultDto,
   type UpdatePostInput,
   type Viewer,
   type VisibilityInput,
 } from '@maple/shared';
 import { SessionGuard } from '../../common/auth/session.guard.js';
 import { CurrentViewer } from '../../common/auth/current-viewer.decorator.js';
-import type { ViewerRequest } from '../../common/http/request-context.js';
+import { parseCookies, type ViewerRequest } from '../../common/http/request-context.js';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe.js';
 import { PostsService } from './posts.service.js';
 
@@ -73,12 +75,26 @@ export class SpacePostsController {
     @Param('spaceSlug') spaceSlug: string,
     @Param('postSlug') postSlug: string,
     @CurrentViewer() viewer: Viewer,
-    @Req() req: ViewerRequest,
   ): Promise<PostDetailDto> {
-    // 只为阅读量去重服务：ip 依赖 express 的 trust proxy 开关（见 main.ts），
-    // UA 只参与 sha256 参与量不写库。两个都可以缺——service 会自动退化到统一 key。
+    return this.posts.getDetail(spaceSlug, postSlug, viewer);
+  }
+
+  /**
+   * 记录一次阅读：由文章详情页客户端在挂载后显式上报。
+   * 不放进详情 GET，避免 Link 预取 / 爬虫 / generateMetadata 把阅读量刷高。
+   */
+  @Post(':spaceSlug/posts/:postSlug/view')
+  @HttpCode(200)
+  trackView(
+    @Param('spaceSlug') spaceSlug: string,
+    @Param('postSlug') postSlug: string,
+    @CurrentViewer() viewer: Viewer,
+    @Req() req: ViewerRequest,
+  ): Promise<PostViewResultDto> {
+    const visitorId = parseCookies(req.headers.cookie)[POST_VIEW_VISITOR_COOKIE];
     const userAgent = req.headers['user-agent'];
-    return this.posts.getDetail(spaceSlug, postSlug, viewer, {
+    return this.posts.trackView(spaceSlug, postSlug, viewer, {
+      visitorId,
       ip: req.ip,
       userAgent: typeof userAgent === 'string' ? userAgent : undefined,
     });

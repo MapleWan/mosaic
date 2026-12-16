@@ -732,12 +732,12 @@ erDiagram
 |---|---|---|---|
 | `id` | text | PK | cuid |
 | `post_id` | text | FK → `posts.id`，CASCADE | 所属文章 |
-| `viewer_key` | text | | 登录用户：`u:<user_id>`；匿名：`a:<sha256(ip\|ua) 前 32 位>`——不落原始 IP / UA |
+| `viewer_key` | text | | 登录用户：`u:<user_id>`；匿名：`a:v:<sha256(浏览器访客标识 Cookie maple_vid) 前 32 位>`，标识缺失时退化 `a:<sha256(ip\|ua) 前 32 位>`——不落原始标识 / IP / UA |
 | `day` | date | | Asia/Shanghai 自然日（与 `daily_entries.day` 同口径），跨零点重新计数 |
 | `created_at` | datetime | default now | |
 
 索引：`UK(post_id, viewer_key, day)` 作为去重保障；`IDX(post_id, day)` 支撑后续按天聚合。
-写入时机：`PostsService.getDetail` 在 `assertReadable` 后、返回 DTO 前尝试写入；命中唯一冲突当作当日已计过。失败不阻断详情，只在服务端留一条 `Logger.warn`。生产环境匿名去重依赖 `TRUST_PROXY=1` 才能从 X-Forwarded-For 拿到终端 IP，否则同机 Next 反代下匿名访客会被聚成一个 key，当日只计 1 次（不会错估数量级）。
+写入时机：文章详情页客户端挂载后调用 `POST /api/spaces/:spaceSlug/posts/:postSlug/view` 显式上报（`PostsService.trackView`），命中唯一冲突当作当日已计过；失败不阻断阅读，只在服务端留一条 `Logger.warn`。详情 GET 不再写库：GET 必须无副作用，否则 Next.js Link 预取 / generateMetadata 等非真实阅读的请求会把所有文章的阅读量刷高。匿名访客用浏览器级 Cookie 标识（`maple_vid`，一年有效，随机 UUID）而不是 IP：详情走 Next 服务端反代时 API 看到的 ip/ua 是 Next 容器而非终端访客，无法区分匿名访客；同一浏览器当日只计一次，换设备 / 清 Cookie 会得到新标识并正常计数。
 
 ### 4.7 `tags` / `post_tags` — 标签与关联
 

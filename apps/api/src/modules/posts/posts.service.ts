@@ -25,6 +25,7 @@ import {
   type PostListItemDto,
   type PostListQuery,
   type PostSearchDto,
+  type PostViewResultDto,
   type UpdatePostInput,
   type Viewer,
   type Visibility,
@@ -182,7 +183,6 @@ export class PostsService {
     spaceSlug: string,
     postSlug: string,
     viewer: Viewer,
-    requestMeta?: { ip?: string; userAgent?: string },
   ): Promise<PostDetailDto> {
     // 先校验空间本身，私有空间对匿名直接 404，不暴露文章是否存在
     const space = await this.spaces.requireReadable(spaceSlug, viewer);
@@ -197,73 +197,105 @@ export class PostsService {
       this.findNeighbor(post, 'next', viewer),
     ]);
 
-    // 阅读量：owner 自己不开火，其它访客按 (viewerKey, day) 去重写一行。
-    // 失败（DB 短暂不可用等）不阻断详情返回，只在服务端留一条日志。
-    const counted = await this.recordView(post, viewer, requestMeta);
-    const dto = toPostDetailDto(post, viewer, prev, next);
-    // 本次刚刚写入成功，post.viewCount 是旧值，在 DTO 上乐观 +1，
-    // 让刷新后立即看到自己的访问被计入（下一位访客从库中新值读起）。
-    if (counted && typeof dto.viewCount === 'number') {
-      dto.viewCount += 1;
-    }
-    return dto;
+    // 阅读量写入与详情 GET 解耦：GET 必须无副作用，否则 Next.js Link 预取 /
+    // generateMetadata 等非真实阅读的请求会把所有文章的阅读量刷高。
+    return toPostDetailDto(post, viewer, prev, next);
+  }
+
+  /**
+   * 记录一次文章阅读并返回最新累计值，由文章详情页客户端显式上报触发。
+   *
+   * 先走与详情相同的可读性校验（不可读一律 404，不泄露存在性），
+   * 再由 recordView 按 (postId, viewerKey, day) 去重写入。
+   */
+  async trackView(
+    spaceSlug: string,
+    postSlug: string,
+    viewer: Viewer,
+    meta?: { visitorId?: string; ip?: string; userAgent?: string },
+  ): Promise<PostViewResultDto> {
+    const space = await this.spaces.requireReadable(spaceSlug, viewer);
+    const post = await this.prisma.post.findUnique({
+      where: { spaceId_slug: { spaceId: space.id, slug: postSlug } },
+      select: {
+        id: true,
+        viewCount: true,
+        status: true,
+        visibility: true,
+        space: { select: { visibility: true, ownerId: true } },
+      },
+    });
+    this.postAccess.assertReadable(post, viewer);
+    return this.recordView(post, viewer, meta);
   }
 
   /**
    * 记录一次文章阅读：
    * - owner 自己访问直接跳过（不计、不写行）；
    * - 其它情况按 (postId, viewerKey, day) 尝试插入 post_views，
-   *   P2002 唯一冲突视为当日已计过，静默返回 false；
-   * - 只有真正新增行时才把 posts.view_count 自增 1，
+   *   P2002 唯一冲突视为当日已计过，静默返回 counted=false；
+   * - 新增明细与 posts.view_count 自增放在同一事务里，
    *   确保累计值永远等于 post_views 行数（排查时可以直接对账）。
    *
-   * viewerKey 不落原始 IP / UA，避免 PII 直接进库；
-   * IP 依赖 req.ip，生产需 TRUST_PROXY=1 才能拿到终端 IP（否则同机 Next 反代下
-   * 匿名访客会被聚成一个 key，当日只计 1 次，不会错估数量级）。
+   * viewerKey 不落原始访客标识 / IP / UA：
+   * - 登录用户按 userId；
+   * - 匿名优先按浏览器访客 Cookie（maple_vid）哈希——详情 GET 走的是 Next 服务端，
+   *   API 看到的 ip/ua 是 Next 容器的而非终端访客的，不能用来区分匿名访客；
+   * - 访客标识缺失时退化到 sha256(ip|ua)。
    */
   private async recordView(
-    post: PostDetailRecord,
+    post: { id: string; viewCount: number; space: { ownerId: string } },
     viewer: Viewer,
-    meta?: { ip?: string; userAgent?: string },
-  ): Promise<boolean> {
+    meta?: { visitorId?: string; ip?: string; userAgent?: string },
+  ): Promise<PostViewResultDto> {
     if (post.space.ownerId && post.space.ownerId === viewer.user?.id) {
-      return false;
+      return { viewCount: post.viewCount, counted: false };
     }
     const viewerKey = this.buildViewerKey(viewer, meta);
     const day = parseUtcDay(todayInAppZone());
-    if (!day) return false;
+    if (!day) return { viewCount: post.viewCount, counted: false };
 
     try {
-      await this.prisma.postView.create({
-        data: { postId: post.id, viewerKey, day },
-      });
+      const [, updated] = await this.prisma.$transaction([
+        this.prisma.postView.create({
+          data: { postId: post.id, viewerKey, day },
+        }),
+        this.prisma.post.update({
+          where: { id: post.id },
+          data: { viewCount: { increment: 1 } },
+          select: { viewCount: true },
+        }),
+      ]);
+      return { viewCount: updated.viewCount, counted: true };
     } catch (error) {
       // PrismaClientKnownRequestError 用 duck-typing 判码，与 share.service.ts 同口径，
       // 避免把顶部 `import type { Prisma }` 升级成值依赖。
       if ((error as { code?: unknown })?.code === 'P2002') {
-        return false;
+        return { viewCount: post.viewCount, counted: false };
       }
       this.logger.warn(
         `recordView failed for post=${post.id}: ${
           (error as Error | undefined)?.message ?? String(error)
         }`,
       );
-      return false;
+      return { viewCount: post.viewCount, counted: false };
     }
-
-    await this.prisma.post.update({
-      where: { id: post.id },
-      data: { viewCount: { increment: 1 } },
-    });
-    return true;
   }
 
-  /** 登录用户按 userId 去重；匿名按 sha256(ip|ua) 前 32 位，长度可控且不泄露 PII */
+  /**
+   * 登录用户按 userId 去重；匿名按浏览器访客标识哈希去重，缺失时退化 ip|ua 哈希。
+   * 长度可控且不落原始标识 / PII。
+   */
   private buildViewerKey(
     viewer: Viewer,
-    meta?: { ip?: string; userAgent?: string },
+    meta?: { visitorId?: string; ip?: string; userAgent?: string },
   ): string {
     if (viewer.user?.id) return `u:${viewer.user.id}`;
+    const visitorId = meta?.visitorId?.trim();
+    if (visitorId && /^[A-Za-z0-9_-]{8,64}$/.test(visitorId)) {
+      const digest = createHash('sha256').update(visitorId).digest('hex').slice(0, 32);
+      return `a:v:${digest}`;
+    }
     const digest = createHash('sha256')
       .update(`${meta?.ip ?? ''}|${meta?.userAgent ?? ''}`)
       .digest('hex')

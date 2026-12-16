@@ -71,6 +71,19 @@ export const PostDetailDtoSchema = PostListItemDtoSchema.extend({
 });
 export type PostDetailDto = z.infer<typeof PostDetailDtoSchema>;
 
+/**
+ * 匿名访客去重用的浏览器标识 Cookie。
+ * 由文章页客户端生成（随机 UUID，一年有效），API 只存其哈希不落原值。
+ */
+export const POST_VIEW_VISITOR_COOKIE = 'maple_vid';
+
+/** 记录一次阅读的响应：最新累计阅读量 + 本次是否真的计入 */
+export const PostViewResultSchema = z.object({
+  viewCount: z.number().int().nonnegative(),
+  counted: z.boolean(),
+});
+export type PostViewResultDto = z.infer<typeof PostViewResultSchema>;
+
 /** 正文单篇上限（字符数）：约 2M 字符，覆盖长文与内嵌 base64；超过返回 400 */
 export const MAX_POST_CONTENT_LENGTH = 2_000_000;
 
