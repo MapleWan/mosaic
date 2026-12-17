@@ -182,12 +182,27 @@ export type ApplyTodoTemplateResultDto = z.infer<typeof ApplyTodoTemplateResultD
 export const MAX_TODOS_PER_BATCH = 50;
 
 /**
+ * 批量新建待办的单条入参：在模板条目基础上可带完成状态。
+ * done=true 表示「建即完成」（doneAt 由服务端写入）；
+ * 模板条目仍用 DailyTodoTemplateItemSchema，不携带完成状态。
+ */
+export const CreateTodosItemSchema = z
+  .object({
+    text: z.string().min(1).max(MAX_TODO_TEXT_LENGTH),
+    startTime: TimeStringSchema.nullable().optional(),
+    endTime: TimeStringSchema.nullable().optional(),
+    done: z.boolean().optional(),
+  })
+  .refine(isValidTimeRange, TIME_RANGE_ISSUE);
+export type CreateTodosItem = z.infer<typeof CreateTodosItemSchema>;
+
+/**
  * 批量新建待办：追加到某一天，语义与套用待办模板一致
  * （文本与时间段都相同的未完成项自动跳过，不覆盖当天已有待办）。
  */
 export const CreateTodosInputSchema = z.object({
   day: DayStringSchema,
-  items: z.array(DailyTodoTemplateItemSchema).min(1).max(MAX_TODOS_PER_BATCH),
+  items: z.array(CreateTodosItemSchema).min(1).max(MAX_TODOS_PER_BATCH),
 });
 export type CreateTodosInput = z.infer<typeof CreateTodosInputSchema>;
 

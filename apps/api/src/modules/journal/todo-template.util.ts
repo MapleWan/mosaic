@@ -62,10 +62,13 @@ function todoKey(item: TemplateTodoItem): string {
   return `${item.text}\u0000${item.startTime ?? ''}\u0000${item.endTime ?? ''}`;
 }
 
-/** 规范化：去首尾空格、丢掉空文本、按「文本 + 时间段」去重（保留首次出现的顺序） */
-export function normalizeTemplateItems(items: readonly TemplateTodoItem[]): TemplateTodoItem[] {
+/**
+ * 规范化并保留条目上的扩展字段（批量新建时用于透传 done）。
+ * 去首尾空格、丢掉空文本、按「文本 + 时间段」去重（保留首次出现的顺序）。
+ */
+function normalizeItems<T extends TemplateTodoItem>(items: readonly T[]): T[] {
   const seen = new Set<string>();
-  const result: TemplateTodoItem[] = [];
+  const result: T[] = [];
 
   for (const raw of items) {
     const text = raw.text.trim();
@@ -73,7 +76,9 @@ export function normalizeTemplateItems(items: readonly TemplateTodoItem[]): Temp
       continue;
     }
 
-    const item: TemplateTodoItem = {
+    // 展开 raw 以保留 T 上的附加字段（模板路径没有附加字段，结果与原实现一致）
+    const item: T = {
+      ...raw,
       text,
       startTime: raw.startTime ?? null,
       endTime: raw.endTime ?? null,
@@ -90,14 +95,23 @@ export function normalizeTemplateItems(items: readonly TemplateTodoItem[]): Temp
   return result;
 }
 
+/** 规范化：去首尾空格、丢掉空文本、按「文本 + 时间段」去重（保留首次出现的顺序），不携带任何扩展字段 */
+export function normalizeTemplateItems(items: readonly TemplateTodoItem[]): TemplateTodoItem[] {
+  return normalizeItems(items).map(({ text, startTime, endTime }) => ({
+    text,
+    startTime,
+    endTime,
+  }));
+}
+
 /**
  * 套用计划：返回需要新建的条目与因「当天已有完全相同的未完成待办」而跳过的条数。
  * 模板内部的重复条目在 normalize 阶段就已合并，不计入 skipped。
  */
-export function planTemplateTodos(
-  items: readonly TemplateTodoItem[],
+export function planTemplateTodos<T extends TemplateTodoItem>(
+  items: readonly T[],
   existing: readonly ExistingTodo[],
-): { toCreate: TemplateTodoItem[]; skipped: number } {
+): { toCreate: T[]; skipped: number } {
   const openKeys = new Set(
     existing
       .filter((todo) => !todo.done)
@@ -110,10 +124,10 @@ export function planTemplateTodos(
       ),
   );
 
-  const toCreate: TemplateTodoItem[] = [];
+  const toCreate: T[] = [];
   let skipped = 0;
 
-  for (const item of normalizeTemplateItems(items)) {
+  for (const item of normalizeItems(items)) {
     if (openKeys.has(todoKey(item))) {
       skipped += 1;
       continue;

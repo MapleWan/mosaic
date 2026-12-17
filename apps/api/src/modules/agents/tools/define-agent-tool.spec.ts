@@ -308,6 +308,34 @@ describe('工具注册表', () => {
     expect(ctx.services.journal.createTodos).not.toHaveBeenCalled();
   });
 
+  it('addTodos 条目可带 done: true，摘要里标注已完成', async () => {
+    const ctx = makeContext();
+    const collected: AgentProposalCandidate[] = [];
+    const tools = buildProposalTools(ctx, undefined, (candidate) => collected.push(candidate));
+    const addTodos = tools.find((item) => item.name === 'journal_addTodos')!;
+    const message = await addTodos.invoke({
+      type: 'tool_call',
+      id: 'call_done',
+      name: 'journal_addTodos',
+      args: {
+        day: '2026-12-17',
+        items: [{ text: '写周报', startTime: '23:00', endTime: '23:30', done: true }],
+      },
+    });
+    const result = JSON.parse(String((message as { content: unknown }).content));
+
+    expect(result).toMatchObject({ ok: true, proposed: true });
+    expect(collected[0]).toMatchObject({
+      toolKey: 'journal.addTodos',
+      args: {
+        day: '2026-12-17',
+        items: [{ text: '写周报', startTime: '23:00', endTime: '23:30', done: true }],
+      },
+    });
+    expect(collected[0]!.summary).toContain('（已完成）');
+    expect(ctx.services.journal.createTodos).not.toHaveBeenCalled();
+  });
+
   it('智能体声明的 toolKey 全部能在注册表里解析到', () => {
     // toolKey 写错不会报错，只会静默少装一个工具：模型看不到它，于是拿短摘录猜正文
     for (const agent of [ASSISTANT_DEFINITION, JOURNAL_KEEPER_DEFINITION]) {

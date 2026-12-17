@@ -12,11 +12,11 @@ import {
   type CreateTodoInput,
   type CreateTodoTemplateInput,
   type CreateTodosInput,
+  type CreateTodosItem,
   type CreateTodosResultDto,
   type DailyEntryDto,
   type DailyTemplateDto,
   type DailyTodoTemplateDto,
-  type DailyTodoTemplateItem,
   type JournalDayDto,
   type JournalStatsDto,
   type JournalTimelineDto,
@@ -418,7 +418,7 @@ export class JournalService {
   private async appendTodos(
     userId: string,
     date: Date,
-    items: readonly DailyTodoTemplateItem[],
+    items: readonly CreateTodosItem[],
   ): Promise<CreateTodosResultDto> {
     return this.prisma.$transaction(async (tx) => {
       const dailySelect = {
@@ -451,14 +451,19 @@ export class JournalService {
         // 新条目接在当天最后一条之后，不打乱已有顺序
         const base = daily.todos.reduce((max, todo) => Math.max(max, todo.sortOrder + 1), 0);
         await tx.todoItem.createMany({
-          data: plan.toCreate.map((item, index) => ({
-            userId,
-            entryId: daily.id,
-            text: item.text,
-            startTime: item.startTime ?? null,
-            endTime: item.endTime ?? null,
-            sortOrder: base + index,
-          })),
+          data: plan.toCreate.map((item, index) => {
+            const done = item.done === true;
+            return {
+              userId,
+              entryId: daily.id,
+              text: item.text,
+              startTime: item.startTime ?? null,
+              endTime: item.endTime ?? null,
+              done,
+              doneAt: done ? new Date() : null,
+              sortOrder: base + index,
+            };
+          }),
         });
       }
 

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  CreateTodosItemSchema,
   DayStringSchema,
   isValidTimeRange,
   MAX_JOURNAL_CONTENT_LENGTH,
@@ -20,14 +21,8 @@ import { defineAgentTool } from './define-agent-tool.js';
  * 模型没有任何方式指定「写到谁名下」。
  */
 
-/** 待办条目：文本 + 当天内的起止时刻（可留空） */
-const todoItemSchema = z
-  .object({
-    text: z.string().min(1).max(MAX_TODO_TEXT_LENGTH),
-    startTime: TimeStringSchema.nullable().optional(),
-    endTime: TimeStringSchema.nullable().optional(),
-  })
-  .refine(isValidTimeRange, { message: '结束时刻不能早于开始时刻', path: ['endTime'] });
+/** 待办条目：文本 + 当天内的起止时刻（可留空）+ 可选完成状态（建即完成） */
+const todoItemSchema = CreateTodosItemSchema;
 
 /** 只看标题与完成状态，正文只留开头一段：时间线一次要回好几天，正文全文会把上下文吃光 */
 function trimEntry(entry: {
@@ -127,6 +122,8 @@ export const journalAddTodosTool = defineAgentTool({
     '把一批待办追加到某一天（追加语义：当天已有「文本与时间段都相同且未完成」的条目会自动跳过，不覆盖已有待办）。' +
     '用户说「加个待办」「把这几件事记到今天」「帮我安排明天的计划」时用它；' +
     '推荐待办时也用它，把建议变成一条待确认的提案。' +
+    '用户同时要求「标记为已完成」时，直接在对应条目的 done 字段设 true（doneAt 由服务端写入）；' +
+    '不要为此再调 journal.updateTodo —— 新待办在用户批准前还没有 id。' +
     '本工具只生成待用户确认的提案，不会立即写入：调用后必须提醒用户在提案卡上确认，' +
     '并且不要声称待办已经加好。',
   schema: z.object({
@@ -134,7 +131,7 @@ export const journalAddTodosTool = defineAgentTool({
     items: z.array(todoItemSchema).min(1).max(50),
   }),
   proposalSummary: (input) => {
-    const texts = input.items.map((item) => item.text);
+    const texts = input.items.map((item) => (item.done ? `${item.text}（已完成）` : item.text));
     const head = texts.slice(0, 3).join('、');
     const more = texts.length > 3 ? ` 等 ${texts.length} 条` : '';
     return `向 ${input.day} 追加待办：${head}${more}`;
@@ -144,12 +141,16 @@ export const journalAddTodosTool = defineAgentTool({
     type: 'multiFilter',
     key: 'items',
     label: '勾选要添加的条目',
-    options: input.items.map((item, index) => ({
-      value: String(index),
-      label: item.startTime || item.endTime
-        ? `${brief(item.text, 80)}（${item.startTime ?? '不限'} - ${item.endTime ?? '不限'}）`
-        : brief(item.text, 100),
-    })),
+    options: input.items.map((item, index) => {
+      const base =
+        item.startTime || item.endTime
+          ? `${brief(item.text, 80)}（${item.startTime ?? '不限'} - ${item.endTime ?? '不限'}）`
+          : brief(item.text, 100);
+      return {
+        value: String(index),
+        label: item.done ? `${base}（已完成）` : base,
+      };
+    }),
   }),
   run: (ctx, input) => ctx.services.journal.createTodos(input, ctx.viewer),
 });

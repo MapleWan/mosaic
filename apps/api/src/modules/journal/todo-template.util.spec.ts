@@ -69,6 +69,15 @@ describe('normalizeTemplateItems', () => {
       { text: '晨会', startTime: null, endTime: null },
     ]);
   });
+
+  it('模板条目不携带完成状态（即使入参里混入了 done 也会被剔除）', () => {
+    const withDone = [{ text: '晨会', done: true }] as unknown as Parameters<
+      typeof normalizeTemplateItems
+    >[0];
+    expect(normalizeTemplateItems(withDone)).toEqual([
+      { text: '晨会', startTime: null, endTime: null },
+    ]);
+  });
 });
 
 describe('planTemplateTodos', () => {
@@ -125,5 +134,16 @@ describe('planTemplateTodos', () => {
     );
     expect(plan.skipped).toBe(0);
     expect(plan.toCreate.map((item) => item.text)).toEqual(['需求评审', '修复线上问题']);
+  });
+
+  it('批量新建条目上的 done 会随计划透传（建即完成）', () => {
+    const plan = planTemplateTodos([{ text: '写周报', done: true }, { text: '晨会' }], []);
+    expect(plan).toEqual({
+      toCreate: [
+        { text: '写周报', startTime: null, endTime: null, done: true },
+        { text: '晨会', startTime: null, endTime: null },
+      ],
+      skipped: 0,
+    });
   });
 });
