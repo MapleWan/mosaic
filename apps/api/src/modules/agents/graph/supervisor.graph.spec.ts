@@ -353,6 +353,68 @@ describe('supervisor 编排图', () => {
     expect(final.answer).toBe('今天的记录只有一句。');
   });
 
+  it('模型步按调用顺序落正文段载荷，回放能重建交错时间线', async () => {
+    const steps: RunStepInput[] = [];
+    const model = new ScriptedModel([
+      { text: '先查一下。', toolCalls: [{ id: 'call_1', name: 'journal_getToday', args: {} }] },
+      { text: '查到了，只有一句。' },
+    ]);
+    model.route = { next: 'journal-keeper', reason: '与每日记录相关' };
+    // 工具步由 ctx.onStep 写（真实链路由 agent-runner 绑到审计），假 ctx 得自己补上
+    const ctx = makeContext();
+    ctx.onStep = (step) => {
+      steps.push({
+        agentKey: ctx.agentKey,
+        kind: 'tool',
+        toolKey: step.toolKey,
+        args: step.args,
+        result: step.result,
+        payload: step.payload ?? null,
+        ok: step.ok,
+        latencyMs: step.latencyMs,
+      });
+    };
+    const deps: SupervisorRunDeps = {
+      ctx,
+      model: model as unknown as ChatOpenAI,
+      budget: makeBudget(),
+      audit: makeRecorder(steps),
+      message: '今天都记了什么',
+    };
+
+    await runGraph(deps);
+
+    // 路由步不带正文载荷：它的产出是路由结论，不是给用户看的回答
+    expect(steps.find((step) => step.agentKey === 'supervisor')?.payload).toBeUndefined();
+    // worker 的两次模型调用各落一段正文，中间夹着工具步 —— 交错顺序由此重建
+    const workerSteps = steps.filter((step) => step.agentKey === 'journal-keeper');
+    expect(workerSteps.map((step) => step.kind)).toEqual(['handoff', 'model', 'tool', 'model']);
+    expect(workerSteps[1].payload).toEqual({ kind: 'answer-text', text: '先查一下。' });
+    expect(workerSteps[3].payload).toEqual({ kind: 'answer-text', text: '查到了，只有一句。' });
+  });
+
+  it('模型调用只发工具调用没有正文时，不落文本载荷', async () => {
+    const steps: RunStepInput[] = [];
+    const model = new ScriptedModel([
+      { toolCalls: [{ id: 'call_1', name: 'journal_getToday', args: {} }] },
+      { text: '今天的记录只有一句。' },
+    ]);
+    const deps: SupervisorRunDeps = {
+      ctx: makeContext(),
+      model: model as unknown as ChatOpenAI,
+      budget: makeBudget(),
+      audit: makeRecorder(steps),
+      message: '今天有什么',
+      requestedAgentKey: 'assistant',
+    };
+
+    await runGraph(deps);
+
+    const modelSteps = steps.filter((step) => step.kind === 'model');
+    expect(modelSteps[0].payload).toBeUndefined();
+    expect(modelSteps[1].payload).toEqual({ kind: 'answer-text', text: '今天的记录只有一句。' });
+  });
+
   it('步数触顶时补一句面向用户的截断说明，而不是抛错', async () => {
     const steps: RunStepInput[] = [];
     // 预算 = 2 次模型调用：第一次调工具、第二次还在要求调用，第三次被闸门挡住

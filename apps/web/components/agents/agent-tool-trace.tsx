@@ -1,9 +1,13 @@
+"use client";
+
+import * as React from "react";
 import { CircleAlertIcon, CircleCheckIcon, LoaderIcon, WrenchIcon } from "lucide-react";
 
 import type { ToolTraceItem } from "./chat-model";
 
 /**
- * 工具调用轨迹：默认收起，只报「调了哪个工具、多久、成没成」。
+ * 工具调用轨迹：本组工具进行中展开，组内最后一个工具执行完就收起，
+ * 只报「调了哪个工具、多久、成没成」。
  *
  * 展开才看截断后的入参 / 结果 —— 服务端已经按 500 字截过，前端不再拼完整正文，
  * 免得用户在聊天里看到一个「假装是全文」的片段。
@@ -18,13 +22,30 @@ function toolLabel(tool: ToolTraceItem): string {
 }
 
 export function AgentToolTrace({ tools }: { tools: ToolTraceItem[] }) {
-  if (tools.length === 0) return null;
-
   const pending = tools.some((tool) => tool.ok === null);
   const failed = tools.some((tool) => tool.ok === false);
 
+  // 半受控折叠：只在 pending 翻转时自动开合。一批连续调用（工具 A、B）算一组：
+  // A 完成但 B 还在跑时保持展开，B（组内最后一个）执行完才收起；
+  // 后续正文之后又调工具 C、D 时那是新的一组，各自独立开合。
+  // 其余时间尊重用户手动点开 / 收起；回放时 pending 恒为 false，仍默认折叠。
+  const [open, setOpen] = React.useState(pending);
+  const prevPending = React.useRef(pending);
+  React.useEffect(() => {
+    if (prevPending.current !== pending) {
+      prevPending.current = pending;
+      setOpen(pending);
+    }
+  }, [pending]);
+
+  if (tools.length === 0) return null;
+
   return (
-    <details className="group/tool-trace rounded-[var(--radius-lg)] border border-border/60 bg-card/40">
+    <details
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+      className="group/tool-trace rounded-[var(--radius-lg)] border border-border/60 bg-card/40"
+    >
       <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [&::-webkit-details-marker]:hidden">
         {pending ? (
           <LoaderIcon className="size-3.5 shrink-0 animate-spin" aria-hidden />
@@ -32,7 +53,11 @@ export function AgentToolTrace({ tools }: { tools: ToolTraceItem[] }) {
           <WrenchIcon className="size-3.5 shrink-0" aria-hidden />
         )}
         <span>
-          {pending ? "正在调用工具" : `调用 ${tools.length} 次工具`}
+          {pending
+            ? "正在调用工具"
+            : tools.length === 1
+              ? toolLabel(tools[0])
+              : `调用 ${tools.length} 次工具`}
         </span>
         {failed && !pending && (
           <span className="inline-flex items-center gap-1 text-destructive">

@@ -258,6 +258,27 @@ export type KnowledgeCitationsPayload = z.infer<typeof KnowledgeCitationsPayload
 export const ToolResultPayloadSchema = z.discriminatedUnion('kind', [KnowledgeCitationsPayloadSchema]);
 export type ToolResultPayload = z.infer<typeof ToolResultPayloadSchema>;
 
+/**
+ * 模型步的正文载荷：该轮模型调用产出的文本段。
+ *
+ * 用途只有一个：回放时重建「正文段 ↔ 工具调用」的交错时间线 ——
+ * run.answer 只有全文，steps 只有工具，没有它刷新后就只能退回「全文在上、工具在下」。
+ * 内容就是用户已经看到的回答本身（run.answer 同源），不是新的泄露面；
+ * 上限防异常膨胀，超长的畸形输出在回放侧降级为无载荷。
+ */
+export const AnswerTextPayloadSchema = z.object({
+  kind: z.literal('answer-text'),
+  text: z.string().min(1).max(64_000),
+});
+export type AnswerTextPayload = z.infer<typeof AnswerTextPayloadSchema>;
+
+/** 步骤载荷联合：工具步带展示载荷，模型步带正文段；tool.result 事件只允许前者 */
+export const StepResultPayloadSchema = z.discriminatedUnion('kind', [
+  KnowledgeCitationsPayloadSchema,
+  AnswerTextPayloadSchema,
+]);
+export type StepResultPayload = z.infer<typeof StepResultPayloadSchema>;
+
 /** 审计步骤（对外）：只给截断预览，绝不包含密钥、凭据或完整正文 */
 export const AgentStepDtoSchema = z.object({
   id: z.string(),
@@ -267,8 +288,8 @@ export const AgentStepDtoSchema = z.object({
   toolKey: z.string().nullable(),
   argsPreview: z.string().nullable(),
   resultPreview: z.string().nullable(),
-  /** 结构化展示载荷；旧行 / 未声明载荷的工具为 null */
-  payload: ToolResultPayloadSchema.nullable().optional(),
+  /** 结构化展示载荷（工具步）或正文段（模型步）；旧行 / 未声明载荷的步骤为 null */
+  payload: StepResultPayloadSchema.nullable().optional(),
   ok: z.boolean(),
   latencyMs: z.number().int(),
   tokensIn: z.number().int(),

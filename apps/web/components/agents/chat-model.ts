@@ -11,6 +11,7 @@ import type {
   AgentAttachmentDto,
   AgentProposalDto,
   AgentRunUsage,
+  AgentStepDto,
   AgentStreamEvent,
   AgentRunWithStepsDto,
   ProposalInteraction,
@@ -33,6 +34,18 @@ export type ToolTraceItem = {
   latencyMs: number | null;
   error?: string;
 };
+
+/**
+ * 时间线段：回答按事件到达顺序交错渲染（正文段 ↔ 工具调用），
+ * 而不是「全文在上、工具在下」的固定分区 —— 模型说一段、查一次、再说一段，
+ * 屏幕上的顺序必须和它实际发生的顺序一致。
+ *
+ * 直播由 token / tool.* 事件追加；回放由 steps 重建（模型步的 answer-text
+ * 载荷 + 工具步，按 index 排序）—— 刷新前后是同一条时间线。
+ */
+export type TimelineSegment =
+  | { kind: "text"; text: string }
+  | { kind: "tool"; tool: ToolTraceItem };
 
 /** 提案的渲染态：待确认的写操作，args 是「即将写入的内容」 */
 export type ProposalItem = {
@@ -115,7 +128,12 @@ export type ChatEntry =
       state: AssistantRunState;
       /** run.failed 面向用户的那句话，直接画在气泡里，不再另开错误区 */
       failure: string | null;
+      /** 按事件顺序交错的正文段与工具调用；渲染层逐段画出 */
+      timeline: TimelineSegment[];
+      /** 全部工具轨迹（含 settle 轮）：引用卡聚合用，顺序渲染走 timeline */
       tools: ToolTraceItem[];
+      /** 总结轮的工具轨迹：发生在审批之后，渲染在提案卡下方而非主时间线里 */
+      settleTools: ToolTraceItem[];
       proposals: ProposalItem[];
       /** 子智能体回传的产物摘要；本期 direct 路径不产生 */
       artifacts: string[];
@@ -198,7 +216,9 @@ export function pendingAssistant(): AssistantEntry {
     settling: false,
     state: "running",
     failure: null,
+    timeline: [],
     tools: [],
+    settleTools: [],
     proposals: [],
     artifacts: [],
     usage: null,
@@ -233,18 +253,63 @@ export function accumulateUsage(a: AgentRunUsage | null, b: AgentRunUsage): Agen
   };
 }
 
+function stepToTool(step: AgentStepDto): ToolTraceItem {
+  return {
+    callId: step.id,
+    toolKey: step.toolKey ?? "unknown",
+    argsPreview: step.argsPreview ?? "",
+    resultPreview: step.resultPreview ?? "",
+    // 步骤载荷联合里还有模型步的正文段；工具轨迹只认展示载荷
+    payload: step.payload?.kind === "knowledge-citations" ? step.payload : null,
+    ok: step.ok,
+    latencyMs: step.latencyMs,
+  };
+}
+
 function runToolTraces(run: AgentRunWithStepsDto): ToolTraceItem[] {
-  return run.steps
-    .filter((step) => step.kind === "tool")
-    .map((step) => ({
-      callId: step.id,
-      toolKey: step.toolKey ?? "unknown",
-      argsPreview: step.argsPreview ?? "",
-      resultPreview: step.resultPreview ?? "",
-      payload: step.payload ?? null,
-      ok: step.ok,
-      latencyMs: step.latencyMs,
-    }));
+  return run.steps.filter((step) => step.kind === "tool").map(stepToTool);
+}
+
+/**
+ * 从 steps 重建交错时间线：模型步的 answer-text 载荷 → 正文段，工具步 → 工具段。
+ *
+ * 两条兼容口径：
+ * - 旧行没有正文载荷 → 全文在上、工具在下（与重构前渲染一致）；
+ * - 重建文本与 run.answer 对不上（畸形 / 截断）→ 同样退回旧渲染，内容完整优先。
+ * answer 比重建文本多出的尾巴（预算触顶说明是模型步之后追加的）补成末段。
+ */
+function runTimeline(run: AgentRunWithStepsDto): TimelineSegment[] {
+  const segments: TimelineSegment[] = [];
+  for (const step of run.steps) {
+    if (step.kind === "tool") {
+      segments.push({ kind: "tool", tool: stepToTool(step) });
+    } else if (
+      step.kind === "model" &&
+      step.payload?.kind === "answer-text" &&
+      step.payload.text.trim()
+    ) {
+      segments.push({ kind: "text", text: step.payload.text });
+    }
+  }
+
+  const answer = run.answer.trim();
+  const joined = segments
+    .filter((seg): seg is Extract<TimelineSegment, { kind: "text" }> => seg.kind === "text")
+    .map((seg) => seg.text.trim())
+    .join("\n\n");
+
+  if (!joined) {
+    return answer ? [{ kind: "text", text: run.answer }, ...segments] : segments;
+  }
+  if (answer && !answer.startsWith(joined)) {
+    return [
+      { kind: "text", text: run.answer },
+      ...segments.filter((seg) => seg.kind === "tool"),
+    ];
+  }
+  const tail = answer.slice(joined.length).trim();
+  if (tail) segments.push({ kind: "text", text: tail });
+  return segments;
 }
 
 /** 把总结 run 拼进它续写的那条助气息泡（历史回放侧，与 applySettleEvent 同口径） */
@@ -260,6 +325,7 @@ function mergeDecisionRun(prev: AssistantEntry, run: AgentRunWithStepsDto): Assi
     failure:
       prev.failure ?? (run.status === "failed" ? (run.errorMessage ?? "总结没跟上") : null),
     tools: [...prev.tools, ...runToolTraces(run)],
+    settleTools: [...prev.settleTools, ...runToolTraces(run)],
     proposals: [...prev.proposals, ...run.proposals.map(toProposalItem)],
     usage: accumulateUsage(prev.usage, run.usage),
   };
@@ -309,7 +375,9 @@ export function historyToEntries(runs: AgentRunWithStepsDto[]): ChatEntry[] {
               ? "truncated"
               : "done",
       failure: run.status === "failed" ? (run.errorMessage ?? "这次运行失败了") : run.errorMessage,
+      timeline: runTimeline(run),
       tools: runToolTraces(run),
+      settleTools: [],
       proposals: run.proposals.map(toProposalItem),
       artifacts: [],
       usage: run.usage,
@@ -332,6 +400,52 @@ function toProposalItem(proposal: AgentProposalDto): ProposalItem {
   };
 }
 
+/** tool.call 事件 → 轨迹项（主时间线与 settle 轮共用同一形状） */
+function toolCallItem(event: Extract<AgentStreamEvent, { type: "tool.call" }>): ToolTraceItem {
+  return {
+    callId: event.callId,
+    toolKey: event.toolKey,
+    argsPreview: event.argsPreview,
+    resultPreview: "",
+    payload: null,
+    ok: null,
+    latencyMs: null,
+  };
+}
+
+/** 把 tool.result 归位到对应 callId；找不到 call 也要显示结果（事件顺序没有强保证） */
+function upsertToolResult(
+  tools: ToolTraceItem[],
+  event: Extract<AgentStreamEvent, { type: "tool.result" }>,
+): ToolTraceItem[] {
+  const index = tools.findIndex((tool) => tool.callId === event.callId);
+  const item: ToolTraceItem = {
+    callId: event.callId,
+    toolKey: event.toolKey,
+    argsPreview: tools[index]?.argsPreview ?? "",
+    resultPreview: event.resultPreview,
+    payload: event.payload ?? null,
+    ok: event.ok,
+    latencyMs: event.latencyMs,
+    ...(event.error ? { error: event.error } : {}),
+  };
+  const next = [...tools];
+  if (index === -1) next.push(item);
+  else next[index] = item;
+  return next;
+}
+
+/** 时间线里的工具段同步更新；没有对应 call 段时补在末尾 */
+function upsertTimelineTool(timeline: TimelineSegment[], item: ToolTraceItem): TimelineSegment[] {
+  const index = timeline.findIndex(
+    (seg) => seg.kind === "tool" && seg.tool.callId === item.callId,
+  );
+  if (index === -1) return [...timeline, { kind: "tool", tool: item }];
+  const next = [...timeline];
+  next[index] = { kind: "tool", tool: item };
+  return next;
+}
+
 /**
  * 把一个流内事件折叠进当前助气息泡。
  *
@@ -345,41 +459,34 @@ export function applyEvent(entry: AssistantEntry, event: AgentStreamEvent): Assi
       return { ...entry, runId: event.runId };
     case "agent.started":
       return { ...entry, agentTitle: event.title, agentKey: event.agentKey };
-    case "token":
-      return { ...entry, text: entry.text + event.text };
-    case "tool.call":
+    case "token": {
+      // 正文段按到达顺序追加：末尾是文本段就续写，刚调完工具就开新段 ——
+      // 交错顺序由此而来，text 同步累加只为复制按钮留全文
+      const timeline = [...entry.timeline];
+      const last = timeline[timeline.length - 1];
+      if (last?.kind === "text") {
+        timeline[timeline.length - 1] = { kind: "text", text: last.text + event.text };
+      } else {
+        timeline.push({ kind: "text", text: event.text });
+      }
+      return { ...entry, text: entry.text + event.text, timeline };
+    }
+    case "tool.call": {
+      const item = toolCallItem(event);
       return {
         ...entry,
-        tools: [
-          ...entry.tools,
-          {
-            callId: event.callId,
-            toolKey: event.toolKey,
-            argsPreview: event.argsPreview,
-            resultPreview: "",
-            payload: null,
-            ok: null,
-            latencyMs: null,
-          },
-        ],
+        tools: [...entry.tools, item],
+        timeline: [...entry.timeline, { kind: "tool", tool: item }],
       };
+    }
     case "tool.result": {
-      const index = entry.tools.findIndex((tool) => tool.callId === event.callId);
-      const item: ToolTraceItem = {
-        callId: event.callId,
-        toolKey: event.toolKey,
-        argsPreview: entry.tools[index]?.argsPreview ?? "",
-        resultPreview: event.resultPreview,
-        payload: event.payload ?? null,
-        ok: event.ok,
-        latencyMs: event.latencyMs,
-        ...(event.error ? { error: event.error } : {}),
+      const tools = upsertToolResult(entry.tools, event);
+      const item = tools.find((tool) => tool.callId === event.callId);
+      return {
+        ...entry,
+        tools,
+        timeline: item ? upsertTimelineTool(entry.timeline, item) : entry.timeline,
       };
-      // 找不到 callId 也要显示结果：工具事件与 call 之间的顺序没有强保证
-      const tools = [...entry.tools];
-      if (index === -1) tools.push(item);
-      else tools[index] = item;
-      return { ...entry, tools };
     }
     case "artifact":
       return { ...entry, artifacts: [...entry.artifacts, event.summary] };
@@ -427,6 +534,8 @@ export function applyEvent(entry: AssistantEntry, event: AgentStreamEvent): Assi
  * 与 applyEvent 的差异都来自「这是同一轮的续篇」：
  * - token 前插分段，而不是新气泡从空串写起；
  * - agent.started 不覆盖来源标题——原气泡挂哪个智能体就一直是哪个；
+ * - 工具轨迹进 settleTools 而非主时间线——它们发生在审批之后，
+ *   渲染在提案卡下方，混进主时间线会读成「先查后批」；
  * - run.finished 只累加用量，不动 state——原气泡早已收尾，总结轮的
  *   成败都不该把整条回答改写成运行中 / 失败的样子；
  * - run.failed 只补一句 failure，不标红整条。
@@ -441,6 +550,10 @@ export function applySettleEvent(entry: AssistantEntry, event: AgentStreamEvent)
     case "token":
       // 总结续写进 settleText，渲染在提案卡之后（见 AgentMessage）
       return { ...entry, settleText: entry.settleText + event.text };
+    case "tool.call":
+      return { ...entry, settleTools: [...entry.settleTools, toolCallItem(event)] };
+    case "tool.result":
+      return { ...entry, settleTools: upsertToolResult(entry.settleTools, event) };
     case "run.finished":
       return {
         ...entry,

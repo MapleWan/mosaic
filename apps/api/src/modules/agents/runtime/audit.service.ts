@@ -6,7 +6,7 @@ import {
   type AgentRunStatus,
   type AgentRunUsage,
   type AgentStepKind,
-  type ToolResultPayload,
+  type StepResultPayload,
 } from '@maple/shared';
 import { PrismaService } from '../../../common/prisma/prisma.service.js';
 import { todayInZone } from '../../journal/day.util.js';
@@ -28,8 +28,8 @@ export type RunStepInput = {
   toolKey?: string | null;
   args?: unknown;
   result?: unknown;
-  /** 结构化展示载荷：工具层已过契约校验，这里只透传落库，回放与直播同源 */
-  payload?: ToolResultPayload | null;
+  /** 结构化展示载荷（工具步）或正文段（模型步）：上游已过契约校验，这里只透传落库，回放与直播同源 */
+  payload?: StepResultPayload | null;
   ok?: boolean;
   latencyMs?: number;
   tokensIn?: number;

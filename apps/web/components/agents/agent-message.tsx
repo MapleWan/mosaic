@@ -24,8 +24,32 @@ import { formatDateTime } from "@/lib/format";
 import { imageUrl } from "@/components/post/post-card";
 import { cn } from "@/lib/utils";
 import type { AgentAttachmentDto, AgentProposalResolution, ViewerUserDto } from "@maple/shared";
-import type { ChatEntry, ProposalItem } from "./chat-model";
+import type { ChatEntry, ProposalItem, TimelineSegment, ToolTraceItem } from "./chat-model";
 import { turnAnchorId } from "./chat-model";
+
+/** 渲染块：正文段原样，连续的工具段合并成一组（外层一条「调用了 N 个工具」折叠条）。 */
+type TimelineBlock = { kind: "text"; text: string } | { kind: "tools"; tools: ToolTraceItem[] };
+
+/**
+ * 把时间线里相邻的工具段归进同一组。
+ *
+ * 模型一口气连调四次检索时，屏幕上不应该排四条独立的折叠条 ——
+ * 那读起来像四个事件而不是一个动作。分组后交给 AgentToolTrace，
+ * 它的外层摘要（默认折叠）与逐条展开刚好是这里要的两层结构。
+ */
+function groupTimeline(timeline: TimelineSegment[]): TimelineBlock[] {
+  const blocks: TimelineBlock[] = [];
+  for (const segment of timeline) {
+    if (segment.kind === "text") {
+      blocks.push({ kind: "text", text: segment.text });
+      continue;
+    }
+    const last = blocks[blocks.length - 1];
+    if (last?.kind === "tools") last.tools.push(segment.tool);
+    else blocks.push({ kind: "tools", tools: [segment.tool] });
+  }
+  return blocks;
+}
 
 /**
  * 复制一条消息。
@@ -427,7 +451,6 @@ export function AgentMessage({
   }
 
   const running = entry.state === "running";
-  const hasText = entry.text.trim().length > 0;
   const hasSettleText = entry.settleText.trim().length > 0;
   // 复制的是整条回答：审批前正文 + 审批后总结，与阅读顺序一致
   const copyText = [entry.text, entry.settleText]
@@ -436,7 +459,10 @@ export function AgentMessage({
     .join("\n\n");
   // 流式途中一个字都还没到时不渲染空气泡，否则会闪出一个只有状态条的空壳
   const showBody =
-    hasText || hasSettleText || entry.tools.length > 0 || entry.proposals.length > 0;
+    entry.timeline.length > 0 ||
+    hasSettleText ||
+    entry.settleTools.length > 0 ||
+    entry.proposals.length > 0;
 
   return (
     <li className={cn("group flex flex-col gap-2", animateIn && "agent-entry-in")}>
@@ -460,16 +486,27 @@ export function AgentMessage({
 
       {showBody && (
         <div className="flex flex-col gap-2.5">
-          {hasText ? (
-            <MarkdownClient content={entry.text} className="prose-journal" />
+          {/* 按事件到达顺序交错渲染：说一段 → 查一次 → 再说一段，
+              屏幕顺序与实际发生顺序一致；直播与回放（steps 重建）同一条时间线。
+              相邻工具合并成一条「调用了 N 个工具」折叠组，不排一列独立条 */}
+          {entry.timeline.length > 0 ? (
+            groupTimeline(entry.timeline).map((block, index) =>
+              block.kind === "text" ? (
+                <MarkdownClient
+                  key={`text-${index}`}
+                  content={block.text}
+                  className="prose-journal"
+                />
+              ) : (
+                <AgentToolTrace key={block.tools[0]!.callId} tools={block.tools} />
+              ),
+            )
           ) : running ? (
             <p className="text-sm text-muted-foreground">正在组织回答…</p>
           ) : null}
 
-          <AgentToolTrace tools={entry.tools} />
-
-          {/* 引用卡摆在轨迹之后、提案之前：它是回答的证据，不该收进默认折叠的轨迹里 */}
-          <KnowledgeCitations tools={entry.tools} />
+          {/* 引用卡聚在时间线之后、提案之前：它是整条回答的证据，不按调用拆散 */}
+          <KnowledgeCitations tools={[...entry.tools, ...entry.settleTools]} />
 
           {entry.artifacts.map((summary, index) => (
             <p key={index} className="text-xs text-muted-foreground">
@@ -500,7 +537,9 @@ export function AgentMessage({
           )}
 
           {/* 审批后的总结落在提案之后：它是用户点完批准 / 拒绝才发生的事；
+              总结轮自己调的工具也在这里（settleTools），不混进主时间线；
               总结轮在跑但一个字还没时补一个 loading 占位，与正文区的「正在组织回答…」同款 */}
+          <AgentToolTrace tools={entry.settleTools} />
           {hasSettleText ? (
             <MarkdownClient content={entry.settleText} className="prose-journal" />
           ) : entry.settling ? (

@@ -156,12 +156,17 @@ function createBudgetMiddleware(deps: SupervisorRunDeps, agentKey: string) {
       const response = await handler(request);
       const usage = readMessageUsage(response);
       deps.budget.addUsage(usage.input, usage.output);
+      // 本轮模型产出的正文段随步落库：回放靠它重建「正文 ↔ 工具」的交错时间线，
+      // 否则刷新后只能退回「全文在上、工具在下」。只记 worker 的正文；
+      // supervisor 的路由步另处记录，不带此载荷，不会混进时间线
+      const text = extractText(response.content);
       await deps.audit.step({
         agentKey,
         kind: 'model',
         tokensIn: usage.input,
         tokensOut: usage.output,
         latencyMs: Date.now() - startedAt,
+        ...(text.trim() ? { payload: { kind: 'answer-text' as const, text } } : {}),
       });
       return response;
     },

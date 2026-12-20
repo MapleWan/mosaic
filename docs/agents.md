@@ -89,7 +89,7 @@ apps/web/
     ├── agent-workspace.tsx      # 工作台页面形态
     ├── agent-launcher.tsx       # 全站右下角浮层（Sheet）
     ├── agent-chat.tsx           # 对话内核：两种形态共用
-    ├── chat-model.ts            # 事件 → 消息条目（直播与回放同一套 reducer）
+    ├── chat-model.ts            # 事件 → 消息条目（直播与回放同一套 reducer；timeline 按事件顺序交错正文段与工具调用）
     ├── agent-message.tsx / agent-tool-trace.tsx / agent-run-status.tsx
     ├── knowledge-citations.tsx  # 知识库引用卡：knowledge.search 命中的出处，整卡可点跳原文
     ├── agent-conversations.tsx  # 会话列表
@@ -235,6 +235,10 @@ private，外部模型端点抓不到那个地址，所以字节必须内联进 
   回放里 `AgentStepDto.payload` 同源同形 —— 前端不解析截断的 `resultPreview`。
   目前只有 `knowledge.search` 声明（`kind:'knowledge-citations'`，无命中不发）；
   命中是块级的，载荷生成时按来源去重只留最相关一条，前端每条一行「标题 + 来源类型」可点跳原文。
+- 模型步也落载荷（`kind:'answer-text'`，worker 中间件记录该轮模型产出的正文段）：
+  回放靠它重建「正文段 ↔ 工具调用」的交错时间线（前端 `timeline`），刷新前后顺序一致；
+  supervisor 路由步不带此载荷。旧行无载荷时退回「全文在上、工具在下」；
+  重建文本与 `run.answer` 对不上时同样退回，内容完整优先。步骤载荷联合见 `StepResultPayloadSchema`。
 - 心跳：每 15 秒 `event: heartbeat`，只保活（长工具调用期间没有任何字节流出，中间层会掐连接），前端忽略即可。
 - **不支持断线续传**：POST + fetch 流不会自动重连，事件也没有服务端缓冲。真需要恢复时靠的是
   「run 已落库 → 重新 `GET /conversations/:id` 回放」，而不是重放这条流。

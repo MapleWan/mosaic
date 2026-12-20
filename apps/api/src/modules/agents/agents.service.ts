@@ -20,7 +20,7 @@ import {
   type AgentStepDto,
   type AgentStepKind,
   type AgentUsageDto,
-  ToolResultPayloadSchema,
+  StepResultPayloadSchema,
   type UpdateAgentBudgetInput,
   type Viewer,
 } from '@maple/shared';
@@ -670,7 +670,7 @@ function toStepDto(row: StepRow): AgentStepDto {
     argsPreview: row.argsPreview,
     resultPreview: row.resultPreview,
     // Json 列可能被手工改坏 / 旧版形状：解不出契约就当无载荷，不拖垮整条回放
-    payload: ToolResultPayloadSchema.safeParse(row.resultPayload).data ?? null,
+    payload: StepResultPayloadSchema.safeParse(row.resultPayload).data ?? null,
     ok: row.ok,
     latencyMs: row.latencyMs,
     tokensIn: row.tokensIn,
