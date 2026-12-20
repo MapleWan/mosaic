@@ -4,6 +4,7 @@ import { MAX_POST_SEARCH_ITEMS, type Viewer } from '@maple/shared';
 import type { PrismaService } from '../../common/prisma/prisma.service.js';
 import type { PostAccessService } from '../../common/visibility/post-access.service.js';
 import type { SpaceAccessService } from '../../common/visibility/space-access.service.js';
+import type { KnowledgeIndexService } from '../knowledge/knowledge-index.service.js';
 import type { SearchIndexService } from '../search/search-index.service.js';
 import type { SpacesService } from '../spaces/spaces.service.js';
 import { PostsService } from './posts.service.js';
@@ -83,6 +84,7 @@ function createHarness(options: { rows?: FakeRow[]; total?: number } = {}) {
     {} as unknown as PostAccessService,
     {} as unknown as SpaceAccessService,
     {} as unknown as SearchIndexService,
+    {} as unknown as KnowledgeIndexService,
   );
 
   /** count 与 findMany 必须拿到同一份 where，否则 total 与列表就不是一个口径 */

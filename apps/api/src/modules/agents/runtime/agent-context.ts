@@ -1,6 +1,7 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ErrorCode, type Viewer } from '@maple/shared';
 import { JournalService } from '../../journal/journal.service.js';
+import { KnowledgeSearchService } from '../../knowledge/knowledge-search.service.js';
 import { NotesService } from '../../notes/notes.service.js';
 import { PostsService } from '../../posts/posts.service.js';
 import { UNKNOWN_RUN_ID, type AgentToolContext } from '../tools/tool-context.js';
@@ -37,6 +38,7 @@ export class AgentContextFactory {
     private readonly journal: JournalService,
     private readonly posts: PostsService,
     private readonly notes: NotesService,
+    private readonly knowledge: KnowledgeSearchService,
   ) {}
 
   create(params: {
@@ -78,6 +80,10 @@ export class AgentContextFactory {
         },
         notes: {
           listActivity: (viewer: Viewer, query) => this.notes.listActivity(viewer, query),
+        },
+        knowledge: {
+          // 领域方法的名字带着「只限本人」语义，与 posts.searchForAgent 同一惯例
+          search: (viewer: Viewer, input) => this.knowledge.searchForAgent(viewer, input),
         },
       },
       signal: params.signal,

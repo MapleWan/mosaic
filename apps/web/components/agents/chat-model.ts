@@ -14,6 +14,7 @@ import type {
   AgentStreamEvent,
   AgentRunWithStepsDto,
   ProposalInteraction,
+  ToolResultPayload,
 } from "@maple/shared";
 import type { DraftImage } from "@/lib/agent-image";
 
@@ -23,6 +24,11 @@ export type ToolTraceItem = {
   toolKey: string;
   argsPreview: string;
   resultPreview: string;
+  /**
+   * 结构化展示载荷（引用卡等）：直播取 tool.result 事件，回放取 step.payload，
+   * 两边同源同形 —— 不解析 resultPreview，那是截断的审计文本。
+   */
+  payload: ToolResultPayload | null;
   ok: boolean | null;
   latencyMs: number | null;
   error?: string;
@@ -235,6 +241,7 @@ function runToolTraces(run: AgentRunWithStepsDto): ToolTraceItem[] {
       toolKey: step.toolKey ?? "unknown",
       argsPreview: step.argsPreview ?? "",
       resultPreview: step.resultPreview ?? "",
+      payload: step.payload ?? null,
       ok: step.ok,
       latencyMs: step.latencyMs,
     }));
@@ -350,6 +357,7 @@ export function applyEvent(entry: AssistantEntry, event: AgentStreamEvent): Assi
             toolKey: event.toolKey,
             argsPreview: event.argsPreview,
             resultPreview: "",
+            payload: null,
             ok: null,
             latencyMs: null,
           },
@@ -362,6 +370,7 @@ export function applyEvent(entry: AssistantEntry, event: AgentStreamEvent): Assi
         toolKey: event.toolKey,
         argsPreview: entry.tools[index]?.argsPreview ?? "",
         resultPreview: event.resultPreview,
+        payload: event.payload ?? null,
         ok: event.ok,
         latencyMs: event.latencyMs,
         ...(event.error ? { error: event.error } : {}),

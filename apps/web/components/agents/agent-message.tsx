@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import { AgentRunStatus } from "./agent-run-status";
 import { AgentToolTrace } from "./agent-tool-trace";
+import { KnowledgeCitations } from "./knowledge-citations";
 import { MarkdownClient } from "@/components/markdown/markdown-client";
 import { ProposalCard } from "./proposal-card";
 import { ProposalDeck } from "./proposal-deck";
@@ -466,6 +467,9 @@ export function AgentMessage({
           ) : null}
 
           <AgentToolTrace tools={entry.tools} />
+
+          {/* 引用卡摆在轨迹之后、提案之前：它是回答的证据，不该收进默认折叠的轨迹里 */}
+          <KnowledgeCitations tools={entry.tools} />
 
           {entry.artifacts.map((summary, index) => (
             <p key={index} className="text-xs text-muted-foreground">

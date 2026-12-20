@@ -6,6 +6,7 @@ import {
   type AgentRunStatus,
   type AgentRunUsage,
   type AgentStepKind,
+  type ToolResultPayload,
 } from '@maple/shared';
 import { PrismaService } from '../../../common/prisma/prisma.service.js';
 import { todayInZone } from '../../journal/day.util.js';
@@ -27,6 +28,8 @@ export type RunStepInput = {
   toolKey?: string | null;
   args?: unknown;
   result?: unknown;
+  /** 结构化展示载荷：工具层已过契约校验，这里只透传落库，回放与直播同源 */
+  payload?: ToolResultPayload | null;
   ok?: boolean;
   latencyMs?: number;
   tokensIn?: number;
@@ -133,6 +136,7 @@ export class RunAuditRecorder {
       toolKey: input.toolKey ?? null,
       argsPreview: input.args === undefined ? null : previewText(input.args),
       resultPreview: input.result === undefined ? null : previewText(input.result),
+      resultPayload: (input.payload ?? null) as never,
       ok: input.ok ?? true,
       latencyMs: Math.max(0, Math.trunc(input.latencyMs ?? 0)),
       tokensIn: Math.max(0, Math.trunc(input.tokensIn ?? 0)),

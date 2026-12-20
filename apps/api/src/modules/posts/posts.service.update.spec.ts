@@ -5,6 +5,7 @@ import { markProvidedFields, selectProvidedFields } from '../../common/patch/pro
 import type { PrismaService } from '../../common/prisma/prisma.service.js';
 import type { PostAccessService } from '../../common/visibility/post-access.service.js';
 import type { SpaceAccessService } from '../../common/visibility/space-access.service.js';
+import type { KnowledgeIndexService } from '../knowledge/knowledge-index.service.js';
 import type { SearchIndexService } from '../search/search-index.service.js';
 import type { SpacesService } from '../spaces/spaces.service.js';
 import { PostsService } from './posts.service.js';
@@ -120,6 +121,10 @@ function createHarness(
       assertWritable: () => undefined,
     } as unknown as SpaceAccessService,
     { refresh: async () => undefined } as unknown as SearchIndexService,
+    {
+      schedule: () => undefined,
+      removeSource: async () => undefined,
+    } as unknown as KnowledgeIndexService,
   );
 
   return { service, update, row: () => row };

@@ -250,6 +250,7 @@ export class AgentRunner {
         toolKey: step.toolKey,
         args: step.args,
         result: step.result,
+        payload: step.payload ?? null,
         ok: step.ok,
         latencyMs: step.latencyMs,
       });

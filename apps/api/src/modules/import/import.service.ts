@@ -16,6 +16,7 @@ import {
   slugifyTitle,
 } from '../../common/slug/slug.util.js';
 import type { UploadedFileLike } from '../../common/http/uploaded-file.js';
+import { KnowledgeIndexService } from '../knowledge/knowledge-index.service.js';
 import { SearchIndexService } from '../search/search-index.service.js';
 import { parseImportDate, parseMarkdownFile } from './frontmatter.util.js';
 import {
@@ -48,6 +49,7 @@ export class ImportService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly searchIndex: SearchIndexService,
+    private readonly knowledgeIndex: KnowledgeIndexService,
   ) {}
 
   async preview(
@@ -129,6 +131,8 @@ export class ImportService {
 
     // 导入全部结束后统一刷新检索索引（单篇失败不影响其它篇目）
     await this.searchIndex.refreshMany(createdIds);
+    // 知识块索引走同一批 id：防抖 + hash 比对，导入量大也不会堆死向量化队列
+    for (const id of createdIds) this.knowledgeIndex.schedule('post', id);
     return result;
   }
 

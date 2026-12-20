@@ -1,16 +1,21 @@
 import { ASSISTANT_DEFINITION } from './assistant/assistant.agent.js';
 import { JOURNAL_KEEPER_DEFINITION } from './journal-keeper/journal-keeper.agent.js';
+import { KNOWLEDGE_SEEKER_DEFINITION } from './knowledge-seeker/knowledge-seeker.agent.js';
 import { AGENT_TOOLS, listAgentToolCatalog } from '../tools/registry.js';
 import type { AgentDefinition } from './types.js';
 
 /**
  * 智能体注册表。
  *
- * 现在有两个执行者：主智能体（direct）与每日记录管家（journal-keeper）。
+ * 现在有三个执行者：主智能体（direct）、每日记录管家（journal-keeper）与
+ * 知识馆员（knowledge-seeker）。
  * `intake` / `supervisor` 两个节点都是先问「注册表里有没有可路由的子智能体」，
  * 所以接入子智能体时编排图的代码一行都不用改——改的只是这里的一行数组。
  */
-export const SUB_AGENTS: readonly AgentDefinition[] = [JOURNAL_KEEPER_DEFINITION];
+export const SUB_AGENTS: readonly AgentDefinition[] = [
+  JOURNAL_KEEPER_DEFINITION,
+  KNOWLEDGE_SEEKER_DEFINITION,
+];
 
 /** direct 路径的执行者，永远可用（不受 SUB_AGENTS 影响） */
 export const DIRECT_AGENT: AgentDefinition = ASSISTANT_DEFINITION;

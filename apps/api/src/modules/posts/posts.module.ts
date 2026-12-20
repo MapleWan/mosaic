@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { KnowledgeModule } from '../knowledge/knowledge.module.js';
 import { LlmModule } from '../llm/llm.module.js';
 import { SearchModule } from '../search/search.module.js';
 import { SpacesModule } from '../spaces/spaces.module.js';
@@ -7,7 +8,7 @@ import { FeedController, PostsController, SpacePostsController } from './posts.c
 import { PostsService } from './posts.service.js';
 
 @Module({
-  imports: [SpacesModule, SearchModule, LlmModule],
+  imports: [SpacesModule, SearchModule, LlmModule, KnowledgeModule],
   controllers: [FeedController, SpacePostsController, PostsController],
   providers: [PostsService, AiWritingService],
   // tags / series 复用同一套列表查询与 DTO 映射

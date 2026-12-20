@@ -81,6 +81,20 @@ type EmbeddingModelConfigRecord = Prisma.EmbeddingModelConfigGetPayload<{
 }>;
 
 /**
+ * 服务端真实调用 embedding 端点所需的最小凭据集（仅供 EmbeddingClient 消费）。
+ *
+ * apiKey 是解密后的明文：绝不允许写日志、进响应体或传递给其它模块，
+ * 因此本类型只在 llm 模块内部导出，Knowledge 模块只拿 EmbeddingClient 的结果。
+ */
+export type EmbeddingCredential = {
+  baseUrl: string;
+  modelId: string;
+  apiKey: string;
+  dimensions: number;
+  maxInputTokens: number;
+};
+
+/**
  * 用户级 embedding（向量）模型配置。
  *
  * 安全约定（与 LLM 配置同一套）：
@@ -436,6 +450,34 @@ export class EmbeddingModelConfigService {
           }
         : null,
     };
+  }
+
+  /**
+   * 解析「服务端真实调用」要用的凭据（供 EmbeddingClient 使用）：
+   * isDefault 优先，无默认取最近更新的一条。
+   *
+   * 与 list / toDto 不同，这里会解密出明文 Key，所以只对内（llm 模块导出给
+   * EmbeddingClient）不对外。无配置 / 无 Key / 解密失败（主密钥缺失或轮换）
+   * 一律返回 null：索引链路的默认姿态是降级 no-op，而不是把业务写操作拖进 5xx。
+   */
+  async resolveForUse(userId: string): Promise<EmbeddingCredential | null> {
+    const row = await this.prisma.embeddingModelConfig.findFirst({
+      where: { userId },
+      orderBy: [{ isDefault: 'desc' }, { updatedAt: 'desc' }],
+      select: EMBEDDING_MODEL_CONFIG_SELECT,
+    });
+    if (!row?.apiKeyCipher) return null;
+    try {
+      return {
+        baseUrl: row.baseUrl,
+        modelId: row.modelId,
+        apiKey: this.decryptApiKey(row.apiKeyCipher),
+        dimensions: row.dimensions,
+        maxInputTokens: row.maxInputTokens,
+      };
+    } catch {
+      return null;
+    }
   }
 
   /** 上游模型列表请求：超时、重定向、超大体量都要挡住 */

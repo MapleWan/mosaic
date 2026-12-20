@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { DateTimeStringSchema } from './common.js';
+import { KnowledgeSearchItemDtoSchema, MAX_KNOWLEDGE_SEARCH_ITEMS } from './knowledge.js';
 
 /**
  * 智能体（Agents）：主智能体 + 可扩展的子智能体注册表。
@@ -233,6 +234,30 @@ export const AgentChatInputSchema = z
   });
 export type AgentChatInput = z.infer<typeof AgentChatInputSchema>;
 
+/**
+ * 工具结果的结构化展示载荷（引用卡等）。
+ *
+ * 与 `resultPreview` 的分工：预览是截断到 500 字的审计文本，只够「看一眼调了什么」；
+ * payload 是工具自己声明「哪些结果字段值得直接给用户看」，经契约校验后随
+ * tool.result 事件下发并落库（agent_steps.result_payload），直播与回放同源。
+ *
+ * 红线：只装得下展示所需的摘要级字段（标题 / 链接 / 片段），绝不装完整正文或凭据；
+ * 不合契约的 payload 在工具层就被丢弃，不会出现在事件与库里。
+ */
+export const KnowledgeCitationsPayloadSchema = z.object({
+  kind: z.literal('knowledge-citations'),
+  /** 本次检索的查询词：引用卡组标题用它说清「这是哪次检索的命中」 */
+  query: z.string(),
+  mode: z.enum(['semantic', 'keyword']),
+  degradedReason: z.string().nullable(),
+  items: z.array(KnowledgeSearchItemDtoSchema).max(MAX_KNOWLEDGE_SEARCH_ITEMS),
+});
+export type KnowledgeCitationsPayload = z.infer<typeof KnowledgeCitationsPayloadSchema>;
+
+/** 按 kind 区分的联合：后续 posts.read 深读摘要等新载荷在这里追加成员 */
+export const ToolResultPayloadSchema = z.discriminatedUnion('kind', [KnowledgeCitationsPayloadSchema]);
+export type ToolResultPayload = z.infer<typeof ToolResultPayloadSchema>;
+
 /** 审计步骤（对外）：只给截断预览，绝不包含密钥、凭据或完整正文 */
 export const AgentStepDtoSchema = z.object({
   id: z.string(),
@@ -242,6 +267,8 @@ export const AgentStepDtoSchema = z.object({
   toolKey: z.string().nullable(),
   argsPreview: z.string().nullable(),
   resultPreview: z.string().nullable(),
+  /** 结构化展示载荷；旧行 / 未声明载荷的工具为 null */
+  payload: ToolResultPayloadSchema.nullable().optional(),
   ok: z.boolean(),
   latencyMs: z.number().int(),
   tokensIn: z.number().int(),

@@ -1,6 +1,7 @@
 import type { Viewer } from '@maple/shared';
 import { describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../../common/prisma/prisma.service.js';
+import type { KnowledgeIndexService } from '../knowledge/knowledge-index.service.js';
 import { JournalService } from './journal.service.js';
 
 /**
@@ -32,7 +33,13 @@ function makeService() {
   const prisma = {
     $transaction: vi.fn(async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
   } as unknown as PrismaService;
-  return { service: new JournalService(prisma), createMany };
+  return {
+    service: new JournalService(prisma, {
+      schedule: () => undefined,
+      removeSource: async () => undefined,
+    } as unknown as KnowledgeIndexService),
+    createMany,
+  };
 }
 
 describe('JournalService.createTodos', () => {

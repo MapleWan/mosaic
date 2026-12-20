@@ -27,6 +27,7 @@ import { ProfileModule } from './modules/profile/profile.module.js';
 import { JournalModule } from './modules/journal/journal.module.js';
 import { NotesModule } from './modules/notes/notes.module.js';
 import { LlmModule } from './modules/llm/llm.module.js';
+import { KnowledgeModule } from './modules/knowledge/knowledge.module.js';
 import { AgentsModule } from './modules/agents/agents.module.js';
 import { AdminModule } from './modules/admin/admin.module.js';
 
@@ -72,6 +73,8 @@ import { AdminModule } from './modules/admin/admin.module.js';
     NotesModule,
     // P8：用户级 LLM 模型配置（按用户隔离的凭据域）
     LlmModule,
+    // P8.5：知识库 RAG 分块索引（消费 Llm 的向量配置，被内容模块与智能体消费）
+    KnowledgeModule,
     // P9：多智能体工作台（受站点总开关控制，关掉即整条 /api/agents/* 返回 404）
     AgentsModule,
     // P6：独立管理后台 API（/admin/*）

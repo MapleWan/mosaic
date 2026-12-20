@@ -36,6 +36,7 @@ import { PostAccessService } from '../../common/visibility/post-access.service.j
 import { SpaceAccessService } from '../../common/visibility/space-access.service.js';
 import { dayRangeInZone, isInDayRange, parseUtcDay, todayInAppZone } from '../../common/date/day-range.js';
 import { findAvailableSlug, normalizeSlug, slugifyName, slugifyTitle } from '../../common/slug/slug.util.js';
+import { KnowledgeIndexService } from '../knowledge/knowledge-index.service.js';
 import { SearchIndexService } from '../search/search-index.service.js';
 import { SpacesService } from '../spaces/spaces.service.js';
 import {
@@ -89,6 +90,7 @@ export class PostsService {
     private readonly postAccess: PostAccessService,
     private readonly spaceAccess: SpaceAccessService,
     private readonly searchIndex: SearchIndexService,
+    private readonly knowledgeIndex: KnowledgeIndexService,
   ) {}
 
   async list(
@@ -600,6 +602,7 @@ export class PostsService {
     });
 
     await this.searchIndex.refresh(created.id);
+    this.knowledgeIndex.schedule('post', created.id);
     return this.loadDetail(created.id, viewer);
   }
 
@@ -674,6 +677,7 @@ export class PostsService {
     });
 
     await this.searchIndex.refresh(id);
+    this.knowledgeIndex.schedule('post', id);
     return this.loadDetail(id, viewer);
   }
 
@@ -681,6 +685,8 @@ export class PostsService {
     await this.requirePost(id, viewer);
     // PostTag 与 ShareLink 都是 onDelete: Cascade，删除文章即级联清理
     await this.prisma.post.delete({ where: { id } });
+    // 知识块没有 FK 级联，必须同步清掉，否则残留可检索的悬空块
+    await this.knowledgeIndex.removeSource('post', id);
   }
 
   async setVisibility(
@@ -699,6 +705,7 @@ export class PostsService {
 
     await this.prisma.post.update({ where: { id }, data: { visibility } });
     await this.searchIndex.refresh(id);
+    this.knowledgeIndex.schedule('post', id);
     return this.loadDetail(id, viewer);
   }
 
@@ -822,6 +829,7 @@ export class PostsService {
     }
 
     await this.searchIndex.refresh(id);
+    this.knowledgeIndex.schedule('post', id);
     return { updatedAt: result.updatedAt.toISOString() };
   }
 

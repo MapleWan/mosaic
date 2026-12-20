@@ -10,6 +10,7 @@ import type { ToolTraceItem } from "./chat-model";
  */
 const TOOL_TITLES: Record<string, string> = {
   "journal.getToday": "读取今天的每日记录",
+  "knowledge.search": "检索我的知识库",
 };
 
 function toolLabel(tool: ToolTraceItem): string {

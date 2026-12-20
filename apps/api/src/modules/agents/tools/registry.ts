@@ -21,6 +21,7 @@ import {
 } from './journal.tools.js';
 import { postsListActivityTool, postsReadContentTool, postsSearchTool } from './posts.tools.js';
 import { notesListActivityTool } from './notes.tools.js';
+import { knowledgeSearchTool } from './knowledge.tools.js';
 
 /**
  * 工具注册表。
@@ -48,6 +49,7 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
   postsSearchTool,
   postsReadContentTool,
   notesListActivityTool,
+  knowledgeSearchTool,
 ];
 
 /** 按对外 key 或模型侧 name（点号换成下划线）查工具，找不到返回 undefined */

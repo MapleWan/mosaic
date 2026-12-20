@@ -11,6 +11,8 @@ import type {
   JournalTimelineDto,
   JournalTimelineQuery,
   JournalTodayDto,
+  KnowledgeSearchDto,
+  KnowledgeSearchInput,
   NoteActivityDto,
   PostActivityDto,
   PostContentDto,
@@ -19,6 +21,7 @@ import type {
   SaveDayInput,
   TodoItemDto,
   ToolKey,
+  ToolResultPayload,
   UpdateTodoInput,
   Viewer,
 } from '@maple/shared';
@@ -63,6 +66,8 @@ export type AgentToolStepRecord = {
   toolKey: ToolKey;
   args: unknown;
   result: unknown;
+  /** 结构化展示载荷（已经契约校验）；null = 该工具未声明或不合契约被丢弃 */
+  payload?: ToolResultPayload | null;
   ok: boolean;
   latencyMs: number;
 };
@@ -142,6 +147,10 @@ export type AgentToolServices = {
       viewer: Viewer,
       query: { day?: string; limit?: number },
     ): Promise<NoteActivityDto>;
+  };
+  knowledge: {
+    /** 个人知识库语义检索（文章 / 每日记录 / 便笺），归属收窄在 SQL 内联完成 */
+    search(viewer: Viewer, input: KnowledgeSearchInput): Promise<KnowledgeSearchDto>;
   };
 };
 

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AgentKeySchema, AgentRunStatusSchema, AgentRunUsageSchema, ProposalInteractionSchema, ToolKeySchema } from './agents.js';
+import { AgentKeySchema, AgentRunStatusSchema, AgentRunUsageSchema, ProposalInteractionSchema, ToolKeySchema, ToolResultPayloadSchema } from './agents.js';
 
 /**
  * 智能体 SSE 事件契约。
@@ -43,6 +43,8 @@ export const ToolResultEventSchema = z.object({
   resultPreview: z.string(),
   /** 失败时面向用户的原因（如「未找到该记录」），不含堆栈 */
   error: z.string().optional(),
+  /** 结构化展示载荷（引用卡等）；与回放里 AgentStepDto.payload 同源同形 */
+  payload: ToolResultPayloadSchema.optional(),
 });
 
 /** 子智能体回传的结构化产物；本期 direct 路径不发，留给后续注册表填充 */

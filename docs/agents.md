@@ -1,6 +1,6 @@
 # Mosaic 智能体（Agents）设计与实现说明
 
-> 适用范围：平台骨架 + 主智能体 + **第一个子智能体（每日记录管家 journal-keeper）**。
+> 适用范围：平台骨架 + 主智能体 + **两个子智能体（每日记录管家 journal-keeper、知识馆员 knowledge-seeker）**。
 > 平台的名字取自马赛克：一块块能力（工具 / 子智能体）拼成同一个入口。
 >
 > 相关文档：需求见 `docs/requirements.md`，部署与环境变量落地见 `docs/deploy.md` 4.4 与 4.5，
@@ -14,17 +14,20 @@
 `StateGraph` 编排一次 run → `intake` / `supervisor` 决定交给谁 → 执行者调用工具 →
 逐 token 流式回吐 → run 与会话落库 → 刷新页面后按同样顺序回放。
 
-**子智能体（已交付）**：`journal-keeper`（每日记录管家）是注册表里的第一个子智能体。
+**子智能体（已交付两个）**：`journal-keeper`（每日记录管家）负责待办、日志与打卡：
 它既能读（今天的待办与日志、历史记录、固定待办模板、当天的文章动态），
 也能写（新增 / 推荐待办、生成日志、改与删待办、打卡、套用模板）——
 但**所有写入都只生成待用户确认的提案**，用户点「批准执行」之后才真正落库。
+`knowledge-seeker`（知识馆员）是纯只读的检索员：用户凭印象找自己写过 / 记录过的内容时，
+supervisor 把问题交给它，它用 `knowledge.search` 在文章正文 / 日志 / 便笺里语义检索，
+必要时 `posts.read` 深读原文，回答带出处（标题与日期）。
 
 **刻意没有做的**（不是遗漏，是范围）：
 
 | 未做 | 现状 | 接的时候要先动哪里 |
 | --- | --- | --- |
 | 子智能体的显式选择入口 | 前端可以显式点名智能体（`requestedAgentKey`），但工作台 UI 还没有「选一个智能体」的下拉 | `apps/web/components/agents/` 里把 catalog 的 items 渲染成选择器 |
-| 知识库 / RAG 检索 | 无 | 检索应作为工具接进来，而不是新节点 |
+| 全站（跨用户）知识检索 | 馆员只查所有者自己的库 | 预留了 `knowledge_chunks.scope` 列；开 public 库需要新的权限面与索引策略，检索工具往馆员身上加 |
 | 管理后台的用量看板 | admin 只有站点开关一个入口 | `GET /api/agents/usage` 是按当前用户统计的，做全站看板需要新端点 |
 | 长期记忆 / 评测 / 可观测平台 | 无 | — |
 
@@ -57,6 +60,7 @@ apps/api/src/modules/agents/
 │   ├── create-agent.ts          # 按定义装配 agent（读工具 + 提案工具）
 │   ├── assistant/assistant.agent.ts   # 主智能体：工具集是显式白名单（只挂 getToday）
 │   ├── journal-keeper/journal-keeper.agent.ts   # 每日记录管家
+│   ├── knowledge-seeker/knowledge-seeker.agent.ts   # 知识馆员（纯只读检索）
 │   └── supervisor/
 │       ├── supervisor.prompt.ts   # 路由 prompt 与路由结论的 schema
 │       └── route.ts               # 路由工具声明 + 参数宽松解析 + 纯文本兜底
@@ -75,6 +79,7 @@ apps/api/src/modules/agents/
     ├── journal.tools.ts         # journal.*：4 个只读 + 6 个待确认写
     ├── posts.tools.ts           # posts.listActivity / posts.search / posts.read（都只读）
     ├── notes.tools.ts           # notes.listActivity（只读）
+    ├── knowledge.tools.ts       # knowledge.search（个人知识库语义检索，只读；带引用卡载荷）
     ├── tool-context.ts          # AgentToolContext + assertToolContext
     └── define-agent-tool.spec.ts
 
@@ -86,6 +91,7 @@ apps/web/
     ├── agent-chat.tsx           # 对话内核：两种形态共用
     ├── chat-model.ts            # 事件 → 消息条目（直播与回放同一套 reducer）
     ├── agent-message.tsx / agent-tool-trace.tsx / agent-run-status.tsx
+    ├── knowledge-citations.tsx  # 知识库引用卡：knowledge.search 命中的出处，整卡可点跳原文
     ├── agent-conversations.tsx  # 会话列表
     └── proposal-card.tsx        # 提案卡片（等写工具接入后才会出现）
 ```
@@ -224,6 +230,11 @@ private，外部模型端点抓不到那个地址，所以字节必须内联进 
 - 事件顺序（实际会出现的）：`run.started` → `agent.started` → `tool.call` / `tool.result`*
   → `token`* → `proposal.created`* → `run.finished` | `run.failed`；
   `proposal.created` 带 `args`（即将写入的内容，已做深度截断），供前端渲染提案卡。
+- `tool.result` 可带结构化 `payload`（引用卡等展示载荷）：工具声明 `resultPayload` 钩子，
+  经 `ToolResultPayloadSchema` 校验后随事件下发并落库 `agent_steps.result_payload`，
+  回放里 `AgentStepDto.payload` 同源同形 —— 前端不解析截断的 `resultPreview`。
+  目前只有 `knowledge.search` 声明（`kind:'knowledge-citations'`，无命中不发）；
+  命中是块级的，载荷生成时按来源去重只留最相关一条，前端每条一行「标题 + 来源类型」可点跳原文。
 - 心跳：每 15 秒 `event: heartbeat`，只保活（长工具调用期间没有任何字节流出，中间层会掐连接），前端忽略即可。
 - **不支持断线续传**：POST + fetch 流不会自动重连，事件也没有服务端缓冲。真需要恢复时靠的是
   「run 已落库 → 重新 `GET /conversations/:id` 回放」，而不是重放这条流。
@@ -266,6 +277,9 @@ catalog、模型可见工具集、审计、提案执行器都会自动跟上，*
 主智能体的工具集是显式白名单（见 `registry/assistant/assistant.agent.ts`），
 只读工具默认归子智能体，需要时手动加进白名单。
 入参 schema 里永远不要出现 `userId` / `ownerId`——归属一律来自 `ctx.viewer`。
+想把结果直接展示给用户（而不只是让模型转述），再声明 `resultPayload` 钩子：
+返回值过契约校验后随 `tool.result` 事件下发并落库，前端按 `kind` 渲染（如引用卡）；
+不合契约 / 抛异常一律丢弃，不会把主链路带崩。
 
 ### 9.2 加一个子智能体
 
@@ -277,7 +291,8 @@ catalog、模型可见工具集、审计、提案执行器都会自动跟上，*
 编排图代码零改动（`supervisor.graph.spec.ts` 里注册假智能体即可证明）。
 
 已落地的例子：`journal-keeper`（每日记录管家），它同时拿到了读工具与写工具——
-装配时两者都在模型可见集合里，但写工具走的是 `buildProposalTools`（只登记候选，不执行）。
+装配时两者都在模型可见集合里，但写工具走的是 `buildProposalTools`（只登记候选，不执行）；
+以及 `knowledge-seeker`（知识馆员），它只有读工具，`sideEffects: 'read'`，永远不会产生提案。
 
 ### 9.3 接第一个写工具（Proposal 链）
 
@@ -312,16 +327,20 @@ run 以 `awaiting_confirm` 收尾，前端弹 `ProposalCard`。
 / `posts.listActivity`（当天动过的文章，只给短摘录，给生成日志当素材）
 / `posts.search`（按标题与摘要在自己空间里定位文章，最多 20 条候选）
 / `posts.read`（某一篇的 Markdown 正文）
-/ `notes.listActivity`（当天新增或编辑过的便笺，`createdToday` 区分新建与编辑；生成日志时与 `posts.listActivity` 并列取素材）。
+/ `notes.listActivity`（当天新增或编辑过的便笺，`createdToday` 区分新建与编辑；生成日志时与 `posts.listActivity` 并列取素材）
+/ `knowledge.search`（个人知识库语义检索：文章正文 + 每日记录 + 便笺的分块，最多 10 条命中，无向量配置时降级为关键词匹配）。
+管家与馆员都持有 `knowledge.search`，但职责不同：管家用它给生成日志草稿搜料，
+「帮我查查我写过 X」这类**纯检索**问题由 supervisor 路由给馆员（见 `supervisor.prompt.ts` 的路由规则）。
 
 文章那三个工具是一条链：`listActivity`（只看当天）或 `search`（不限日期）先拿到 id，再用 `posts.read` 读正文；
-都不碰别人的空间 —— 搜出一堆 `read` 读不到的文章只是给模型挖坑。按正文内容找文章得走全站 `SearchService`（tsvector + zhparser），
-目前没给智能体开这个工具。便笺没有深读工具：摘录（160 字）就是全部事实，便笺的价值在轻。
+都不碰别人的空间 —— 搜出一堆 `read` 读不到的文章只是给模型挖坑。按正文内容找文章走 `knowledge.search`
+（knowledge_chunks 分块 + pgvector，SQL 内联 `user_id = 当前用户` 收窄），同样不碰全站 `SearchService`，
+也不碰别人的内容。便笺没有深读工具：命中片段（400 字）就是全部事实，便笺的价值在轻。
 
 `posts.read` 按字符窗口回正文（默认 4000，上限 8000）：工具结果会进对话 state，而智能体的
 `maxContextChars` 只有 24000，一次吐完整篇会把同轮其它事实挤出去。结果里带
 `totalChars` / `from` / `nextFrom`，模型用 `from=nextFrom` 自己往下翻。`posts.read`（10000）、
-`posts.search`（8000）与 `notes.listActivity`（10000）是仅有的几个需要把 `resultCharBudget` 抬到默认 4000 之上的工具
+`posts.search`（8000）、`notes.listActivity`（10000）与 `knowledge.search`（8000）是仅有的几个需要把 `resultCharBudget` 抬到默认 4000 之上的工具
 （否则回给模型的是一个被拦腰砍断的 JSON 串）。
 
 ---
@@ -349,7 +368,7 @@ pnpm typecheck && pnpm build                 # 全量
 bash scripts/verify-api.sh                   # 端到端（含阶段 9c）
 ```
 
-- `define-agent-tool.spec.ts` —— 工具适配层：事件、失败归一化、字符预算、ctx 错配、提案登记不执行
+- `define-agent-tool.spec.ts` —— 工具适配层：事件、失败归一化、字符预算、ctx 错配、提案登记不执行、展示载荷（事件与落库同源 / 坏载荷丢弃）
 - `supervisor.graph.spec.ts` —— 编排图：fast-path 不调模型、路由到子智能体、预算触顶收尾、写工具只登记候选；
   路由参数形态异常（裸字符串 / 整体抛错）时仍能路由到子智能体，两层兜底都失败才降级 direct
 - `budget.spec.ts` —— 四道闸 + 停止原因 sticky + 面向用户文案

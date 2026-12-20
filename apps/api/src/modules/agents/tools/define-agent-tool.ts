@@ -1,7 +1,7 @@
 import { HttpException, Logger } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { tool, type ToolRuntime } from '@langchain/core/tools';
-import { ProposalInteractionSchema, ToolKeySchema, type ProposalInteraction, type ToolKey } from '@maple/shared';
+import { ProposalInteractionSchema, ToolKeySchema, ToolResultPayloadSchema, type ProposalInteraction, type ToolKey, type ToolResultPayload } from '@maple/shared';
 import { z } from 'zod';
 import type { AgentProposalCandidate, AgentToolContext } from './tool-context.js';
 import { assertToolContext } from './tool-context.js';
@@ -50,6 +50,14 @@ export type AgentToolDefinition<TInput extends z.ZodType = z.ZodType> = {
   resultCharBudget?: number;
   schema: TInput;
   run: (ctx: AgentToolContext, input: z.infer<TInput>) => Promise<unknown>;
+  /**
+   * 结构化展示载荷（引用卡等）：从工具结果里挑出「值得直接给用户看」的字段。
+   *
+   * 返回值过 `ToolResultPayloadSchema` 校验，不合契约 / 抛异常一律丢弃（只记日志），
+   * 不能让展示层把主链路带崩。校验通过后随 tool.result 事件下发并落库，
+   * 直播与回放同源 —— 前端不解析 resultPreview（那是截断的审计文本，装不下完整结构）。
+   */
+  resultPayload?: (data: unknown) => unknown;
   /**
    * 提案卡上给用户看的一句话摘要（仅 confirm:'proposal' 的工具有意义）。
    *
@@ -201,6 +209,28 @@ async function recordProposalCall(
   };
 }
 
+/** 展示载荷：工具没声明、返回空、不合契约或生成抛异常，一律按「无载荷」退化 */
+function safeResultPayload(definition: AgentToolDefinition, data: unknown): ToolResultPayload | null {
+  if (!definition.resultPayload) {
+    return null;
+  }
+  try {
+    const raw = definition.resultPayload(data);
+    if (raw === null || raw === undefined) {
+      return null;
+    }
+    const parsed = ToolResultPayloadSchema.safeParse(raw);
+    if (!parsed.success) {
+      logger.warn(`工具展示载荷不合契约，已丢弃 tool=${definition.key} ${parsed.error.message}`);
+      return null;
+    }
+    return parsed.data;
+  } catch (error) {
+    logger.debug(`工具展示载荷生成失败 tool=${definition.key} ${describe(error)}`);
+    return null;
+  }
+}
+
 /** 提案摘要：工具自己给的就用它，没给（或生成失败）就用标题兜底 */
 async function safeSummary(
   definition: AgentToolDefinition,
@@ -310,6 +340,7 @@ async function executeToolCall(
     const serialized = previewText(data, budget);
     const latencyMs = Date.now() - startedAt;
     const eventPreview = previewText(serialized);
+    const payload = safeResultPayload(definition, data);
     write({
       type: 'tool.result',
       callId,
@@ -317,10 +348,11 @@ async function executeToolCall(
       ok: true,
       latencyMs,
       resultPreview: eventPreview,
+      ...(payload ? { payload } : {}),
     });
     // 落库与事件用同一个口径的预览，回放出来的轨迹才不会比直播多一截或少一截；
     // 这里 await 是为了 step 的 index 与事件顺序一致，不靠它保证写入成功（内部已吞异常）
-    await ctx.onStep?.({ toolKey: definition.key, args: input, result: eventPreview, ok: true, latencyMs });
+    await ctx.onStep?.({ toolKey: definition.key, args: input, result: eventPreview, payload, ok: true, latencyMs });
     return serialized.length >= budget
       ? { ok: true, truncated: true, data: serialized }
       : { ok: true, data };

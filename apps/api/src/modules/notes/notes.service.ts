@@ -13,6 +13,7 @@ import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { dayRangeInZone, isInDayRange, todayInAppZone } from '../../common/date/day-range.js';
 import { selectProvidedFields } from '../../common/patch/provided-fields.js';
 import type { Prisma } from '../../generated/prisma/client.js';
+import { KnowledgeIndexService } from '../knowledge/knowledge-index.service.js';
 import { NOTE_SELECT, toNoteDto } from './notes.mapper.js';
 
 /**
@@ -24,7 +25,10 @@ import { NOTE_SELECT, toNoteDto } from './notes.mapper.js';
  */
 @Injectable()
 export class NotesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly knowledgeIndex: KnowledgeIndexService,
+  ) {}
 
   async list(viewer: Viewer): Promise<StickyNoteDto[]> {
     const userId = this.userId(viewer);
@@ -104,6 +108,7 @@ export class NotesService {
       },
       select: NOTE_SELECT,
     });
+    this.knowledgeIndex.schedule('note', note.id);
     return toNoteDto(note);
   }
 
@@ -125,6 +130,7 @@ export class NotesService {
     if (patch.pinned !== undefined) data.pinned = patch.pinned;
 
     const note = await this.prisma.stickyNote.update({ where: { id }, data, select: NOTE_SELECT });
+    this.knowledgeIndex.schedule('note', note.id);
     return toNoteDto(note);
   }
 
@@ -132,6 +138,8 @@ export class NotesService {
     const userId = this.userId(viewer);
     await this.requireOwn(id, userId);
     await this.prisma.stickyNote.delete({ where: { id } });
+    // 知识块没有 FK 级联，删除后立即清块
+    await this.knowledgeIndex.removeSource('note', id);
   }
 
   /* ------------------------------ 内部工具 ------------------------------ */

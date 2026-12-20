@@ -156,6 +156,9 @@ function fakeServices() {
     notes: {
       listActivity: vi.fn().mockResolvedValue({ day: '2026-12-12', items: [] }),
     },
+    knowledge: {
+      search: vi.fn().mockResolvedValue({ query: '测试', mode: 'keyword', degradedReason: null, items: [] }),
+    },
   };
 }
 

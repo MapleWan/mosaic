@@ -14,6 +14,7 @@ import type { AgentProposalCandidate, AgentToolContext } from './tool-context.js
 import { buildAgentTools, buildProposalTools, findAgentTool, listAgentToolCatalog } from './registry.js';
 import { ASSISTANT_DEFINITION } from '../registry/assistant/assistant.agent.js';
 import { JOURNAL_KEEPER_DEFINITION } from '../registry/journal-keeper/journal-keeper.agent.js';
+import { KNOWLEDGE_SEEKER_DEFINITION } from '../registry/knowledge-seeker/knowledge-seeker.agent.js';
 
 const TODAY: JournalTodayDto = {
   today: '2026-12-12',
@@ -69,6 +70,9 @@ function fakeServices() {
     },
     notes: {
       listActivity: vi.fn().mockResolvedValue({ day: '2026-12-12', items: [] }),
+    },
+    knowledge: {
+      search: vi.fn().mockResolvedValue({ query: '测试', mode: 'keyword', degradedReason: null, items: [] }),
     },
   };
 }
@@ -338,7 +342,7 @@ describe('工具注册表', () => {
 
   it('智能体声明的 toolKey 全部能在注册表里解析到', () => {
     // toolKey 写错不会报错，只会静默少装一个工具：模型看不到它，于是拿短摘录猜正文
-    for (const agent of [ASSISTANT_DEFINITION, JOURNAL_KEEPER_DEFINITION]) {
+    for (const agent of [ASSISTANT_DEFINITION, JOURNAL_KEEPER_DEFINITION, KNOWLEDGE_SEEKER_DEFINITION]) {
       for (const key of agent.toolKeys) {
         expect(findAgentTool(key), `${agent.key} 的 ${key} 未注册`).toBeDefined();
       }
@@ -395,5 +399,105 @@ describe('createIdempotencyKey：去重范围是单次 run', () => {
     const first = createIdempotencyKey('u1', 'r1', 'journal.addTodos', args);
     const again = createIdempotencyKey('u1', 'r2', 'journal.addTodos', args);
     expect(again).not.toBe(first);
+  });
+});
+
+describe('工具展示载荷（引用卡）', () => {
+  const HIT = {
+    sourceType: 'journal',
+    sourceId: 'e1',
+    title: '2026-12-12 每日记录',
+    url: '/journal/log',
+    snippet: '写完了智能体的工具层',
+    score: 0.87,
+    day: '2026-12-12',
+  };
+
+  it('knowledge.search 命中时，事件与落库 step 带同一份引用载荷', async () => {
+    const onStep = vi.fn();
+    const ctx = makeContext({ onStep });
+    ctx.services.knowledge.search = vi.fn().mockResolvedValue({
+      query: '工具层',
+      mode: 'semantic',
+      degradedReason: null,
+      items: [HIT],
+    });
+
+    const { events } = await invoke(registered('knowledge.search'), ctx, { q: '工具层' });
+    const event = events[1] as { type: string; payload?: unknown };
+
+    expect(event.type).toBe('tool.result');
+    expect(event.payload).toEqual({
+      kind: 'knowledge-citations',
+      query: '工具层',
+      mode: 'semantic',
+      degradedReason: null,
+      items: [HIT],
+    });
+    // 直播与回放同源：step 里的 payload 必须和事件里的一字不差
+    expect(onStep.mock.calls[0][0]).toMatchObject({ payload: event.payload });
+  });
+
+  it('无命中不发载荷：没有出处的空卡组只会占地方', async () => {
+    const onStep = vi.fn();
+    const ctx = makeContext({ onStep });
+    const { events } = await invoke(registered('knowledge.search'), ctx, { q: '没写过的事' });
+    expect(events[1]).not.toHaveProperty('payload');
+    expect(onStep.mock.calls[0][0]).toMatchObject({ payload: null });
+  });
+
+  it('同一来源的多个块命中只留最相关的一条，引用不重复刷屏', async () => {
+    const ctx = makeContext();
+    ctx.services.knowledge.search = vi.fn().mockResolvedValue({
+      query: '工具层',
+      mode: 'semantic',
+      degradedReason: null,
+      items: [
+        HIT,
+        { ...HIT, snippet: '同一篇文章的另一个块', score: 0.7 },
+        { ...HIT, sourceType: 'note', sourceId: 'n1', title: '一张便笺', url: '/journal/notes', day: undefined },
+      ],
+    });
+
+    const { events } = await invoke(registered('knowledge.search'), ctx, { q: '工具层' });
+    const payload = (events[1] as { payload: { items: unknown[] } }).payload;
+
+    expect(payload.items).toHaveLength(2);
+    // 保留的是排序在前（最相关）的那一条，不是后来的块
+    expect(payload.items[0]).toEqual(HIT);
+  });
+
+  it('不合契约的载荷被丢弃，不影响工具结果本身', async () => {
+    const rogue = defineAgentTool({
+      key: 'posts.search',
+      title: 'x',
+      description: 'x',
+      kind: 'read',
+      confirm: 'none',
+      schema: z.object({}),
+      run: async () => ({ fine: true }),
+      resultPayload: () => ({ kind: 'not-in-contract', items: [] }),
+    });
+    const { result, events } = await invoke(rogue, makeContext());
+    expect(result).toMatchObject({ ok: true });
+    expect(events[1]).not.toHaveProperty('payload');
+  });
+
+  it('载荷生成抛异常也不能把主链路带崩', async () => {
+    const broken = defineAgentTool({
+      key: 'posts.search',
+      title: 'x',
+      description: 'x',
+      kind: 'read',
+      confirm: 'none',
+      schema: z.object({}),
+      run: async () => ({ fine: true }),
+      resultPayload: () => {
+        throw new Error('boom');
+      },
+    });
+    const { result, events } = await invoke(broken, makeContext());
+    expect(result).toMatchObject({ ok: true });
+    expect(events[1]).not.toHaveProperty('payload');
   });
 });

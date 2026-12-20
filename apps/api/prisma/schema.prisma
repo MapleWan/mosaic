@@ -84,6 +84,7 @@ model User {
   stickyNotes    StickyNote[]
   llmModelConfigs LlmModelConfig[]
   embeddingModelConfigs EmbeddingModelConfig[]
+  knowledgeChunks KnowledgeChunk[]
   agentSettings   AgentSetting[]
   agentConversations AgentConversation[]
   agentRuns       AgentRun[]
@@ -533,6 +534,51 @@ model EmbeddingModelConfig {
 }
 
 // ---------------------------------------------------------------------------
+// 知识库分块（RAG）
+//
+// 边界：
+// - scope 本期恒为 'personal'：索引归属内容所有者，检索只服务所有者本人；
+//   'public' 为未来全站/空间对话框预留，本期不写入任何 public 行；
+// - embedding 列由迁移 SQL 建立、KnowledgeIndexService 维护，Prisma 不直接读写
+//   （与 posts.searchVector 同一先例）；固定 vector(1024)，换维度 = 破坏性全量重算；
+// - source_id 是多态引用（posts / daily_entries / sticky_notes），不建外键：
+//   删源由 KnowledgeIndexService.removeSource 负责，用户注销靠 user 级联。
+// ---------------------------------------------------------------------------
+
+/// 知识库分块：一行 = 一个可检索的向量化文本块
+model KnowledgeChunk {
+  id             String    @id @default(cuid())
+  userId         String    @map("user_id")
+  scope          String    @default("personal")
+  /// 'post' | 'journal' | 'note'
+  sourceType     String    @map("source_type")
+  sourceId       String    @map("source_id")
+  chunkIndex     Int       @map("chunk_index")
+  /// 展示标题：文章标题 / "YYYY-MM-DD 日志" / 便笺首行
+  title          String
+  /// 切块文本（头部已拼接来源标题）
+  content        String
+  /// 切块文本的 SHA-256：内容未变则跳过重算
+  contentHash    String    @map("content_hash")
+  /// 由迁移 SQL 建立并用 KnowledgeIndexService 维护，Prisma 不直接读写
+  embedding      Unsupported("vector(1024)")?
+  embeddingModel String?   @map("embedding_model")
+  embeddedAt     DateTime? @map("embedded_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([scope, sourceType, sourceId, chunkIndex], map: "knowledge_chunks_scope_source_idx")
+  @@index([userId, scope, sourceType], map: "knowledge_chunks_user_scope_idx")
+  // 注意：Prisma 7.10 的 @@index 不支持 Hnsw 索引类型，真正的 HNSW 余弦索引
+  // 只存在于迁移 SQL 中，并故意写成带 `WHERE embedding IS NOT NULL` 的 partial index：
+  // schema engine 在 diff 时忽略 partial index，不会把它判为漂移误删（同 partial unique 先例）。
+  // 若未来 Prisma 原生支持 Hnsw，再补声明并去掉 WHERE。
+  @@map("knowledge_chunks")
+}
+
+// ---------------------------------------------------------------------------
 // 智能体（Agents）
 //
 // 边界：
@@ -627,6 +673,8 @@ model AgentStep {
   /// 截断 500 字符；绝不含 apiKey、baseUrl 凭据或文章正文
   argsPreview   String? @map("args_preview")
   resultPreview String? @map("result_preview")
+  /// 结构化展示载荷（引用卡等）：工具层经 ToolResultPayloadSchema 校验后写入，只含摘要级字段
+  resultPayload Json?   @map("result_payload")
   ok            Boolean @default(true)
   latencyMs     Int     @default(0) @map("latency_ms")
   tokensIn      Int     @default(0) @map("tokens_in")

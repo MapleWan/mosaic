@@ -19,6 +19,7 @@ export * from './journal.js';
 export * from './notes.js';
 export * from './llm.js';
 export * from './embedding.js';
+export * from './knowledge.js';
 export * from './agents.js';
 export * from './agent-events.js';
 export * from './admin.js';

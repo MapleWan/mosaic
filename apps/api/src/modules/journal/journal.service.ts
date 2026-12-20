@@ -31,6 +31,7 @@ import {
 } from '@maple/shared';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { selectProvidedFields } from '../../common/patch/provided-fields.js';
+import { KnowledgeIndexService } from '../knowledge/knowledge-index.service.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { computeStreak, dayKey, parseDay, todayInZone } from './day.util.js';
 import {
@@ -58,7 +59,10 @@ import {
  */
 @Injectable()
 export class JournalService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly knowledgeIndex: KnowledgeIndexService,
+  ) {}
 
   async getToday(viewer: Viewer): Promise<JournalTodayDto> {
     const userId = this.userId(viewer);
@@ -116,8 +120,10 @@ export class JournalService {
       where: { userId_day: { userId, day: date } },
       create: { userId, day: date, contentMd: input.contentMd },
       update: { contentMd: input.contentMd },
-      select: ENTRY_SELECT,
+      // 多拿一份 id 给知识块索引用（DTO 映射不碰它）
+      select: { ...ENTRY_SELECT, id: true },
     });
+    this.knowledgeIndex.schedule('journal', entry.id);
     return toEntryDto(entry);
   }
 
@@ -300,8 +306,10 @@ export class JournalService {
         templateId: template.id,
       },
       update: { contentMd: template.contentMd, templateId: template.id },
-      select: ENTRY_SELECT,
+      // 同 saveDay：多拿 id 给索引排队用
+      select: { ...ENTRY_SELECT, id: true },
     });
+    this.knowledgeIndex.schedule('journal', entry.id);
     return toEntryDto(entry);
   }
 

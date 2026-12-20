@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ImagesModule } from '../images/images.module.js';
 import { JournalModule } from '../journal/journal.module.js';
+import { KnowledgeModule } from '../knowledge/knowledge.module.js';
 import { LlmModule } from '../llm/llm.module.js';
 import { NotesModule } from '../notes/notes.module.js';
 import { PostsModule } from '../posts/posts.module.js';
@@ -31,10 +32,13 @@ import { ProposalExecutor } from './runtime/proposal-executor.js';
  * `notes` 同理，只被用来读「当天新增或编辑过的便笺」（同样是日志素材），
  * 复用 NotesService 的归属收窄。
  *
+ * `knowledge` 只被用来把 knowledge.search 工具接到 KnowledgeSearchService，
+ * 归属与权限收窄都在该服务的 SQL 内联完成，本模块不碰凭据也不碰索引写入。
+ *
  * `PrismaService` 来自全局的 PrismaModule，不必在此声明。
  */
 @Module({
-  imports: [LlmModule, JournalModule, PostsModule, NotesModule, SettingsModule, ImagesModule],
+  imports: [LlmModule, JournalModule, PostsModule, NotesModule, KnowledgeModule, SettingsModule, ImagesModule],
   controllers: [AgentsController, AgentBudgetController],
   providers: [
     AgentsService,

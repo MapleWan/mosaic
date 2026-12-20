@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { MAX_NOTE_ACTIVITY_ITEMS, type Viewer } from '@maple/shared';
 import { describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../../common/prisma/prisma.service.js';
+import type { KnowledgeIndexService } from '../knowledge/knowledge-index.service.js';
 import { NotesService } from './notes.service.js';
 
 /**
@@ -41,7 +42,13 @@ function makeRow(overrides: Partial<FakeRow> = {}): FakeRow {
 function makeService(rows: FakeRow[]) {
   const findMany = vi.fn().mockResolvedValue(rows);
   const prisma = { stickyNote: { findMany } } as unknown as PrismaService;
-  return { service: new NotesService(prisma), findMany };
+  return {
+    service: new NotesService(prisma, {
+      schedule: () => undefined,
+      removeSource: async () => undefined,
+    } as unknown as KnowledgeIndexService),
+    findMany,
+  };
 }
 
 // 2026-12-12（Asia/Shanghai）= [2026-12-11T16:00Z, 2026-12-12T16:00Z)
