@@ -20,7 +20,7 @@ import {
   type AssistantEntry,
   type ChatEntry,
 } from "./chat-model";
-import type { AgentStreamEvent } from "@maple/shared";
+import type { AgentPageContext, AgentStreamEvent } from "@maple/shared";
 import type { DraftImage } from "@/lib/agent-image";
 
 /**
@@ -63,6 +63,8 @@ export type AgentSendOptions = {
   modelConfigId?: string | null;
   /** 本轮附带的图片（已压缩）；发完即丢弃，气泡里留一份 data URL 预览 */
   images?: DraftImage[];
+  /** 「就当前页面提问」：发送那一刻生效的页面标识；省略 = 普通提问 */
+  pageContext?: AgentPageContext | null;
   /** 首次提问服务端才建会话：这里把 id 交回宿主写 URL / 存 localStorage */
   onConversationChange?: (conversationId: string) => void;
   /** 一轮真正结束（成功 / 失败 / 取消）后通知宿主刷新列表与用量 */
@@ -200,6 +202,7 @@ class AgentSessionStore {
             : {}),
           ...(session.conversationId ? { conversationId: session.conversationId } : {}),
           ...(options.modelConfigId ? { modelConfigId: options.modelConfigId } : {}),
+          ...(options.pageContext ? { pageContext: options.pageContext } : {}),
         },
         onEvent,
         controller.signal,

@@ -38,6 +38,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { getAgentCatalog, getAgentConversation } from "@/lib/api/agents";
 import { ApiClientError, toErrorMessage } from "@/lib/api/client";
 import { listLlmModelConfigs } from "@/lib/api/llm-model-configs";
+import { derivePageContext } from "@/lib/page-context";
 import { cn } from "@/lib/utils";
 import type {
   AgentCatalogDto,
@@ -113,6 +114,20 @@ export function AgentLauncher({ user = null }: { user?: ViewerUserDto | null }) 
    */
   const [draftNonce, setDraftNonce] = React.useState(0);
   const pathname = usePathname();
+  /**
+   * 查询串：usePathname 不带 ?day= / ?q=，而根布局里用 useSearchParams 会把整页
+   * 拖下服务端渲染。这里只在打开浮层 / 路由变化时读一次 location.search：
+   * 浮层是非模态的，用户在背后翻页时 pathname 会变，effect 会重新对账。
+   */
+  const [search, setSearch] = React.useState("");
+  React.useEffect(() => {
+    if (!open) return;
+    setSearch(window.location.search);
+  }, [open, pathname]);
+  const pageContext = React.useMemo(
+    () => derivePageContext(pathname, search),
+    [pathname, search],
+  );
 
   const { modelConfigId, select: selectModel } = useAgentModelSelection(models, {
     conversationId,
@@ -372,6 +387,7 @@ export function AgentLauncher({ user = null }: { user?: ViewerUserDto | null }) 
                 models={models}
                 onModelChange={selectModel}
                 unavailableReason={unavailableReason}
+                pageContext={pageContext}
                 onConversationChange={handleConversationChange}
                 className="min-h-0 flex-1"
               />

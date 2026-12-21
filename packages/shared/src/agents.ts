@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DateTimeStringSchema } from './common.js';
+import { DateTimeStringSchema, SlugSchema } from './common.js';
 import { KnowledgeSearchItemDtoSchema, MAX_KNOWLEDGE_SEARCH_ITEMS } from './knowledge.js';
 
 /**
@@ -215,6 +215,42 @@ export const AgentAttachmentDtoSchema = z.object({
 });
 export type AgentAttachmentDto = z.infer<typeof AgentAttachmentDtoSchema>;
 
+/** 页面上下文里出现的日期口径与 journal 工具一致：YYYY-MM-DD，服务端不做时区自算 */
+const AgentPageDaySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+/**
+ * 「就当前页面提问」的页面上下文：只带**定位标识**，不带正文 / DOM 文本。
+ *
+ * 设计约束：
+ * - kind 白名单制：前端只在自己能解析出实体的页面挂上下文，读不到正文的页面（编辑器草稿、
+ *   settings、分享管理）一律不带，避免模型拿着标识却取不到事实；
+ * - 后端在 intake 把它拼成带标记的数据段注入本轮消息，**不是指令**：字段值全部经过
+ *   slug / 日期 / 长度校验，防 prompt 注入靠格式收窄 + 明确标注来源；
+ * - 页面标识只是「用户正在看哪」的坐标，正文一律由工具（posts.read / series.read /
+ *   notes.read / knowledge.search）现取，保证新鲜度与归属校验。
+ */
+export const AgentPageContextSchema = z.discriminatedUnion('kind', [
+  /** 自己空间里的文章详情页（别人的公开文章不传：工具读不到，别给模型挖坑） */
+  z.object({ kind: z.literal('post'), spaceSlug: SlugSchema, slug: SlugSchema }),
+  /** 空间首页（文章列表） */
+  z.object({ kind: z.literal('space'), spaceSlug: SlugSchema }),
+  /** 系列详情页 */
+  z.object({ kind: z.literal('series'), spaceSlug: SlugSchema, slug: SlugSchema }),
+  /** 标签页 */
+  z.object({ kind: z.literal('tag'), spaceSlug: SlugSchema, tag: z.string().trim().min(1).max(50) }),
+  /** 日志工作台的四个页签；timeline 视图可能带 ?day= 选中的日期 */
+  z.object({
+    kind: z.literal('journal'),
+    view: z.enum(['timeline', 'log', 'todos', 'notes']),
+    day: AgentPageDaySchema.optional(),
+  }),
+  /** 全站搜索结果页：带上当前关键词，让智能体接着这个线索深挖 */
+  z.object({ kind: z.literal('search'), q: z.string().trim().min(1).max(100) }),
+  /** 无数据静态页（目前只有关于页）：仅供模型知道用户在哪 */
+  z.object({ kind: z.literal('page'), name: z.enum(['about']) }),
+]);
+export type AgentPageContext = z.infer<typeof AgentPageContextSchema>;
+
 export const AgentChatInputSchema = z
   .object({
     /** 可以只发图不说话；两者都空才拒绝 */
@@ -227,6 +263,8 @@ export const AgentChatInputSchema = z
     agentKey: AgentKeySchema.optional(),
     /** 省略则回落到 isDefault 的聊天模型配置 */
     modelConfigId: z.string().min(1).max(64).optional(),
+    /** 发送那一刻用户所在的页面标识；省略 = 普通提问。见 AgentPageContextSchema */
+    pageContext: AgentPageContextSchema.optional(),
   })
   .refine((input) => input.message.length > 0 || (input.attachments?.length ?? 0) > 0, {
     message: '问题和图片不能同时为空',

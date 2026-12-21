@@ -1,5 +1,5 @@
 import type { ChatOpenAI } from '@langchain/openai';
-import type { AgentImageInput, ProposalInteraction } from '@maple/shared';
+import type { AgentImageInput, AgentPageContext, ProposalInteraction } from '@maple/shared';
 import type { AgentToolContext } from '../tools/tool-context.js';
 import type { RunAuditRecorder } from '../runtime/audit.service.js';
 import type { RunBudget } from '../runtime/budget.js';
@@ -26,6 +26,12 @@ export type SupervisorRunDeps = {
   attachments?: AgentImageInput[];
   /** 前端显式点名的智能体，可空 */
   requestedAgentKey?: string;
+  /**
+   * 「就当前页面提问」的页面标识；由 intake 拼成带标记的数据段注入本轮消息。
+   * 只含定位标识（kind + slug / day / q），不带正文；取事实仍由工具现取。
+   * 不进 state 的独立字段：跟着 HumanMessage 走，历史回放能看到「当时在哪问的」。
+   */
+  pageContext?: AgentPageContext;
   /** 提案落库通道（propose 节点用）；一期没有写工具，永远不被调用 */
   proposals?: ProposalRecorder;
 };

@@ -4,6 +4,7 @@ import { JournalService } from '../../journal/journal.service.js';
 import { KnowledgeSearchService } from '../../knowledge/knowledge-search.service.js';
 import { NotesService } from '../../notes/notes.service.js';
 import { PostsService } from '../../posts/posts.service.js';
+import { SeriesService } from '../../series/series.service.js';
 import { UNKNOWN_RUN_ID, type AgentToolContext } from '../tools/tool-context.js';
 
 /**
@@ -38,6 +39,7 @@ export class AgentContextFactory {
     private readonly journal: JournalService,
     private readonly posts: PostsService,
     private readonly notes: NotesService,
+    private readonly series: SeriesService,
     private readonly knowledge: KnowledgeSearchService,
   ) {}
 
@@ -77,9 +79,14 @@ export class AgentContextFactory {
           // 工具层叫 search，领域层的 searchForAgent 带着「只限自己空间」这层语义：
           // 全站检索是 SearchService 的活儿，智能体拿不到它
           search: (viewer: Viewer, query) => this.posts.searchForAgent(viewer, query),
+          list: (viewer: Viewer, query) => this.posts.listForAgent(viewer, query),
         },
         notes: {
           listActivity: (viewer: Viewer, query) => this.notes.listActivity(viewer, query),
+          read: (viewer: Viewer, id: string) => this.notes.readForAgent(viewer, id),
+        },
+        series: {
+          read: (viewer: Viewer, ref) => this.series.readForAgent(viewer, ref),
         },
         knowledge: {
           // 领域方法的名字带着「只限本人」语义，与 posts.searchForAgent 同一惯例

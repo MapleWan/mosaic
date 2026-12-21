@@ -290,6 +290,27 @@ export const PostSearchDtoSchema = z.object({
 });
 export type PostSearchDto = z.infer<typeof PostSearchDtoSchema>;
 
+/** 智能体列某空间文章时一次最多回多少条（口径同 search：给列表不给全文） */
+export const MAX_POST_LIST_ITEMS = 30;
+
+/**
+ * 某个空间里的文章列表（智能体 posts.list）。
+ *
+ * 存在的理由：用户在空间首页 / 标签页提问时，search 要求关键词、listActivity 只看当天，
+ * 模型对「这个空间有什么」完全是盲区。条目结构复用 PostSearchItem（含 excerpt），
+ * 归属口径也一致：只列自己拥有的空间，查不到一律 404。
+ */
+export const PostListDtoSchema = z.object({
+  /** 服务端确认过的空间 slug；省略 spaceSlug 查全部空间时这里回条目各自的空间 */
+  spaceSlug: SlugSchema.nullable(),
+  /** 本次生效的标签过滤；null = 未过滤 */
+  tag: z.string().nullable(),
+  /** 命中的总条数（可能大于 items.length） */
+  total: z.number().int().nonnegative(),
+  items: z.array(PostSearchItemDtoSchema),
+});
+export type PostListDto = z.infer<typeof PostListDtoSchema>;
+
 // ---------------------------------------------------------------------------
 // AI 辅助写作 · 摘要生成
 // ---------------------------------------------------------------------------

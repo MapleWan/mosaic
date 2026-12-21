@@ -45,7 +45,7 @@ export class NotesService {
    *
    * 便笺不挂在任何一天，「当天的便笺」只能靠时间戳圈定：updatedAt 落在当天区间内
    * 即算当天动过，再用 createdToday 区分新建与编辑。只给压平空白后的短摘录，
-   * 不把全文塞进模型上下文；便笺没有深读工具，摘录就是全部事实。
+   * 不把全文塞进模型上下文；需要原文的条目拿 id 走 readForAgent 深读。
    */
   async listActivity(
     viewer: Viewer,
@@ -85,6 +85,24 @@ export class NotesService {
         updatedAt: row.updatedAt.toISOString(),
       })),
     };
+  }
+
+  /**
+   * 智能体深读单张便笺（notes.read 的服务层）。
+   *
+   * 不另开窗口游标：单张正文上限 MAX_NOTE_CONTENT_LENGTH（2000 字），一次给完
+   * 也不会挤爆 24000 字的上下文；归属同其他方法——按 id + userId 查，查不到 404。
+   */
+  async readForAgent(viewer: Viewer, id: string): Promise<StickyNoteDto> {
+    const userId = this.userId(viewer);
+    const note = await this.prisma.stickyNote.findFirst({
+      where: { id, userId },
+      select: NOTE_SELECT,
+    });
+    if (!note) {
+      throw this.notFound('便笺不存在');
+    }
+    return toNoteDto(note);
   }
 
   /** 新建便笺：正文去空格后不得为空；color 缺省 plain；超过总量上限返回 400 */

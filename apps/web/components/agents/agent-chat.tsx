@@ -20,11 +20,13 @@ import { collectTurns, historyToEntries, type ChatEntry } from "./chat-model";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { AgentImageError, compressAgentImage, pickImageFiles, type DraftImage } from "@/lib/agent-image";
+import { describePageContext } from "@/lib/page-context";
 import { cn } from "@/lib/utils";
 import {
   AGENT_LIMITS,
   type AgentCatalogDto,
   type AgentConversationDetailDto,
+  type AgentPageContext,
   type AgentProposalResolution,
   type AgentToolItemDto,
   type LlmModelConfigDto,
@@ -67,6 +69,12 @@ export type AgentChatProps = {
   onRunSettled?: () => void;
   /** 服务端判定不可用（多半是没配模型）时的说明，输入框照旧可用 */
   unavailableReason?: string | null;
+  /**
+   * 「就当前页面提问」：宿主从路由解析出的页面标识（见 lib/page-context）。
+   * 给了就在输入区挂一枚 chip，发送时随消息带上；用户可以点 chip 上的 X 单独卸掉，
+   * 换页（标识变化）后 chip 自动回来。
+   */
+  pageContext?: AgentPageContext | null;
   className?: string;
 };
 
@@ -88,6 +96,7 @@ export function AgentChat({
   onConversationChange,
   onRunSettled,
   unavailableReason = null,
+  pageContext = null,
   className,
 }: AgentChatProps) {
   const compact = variant === "compact";
@@ -170,6 +179,16 @@ export function AgentChat({
   const fileRef = React.useRef<HTMLInputElement | null>(null);
   /** 往上翻历史时给一个「回到最新」入口；不是常驻按钮，只在用户真的翻走时出现 */
   const [showJump, setShowJump] = React.useState(false);
+
+  /**
+   * 页面上下文 chip 的局部开关：记住用户卸掉的那一枚的标识。
+   * 用序列化 key 对比而不是布尔量：换页后 pageContext 变了，chip 自动回来；
+   * 同一页里卸掉就尊重卸掉，不必每轮确认。
+   */
+  const [dismissedContextKey, setDismissedContextKey] = React.useState<string | null>(null);
+  const contextKey = pageContext ? JSON.stringify(pageContext) : null;
+  const effectiveContext =
+    contextKey && contextKey !== dismissedContextKey ? pageContext : null;
 
   const scrollRef = React.useRef<HTMLDivElement | null>(null);
   /** 内容容器：观察它的高度变化，内容一长高就把视图拉回底部 */
@@ -310,11 +329,20 @@ export function AgentChat({
       void agentSessions.send(sessionKey, message, {
         modelConfigId,
         images: attachments,
+        ...(effectiveContext ? { pageContext: effectiveContext } : {}),
         onConversationChange,
         onRunSettled,
       });
     },
-    [running, sessionKey, modelConfigId, onConversationChange, onRunSettled, pendingProposal],
+    [
+      running,
+      sessionKey,
+      modelConfigId,
+      effectiveContext,
+      onConversationChange,
+      onRunSettled,
+      pendingProposal,
+    ],
   );
 
   const stop = React.useCallback(() => {
@@ -479,6 +507,27 @@ export function AgentChat({
             compact ? "max-w-none" : "max-w-4xl",
           )}
         >
+          {effectiveContext && contextKey && (
+            <div className="flex px-2.5 pt-2">
+              {/* 就当前页面提问：让用户看见「这一问会带上哪页」，不想带就卸掉 */}
+              <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-primary/30 bg-primary/5 px-2.5 py-1 text-xs text-primary">
+                <SparklesIcon className="size-3 shrink-0" aria-hidden />
+                <span className="truncate">
+                  就当前页面提问：{describePageContext(effectiveContext)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setDismissedContextKey(contextKey)}
+                  aria-label="本次提问不带页面上下文"
+                  title="移除页面上下文"
+                  className="grid size-4 shrink-0 place-items-center rounded-full text-primary/70 transition-colors hover:text-foreground"
+                >
+                  <XIcon className="size-3" aria-hidden />
+                </button>
+              </span>
+            </div>
+          )}
+
           {(images.length > 0 || preparing > 0) && (
             <div className="flex flex-wrap gap-1.5 px-2.5 pt-2">
               {images.map((image, index) => (

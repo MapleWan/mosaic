@@ -49,12 +49,12 @@ export const MAX_NOTE_ACTIVITY_ITEMS = 30;
 
 /**
  * 某一天的便笺活动（智能体生成每日日志的素材）：
- * 只含当前用户当天新增或编辑过的便笺。便笺没有「深读」工具，摘录就是模型能拿到的全部事实——
- * 便笺的价值在轻，超长内容本就该去写日志或文章。
+ * 只含当前用户当天新增或编辑过的便笺。摘录只供快速选材，需要原文时用 notes.read
+ * 按 id 深读（单张正文上限 MAX_NOTE_CONTENT_LENGTH，一次给完，不用窗口游标）。
  */
 export const NoteActivityItemDtoSchema = z.object({
   id: z.string(),
-  /** 正文压平空白后的短摘录（最长 160 字），仅供模型组织语言 */
+  /** 正文压平空白后的短摘录（最长 160 字），仅供模型快速判断；要原文拿 id 走 notes.read */
   excerpt: z.string(),
   pinned: z.boolean(),
   /** true = 当天新建；false = 更早创建、当天编辑过 */

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   MAX_AGENT_POST_CONTENT_CHARS,
   MAX_POST_ACTIVITY_ITEMS,
+  MAX_POST_LIST_ITEMS,
   MAX_POST_SEARCH_ITEMS,
   SlugSchema,
 } from '@maple/shared';
@@ -64,6 +65,33 @@ export const postsSearchTool = defineAgentTool({
     limit: z.number().int().min(1).max(MAX_POST_SEARCH_ITEMS).optional(),
   }),
   run: (ctx, input) => ctx.services.posts.search(ctx.viewer, input),
+});
+
+/**
+ * posts.list：列自己空间里的文章（可不限定空间，可按标签收窄）。
+ *
+ * 它填的是 search / listActivity 都盖不到的盲区：用户在空间首页 / 标签页提问时，
+ * 既没有关键词也不是「今天动过的」，需要的恰恰是「这个空间 / 这个标签下有什么」。
+ * 与页面上下文里的 spaceSlug / tag 直接对得上。
+ */
+export const postsListTool = defineAgentTool({
+  key: 'posts.list',
+  title: '列出自己空间里的文章',
+  kind: 'read',
+  confirm: 'none',
+  // 30 条带 excerpt 的列表，默认 4000 预算会把 JSON 截成半截（口径同 posts.search）
+  resultCharBudget: 10_000,
+  description:
+    '列出当前用户自己空间里的文章（按最近更新排序，最多 30 条）：id、slug、所在空间、状态与短摘录。' +
+    'spaceSlug 可收窄到某一个空间（省略 = 全部自有空间），tag 可按标签 slug 收窄。' +
+    '用户问「这个空间/这个标签下写了哪些」「最近都在改什么」或需要先看全貌再定位某篇时用它；' +
+    '有明确标题/主题词用 posts.search，要正文拿 id 走 posts.read。',
+  schema: z.object({
+    spaceSlug: SlugSchema.optional(),
+    tag: z.string().trim().min(1).max(50).optional(),
+    limit: z.number().int().min(1).max(MAX_POST_LIST_ITEMS).optional(),
+  }),
+  run: (ctx, input) => ctx.services.posts.list(ctx.viewer, input),
 });
 
 /**

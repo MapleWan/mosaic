@@ -16,9 +16,12 @@ import type {
   NoteActivityDto,
   PostActivityDto,
   PostContentDto,
+  PostListDto,
   PostSearchDto,
   ProposalInteraction,
   SaveDayInput,
+  SeriesReadDto,
+  StickyNoteDto,
   TodoItemDto,
   ToolKey,
   ToolResultPayload,
@@ -140,6 +143,11 @@ export type AgentToolServices = {
       viewer: Viewer,
       query: { q: string; spaceSlug?: string; limit?: number },
     ): Promise<PostSearchDto>;
+    /** 列自己空间里的文章（空间首页 / 标签页提问的落地工具） */
+    list(
+      viewer: Viewer,
+      query: { spaceSlug?: string; tag?: string; limit?: number },
+    ): Promise<PostListDto>;
   };
   notes: {
     /** 某一天新增或编辑过的便笺（生成每日日志的素材） */
@@ -147,6 +155,12 @@ export type AgentToolServices = {
       viewer: Viewer,
       query: { day?: string; limit?: number },
     ): Promise<NoteActivityDto>;
+    /** 深读单张便笺全文（只限自己的，查不到 404） */
+    read(viewer: Viewer, id: string): Promise<StickyNoteDto>;
+  };
+  series: {
+    /** 读自己空间里某个系列的元信息与文章清单（按序号） */
+    read(viewer: Viewer, ref: { spaceSlug: string; slug: string }): Promise<SeriesReadDto>;
   };
   knowledge: {
     /** 个人知识库语义检索（文章 / 每日记录 / 便笺），归属收窄在 SQL 内联完成 */

@@ -92,6 +92,7 @@ export class AgentsController {
             conversationId: input.conversationId,
             agentKey: input.agentKey,
             modelConfigId: input.modelConfigId,
+            pageContext: input.pageContext,
             signal,
             onEvent: send,
           })

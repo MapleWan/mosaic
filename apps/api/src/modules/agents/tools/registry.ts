@@ -19,8 +19,9 @@ import {
   journalSaveEntryTool,
   journalUpdateTodoTool,
 } from './journal.tools.js';
-import { postsListActivityTool, postsReadContentTool, postsSearchTool } from './posts.tools.js';
-import { notesListActivityTool } from './notes.tools.js';
+import { postsListActivityTool, postsListTool, postsReadContentTool, postsSearchTool } from './posts.tools.js';
+import { notesListActivityTool, notesReadTool } from './notes.tools.js';
+import { seriesReadTool } from './series.tools.js';
 import { knowledgeSearchTool } from './knowledge.tools.js';
 
 /**
@@ -47,8 +48,11 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
   journalApplyTodoTemplateTool,
   postsListActivityTool,
   postsSearchTool,
+  postsListTool,
   postsReadContentTool,
   notesListActivityTool,
+  notesReadTool,
+  seriesReadTool,
   knowledgeSearchTool,
 ];
 

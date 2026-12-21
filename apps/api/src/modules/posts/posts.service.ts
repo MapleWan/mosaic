@@ -12,6 +12,7 @@ import {
   DEFAULT_AGENT_POST_CONTENT_CHARS,
   MAX_AGENT_POST_CONTENT_CHARS,
   MAX_POST_ACTIVITY_ITEMS,
+  MAX_POST_LIST_ITEMS,
   MAX_POST_SEARCH_ITEMS,
   type AssignSeriesInput,
   type AssignSeriesResultDto,
@@ -22,6 +23,7 @@ import {
   type PostActivityDto,
   type PostContentDto,
   type PostDetailDto,
+  type PostListDto,
   type PostListItemDto,
   type PostListQuery,
   type PostSearchDto,
@@ -543,6 +545,82 @@ export class PostsService {
 
     return {
       query: keyword,
+      total,
+      items: rows.map((row) => ({
+        id: row.id,
+        title: row.title,
+        slug: row.slug,
+        spaceSlug: row.space.slug,
+        status: row.status,
+        visibility: row.visibility,
+        updatedAt: row.updatedAt.toISOString(),
+        publishedAt: row.publishedAt ? row.publishedAt.toISOString() : null,
+        excerpt: buildExcerpt(row.summary, row.contentMd),
+      })),
+    };
+  }
+
+  /**
+   * 列出自己空间里的文章（智能体 posts.list 的服务层）。
+   *
+   * 存在的理由：用户在空间首页 / 标签页提问时，searchForAgent 要求关键词、
+   * listActivity 只看当天，模型对「这个空间有什么」完全是盲区。
+   * 归属口径与 searchForAgent 一致：只在自己的空间里查（省略 spaceSlug = 全部自有空间），
+   * 查不到不报错只回空列表；标签按 slug 收窄，与公开列表同一关联口径。
+   */
+  async listForAgent(
+    viewer: Viewer,
+    query: { spaceSlug?: string; tag?: string; limit?: number } = {},
+  ): Promise<PostListDto> {
+    const userId = viewer.user?.id;
+    if (!viewer.authenticated || !userId) {
+      throw new UnauthorizedException({
+        statusCode: 401,
+        code: ErrorCode.UNAUTHORIZED,
+        message: '需要登录后才能查看文章列表',
+      });
+    }
+    const limit = Math.min(
+      Math.max(query.limit ?? MAX_POST_LIST_ITEMS, 1),
+      MAX_POST_LIST_ITEMS,
+    );
+    const spaceSlug = query.spaceSlug?.trim();
+    const tag = query.tag?.trim();
+
+    // 与 searchForAgent 同理：space 的归属与 slug 是两个含嵌套键的条件，各占一条 AND
+    const where: Prisma.PostWhereInput = {
+      AND: [
+        { space: { ownerId: userId } },
+        spaceSlug ? { space: { slug: spaceSlug } } : {},
+        tag ? { postTags: { some: { tag: { slug: tag } } } } : {},
+      ],
+    };
+
+    const [total, rows] = await this.prisma.$transaction([
+      this.prisma.post.count({ where }),
+      this.prisma.post.findMany({
+        where,
+        select: {
+          id: true,
+          title: true,
+          slug: true,
+          status: true,
+          visibility: true,
+          summary: true,
+          contentMd: true,
+          updatedAt: true,
+          publishedAt: true,
+          space: { select: { slug: true } },
+        },
+        // 列表页用户关心的是「最近在写什么」，与 search 同按更新时间倒序
+        orderBy: { updatedAt: 'desc' },
+        take: limit,
+      }),
+    ]);
+
+    return {
+      spaceSlug: spaceSlug || null,
+      tag: tag || null,
       total,
       items: rows.map((row) => ({
         id: row.id,

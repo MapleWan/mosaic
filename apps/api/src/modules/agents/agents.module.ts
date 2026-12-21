@@ -5,6 +5,7 @@ import { KnowledgeModule } from '../knowledge/knowledge.module.js';
 import { LlmModule } from '../llm/llm.module.js';
 import { NotesModule } from '../notes/notes.module.js';
 import { PostsModule } from '../posts/posts.module.js';
+import { SeriesModule } from '../series/series.module.js';
 import { SettingsModule } from '../settings/settings.module.js';
 import { AgentsController } from './agents.controller.js';
 import { AgentBudgetController } from './agent-budget.controller.js';
@@ -29,8 +30,11 @@ import { ProposalExecutor } from './runtime/proposal-executor.js';
  * `posts` 只被用来读「当天动过的文章」（生成每日日志的素材），
  * 走的仍然是 PostsService 里现成的归属收窄，不另开数据访问路径。
  *
- * `notes` 同理，只被用来读「当天新增或编辑过的便笺」（同样是日志素材），
+ * `notes` 同理，只被用来读「当天新增或编辑过的便笺」（同样是日志素材）与单张全文，
  * 复用 NotesService 的归属收窄。
+ *
+ * `series` 只被用来读自己空间里某个系列的目录（series.read 工具），
+ * 复用 SeriesService 的归属口径，不碰它的写接口。
  *
  * `knowledge` 只被用来把 knowledge.search 工具接到 KnowledgeSearchService，
  * 归属与权限收窄都在该服务的 SQL 内联完成，本模块不碰凭据也不碰索引写入。
@@ -38,7 +42,7 @@ import { ProposalExecutor } from './runtime/proposal-executor.js';
  * `PrismaService` 来自全局的 PrismaModule，不必在此声明。
  */
 @Module({
-  imports: [LlmModule, JournalModule, PostsModule, NotesModule, KnowledgeModule, SettingsModule, ImagesModule],
+  imports: [LlmModule, JournalModule, PostsModule, NotesModule, SeriesModule, KnowledgeModule, SettingsModule, ImagesModule],
   controllers: [AgentsController, AgentBudgetController],
   providers: [
     AgentsService,

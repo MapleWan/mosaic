@@ -3,12 +3,15 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import {
   ErrorCode,
+  MAX_SERIES_AGENT_POSTS,
   type CreateSeriesInput,
   type SeriesDetailDto,
   type SeriesDto,
+  type SeriesReadDto,
   type UpdateSeriesInput,
   type Viewer,
 } from '@maple/shared';
@@ -188,6 +191,79 @@ export class SeriesService {
     this.spaceAccess.assertWritable(existing.space, viewer);
 
     await this.prisma.series.delete({ where: { id } });
+  }
+
+  /**
+   * 智能体读某个系列（series.read 的服务层）。
+   *
+   * 与 getDetail 的分工：那边面向页面展示（经 whereFor 可见性过滤 + 完整列表项）；
+   * 这里只服务智能体，归属按 `space.ownerId` 硬收窄（同 posts.readContent 口径），
+   * 自己的草稿也在列；别人的系列与不存在同样 404，不泄露存在性。
+   */
+  async readForAgent(
+    viewer: Viewer,
+    ref: { spaceSlug: string; slug: string },
+  ): Promise<SeriesReadDto> {
+    const userId = viewer.user?.id;
+    if (!viewer.authenticated || !userId) {
+      throw new UnauthorizedException({
+        statusCode: 401,
+        code: ErrorCode.UNAUTHORIZED,
+        message: '需要登录后才能读取系列内容',
+      });
+    }
+
+    const space = await this.prisma.space.findFirst({
+      where: { slug: ref.spaceSlug, ownerId: userId },
+      select: { id: true },
+    });
+    if (!space) {
+      throw this.notFound();
+    }
+    const series = await this.prisma.series.findUnique({
+      where: { spaceId_slug: { spaceId: space.id, slug: ref.slug } },
+      select: SERIES_SUMMARY_SELECT,
+    });
+    if (!series) {
+      throw this.notFound();
+    }
+
+    // 只取自己空间里的系列，无需可见性过滤：草稿也在列，模型拿 id 后能直接 posts.read
+    const [total, rows] = await this.prisma.$transaction([
+      this.prisma.post.count({ where: { seriesId: series.id } }),
+      this.prisma.post.findMany({
+        where: { seriesId: series.id },
+        select: {
+          id: true,
+          title: true,
+          slug: true,
+          status: true,
+          seriesOrder: true,
+          publishedAt: true,
+        },
+        orderBy: [
+          { seriesOrder: { sort: 'asc', nulls: 'last' } },
+          { publishedAt: { sort: 'asc', nulls: 'last' } },
+        ],
+        take: MAX_SERIES_AGENT_POSTS,
+      }),
+    ]);
+
+    return {
+      spaceSlug: ref.spaceSlug,
+      slug: series.slug,
+      name: series.name,
+      description: series.description,
+      total,
+      items: rows.map((row) => ({
+        id: row.id,
+        title: row.title,
+        slug: row.slug,
+        status: row.status,
+        order: row.seriesOrder,
+        publishedAt: row.publishedAt ? row.publishedAt.toISOString() : null,
+      })),
+    };
   }
 
   private async assertSlugAvailable(spaceId: string, slug: string): Promise<void> {

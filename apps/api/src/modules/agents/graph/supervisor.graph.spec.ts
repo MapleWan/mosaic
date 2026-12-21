@@ -152,9 +152,14 @@ function fakeServices() {
         nextFrom: null,
       }),
       search: vi.fn().mockResolvedValue({ query: '测试', total: 1, items: [] }),
+      list: vi.fn().mockResolvedValue({ spaceSlug: 'maple', tag: null, total: 0, items: [] }),
     },
     notes: {
       listActivity: vi.fn().mockResolvedValue({ day: '2026-12-12', items: [] }),
+      read: vi.fn().mockResolvedValue({ id: 'n1', content: '便笺全文', createdAt: '2026-12-12T10:00:00.000Z', updatedAt: '2026-12-12T10:00:00.000Z' }),
+    },
+    series: {
+      read: vi.fn().mockResolvedValue({ name: '测试系列', slug: 'test-series', description: '', spaceSlug: 'maple', total: 0, items: [] }),
     },
     knowledge: {
       search: vi.fn().mockResolvedValue({ query: '测试', mode: 'keyword', degradedReason: null, items: [] }),

@@ -5,6 +5,7 @@ import type { z } from 'zod';
 import type { PrismaService } from '../../../common/prisma/prisma.service.js';
 import type { JournalService } from '../../journal/journal.service.js';
 import type { NotesService } from '../../notes/notes.service.js';
+import type { SeriesService } from '../../series/series.service.js';
 import type { KnowledgeSearchService } from '../../knowledge/knowledge-search.service.js';
 import type { PostsService } from '../../posts/posts.service.js';
 import type { AgentToolContext } from '../tools/tool-context.js';
@@ -201,8 +202,9 @@ function createHarness(seed: Array<Partial<FakeProposal>> = []) {
   const contexts = new AgentContextFactory(
     {} as unknown as JournalService,
     {} as unknown as PostsService,
-    // 提案执行器只跑写工具，notes / knowledge 那两个只读方法在这里碰不到
+    // 提案执行器只跑写工具，notes / series / knowledge 这几个只读方法在这里碰不到
     {} as unknown as NotesService,
+    {} as unknown as SeriesService,
     {} as unknown as KnowledgeSearchService,
   );
   const executor = new ProposalExecutor(
