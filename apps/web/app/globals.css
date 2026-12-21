@@ -1744,6 +1744,53 @@ body:has(.agents-shell) footer {
   display: none;
 }
 
+/* 写作页（editor-shell）：站点页脚先收掉——它本身就占着高度，
+   留着的话文档永远比视口高。 */
+body:has(.editor-shell) .site-footer {
+  display: none;
+}
+
+/* lg 起写作页恰好一屏：正文在「纸」里滚、右卡在卡里滚，文档本身不再出滚动条。
+   高度链要补齐四层（body → main → .motion-page → .editor-shell）：
+   每层都要有确定高度并允许收缩（min-height:0），否则内容会把整页撑高、
+   外层又冒出滚动条。:has 把影响范围锁在这一条路由上，不改其它页面。
+   移动端不锁：窄屏没有右卡，整页滚动才是对的形态。 */
+@media (min-width: 64rem) {
+  html:has(.editor-shell) {
+    overflow: hidden;
+  }
+
+  body:has(.editor-shell) {
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  /* main 默认 min-height:auto 会被内容撑破，显式允许它收缩；
+     同时改成纵向 flex 容器，让外壳用 flex 取高，不依赖百分比高度那条脆弱链路。 */
+  body:has(.editor-shell) main {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  /* app/template.tsx 在 main 与页面之间包了一层 .motion-page，它也在高度链里 */
+  body:has(.editor-shell) main > .motion-page {
+    display: flex;
+    flex: 1 1 0%;
+    flex-direction: column;
+    min-height: 0;
+  }
+}
+
+/* Radix Select 会在 DOM 里塞一个隐藏的原生 <select>（供表单提交用），
+   它默认 position:absolute，而页面上往往没有定位祖先，包含块就退化为初始包含块——
+   静态位置落到文档很靠下，把整页 scrollHeight 凭空撑高几十像素。
+   把它钉到视口原点：仍是 1px 且被 clip 隐藏，不影响视觉与提交行为。 */
+select[aria-hidden="true"] {
+  top: 0;
+  left: 0;
+}
+
 /* ------------------------------------------------------------------ *
  * 6. 皮肤层微调（按 data-theme 作用域，不改 shadcn 组件默认）
  *    写在 utilities 层：皮肤要能压过组件默认（rounded-full 等页面 utility

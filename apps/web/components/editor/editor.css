@@ -191,6 +191,54 @@
   background-color: color-mix(in oklch, var(--accent) 30%, transparent);
 }
 
+/* ------------------------------ 源码模式 ------------------------------ */
+
+/* 裸 textarea 融入同一张“纸”：不画边框底色，靠等宽字体 + primary 光标
+   与富文本态区分；高度随内容长高（field-sizing），撑不满时兜底 55vh
+   与 .ProseMirror 保持同一阅读节奏 */
+.md-source-editor {
+  display: block;
+  width: 100%;
+  min-height: 55vh;
+  padding: 0.5rem 0 3rem;
+  border: 0;
+  background-color: transparent;
+  color: var(--foreground);
+  caret-color: var(--primary);
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+  line-height: 1.75;
+  outline: none;
+  resize: none;
+  tab-size: 2;
+  field-sizing: content;
+}
+
+.md-source-editor::placeholder {
+  color: var(--muted-foreground);
+  opacity: 0.55;
+}
+
+.md-source-editor ::selection,
+.md-source-editor::selection {
+  background-color: color-mix(in oklch, var(--primary) 26%, transparent);
+  color: inherit;
+}
+
+/* lg 起正文改在“纸”内部滚动（editor-host 的高度链），不再需要
+   calc(28vh + 3rem) 那坨页面滚动余量；源码态 textarea 改成撑满滚动区，
+   短稿不露白、长稿由外层容器出条。
+   放在文件末尾：媒体查询不提升特异性，写在基础规则前面会被后面的同权重规则盖回去。 */
+@media (min-width: 64rem) {
+  .md-editor .ProseMirror {
+    padding-bottom: 2rem;
+  }
+
+  .md-source-editor {
+    min-height: 100%;
+  }
+}
+
 /* ------------------------------ 预览容器兜底 ------------------------------ */
 
 /* 预览复用 .prose prose-maple；46rem 由外层容器控制 */

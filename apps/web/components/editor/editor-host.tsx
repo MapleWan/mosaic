@@ -20,10 +20,12 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   ArrowLeftIcon,
   CircleAlertIcon,
+  CodeXmlIcon,
   EyeIcon,
   ImagePlusIcon,
   Loader2Icon,
   PanelRightIcon,
+  PenLineIcon,
   RotateCcwIcon,
   SaveIcon,
   SendIcon,
@@ -132,6 +134,17 @@ type Draft = {
 };
 
 type ConflictInfo = { remoteUpdatedAt: string | null };
+
+/** 正文区三态：所见即所得 / Markdown 源码 / 渲染预览 */
+type BodyMode = "rich" | "source" | "preview";
+
+const BODY_MODES: { key: BodyMode; label: string; title: string; icon: typeof EyeIcon }[] = [
+  // 不叫「富文本」：rich text 是 RTF 那一类格式，而这里是 Markdown 文档的所见即所得编辑，
+  // 用社区标准词 WYSIWYG 消除歧义，中文释义收在 title 悬浮提示里
+  { key: "rich", label: "WYSIWYG", title: "所见即所得编辑", icon: PenLineIcon },
+  { key: "source", label: "源码", title: "直接编辑 Markdown 源码", icon: CodeXmlIcon },
+  { key: "preview", label: "预览", title: "预览渲染效果", icon: EyeIcon },
+];
 
 function metaToDraft(meta: EditorMeta, contentMd: string): Draft {
   return {
@@ -255,7 +268,12 @@ export function EditorHost({ mode, space, tags, series, post }: EditorHostProps)
   const [fieldErrors, setFieldErrors] = React.useState<FieldErrors>({});
   const [pending, setPending] = React.useState<string | null>(null);
   const [uploading, setUploading] = React.useState(false);
-  const [preview, setPreview] = React.useState(false);
+  const [bodyMode, setBodyMode] = React.useState<BodyMode>("rich");
+  const preview = bodyMode === "preview";
+  const source = bodyMode === "source";
+  /** syncEditorContent 在保存/flush 闭包里跑，模式判定必须走 ref 而不是渲染态 */
+  const bodyModeRef = React.useRef(bodyMode);
+  bodyModeRef.current = bodyMode;
   const [mobileMetaOpen, setMobileMetaOpen] = React.useState(false);
   const [editorReady, setEditorReady] = React.useState(false);
   /** 待确认的离开目标：非空时悬阻断式确认弹窗 */
@@ -722,11 +740,16 @@ export function EditorHost({ mode, space, tags, series, post }: EditorHostProps)
    * 如果只读 contentRef 会丢掉最近的改动，所以任何显式提交前都必须先同步一次。
    */
   function syncEditorContent(): Draft {
-    const markdown = editorApiRef.current?.getMarkdown();
-    if (typeof markdown === "string" && markdown !== contentRef.current) {
-      contentRef.current = markdown;
-      setContentMd(markdown);
-      latestDraftRef.current = metaToDraft(metaRef.current, markdown);
+    // 源码模式下 Milkdown 实例停在旧文档（只是被隐藏），此时向它取文会把
+    // textarea 里的编辑反向覆盖掉；源码态每次输入都已走 handleContentChange
+    // 同步进 contentRef，跳过即可。
+    if (bodyModeRef.current !== "source") {
+      const markdown = editorApiRef.current?.getMarkdown();
+      if (typeof markdown === "string" && markdown !== contentRef.current) {
+        contentRef.current = markdown;
+        setContentMd(markdown);
+        latestDraftRef.current = metaToDraft(metaRef.current, markdown);
+      }
     }
     return latestDraftRef.current;
   }
@@ -1079,10 +1102,27 @@ export function EditorHost({ mode, space, tags, series, post }: EditorHostProps)
     setLeaveIntent({ href, fromHistory: false });
   }
 
-  function togglePreview() {
-    // 进入预览前把编辑器里尚未回传的防抖内容同步过来
-    if (!preview) syncEditorContent();
-    setPreview((prev) => !prev);
+  function switchBodyMode(next: BodyMode) {
+    if (next === bodyMode) return;
+    // 离开富文本前把编辑器里尚未回传的防抖内容同步过来（进预览 / 源码都吃这一口）
+    if (bodyMode === "rich") syncEditorContent();
+    // 回富文本时把源码里的改动灌回编辑器（内容一致时 setMarkdown 内部直接跳过）
+    if (next === "rich") editorApiRef.current?.setMarkdown(contentRef.current);
+    setBodyMode(next);
+  }
+
+  /** 源码 textarea 里 Tab 补两个空格，而不是把焦点丢给下一个控件 */
+  function handleSourceKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key !== "Tab" || event.metaKey || event.ctrlKey || event.altKey) return;
+    event.preventDefault();
+    const el = event.currentTarget;
+    const start = el.selectionStart;
+    const end = el.selectionEnd ?? start;
+    handleContentChange(`${el.value.slice(0, start)}  ${el.value.slice(end)}`);
+    // 受控 value 回填后浏览器会把光标顶到末尾，等这一帧渲染完再手动归位
+    window.requestAnimationFrame(() => {
+      el.selectionStart = el.selectionEnd = start + 2;
+    });
   }
 
   async function handleInsertImages(files: FileList | null) {
@@ -1380,7 +1420,12 @@ export function EditorHost({ mode, space, tags, series, post }: EditorHostProps)
   };
 
   return (
-    <div className="min-h-[calc(100dvh-4rem)]">
+    // lg 起整页改为纵向 flex：正文区在“纸”内部滚动，右卡在卡内滚动，
+    // 外层文档不再出滚动条（高度由 main → .motion-page 的 flex 链分配）
+    // editor-shell：给全局 CSS 一个钩子（整屏书写面收起站点页脚 + 锁高不外滚）
+    // lg 用 flex-1/min-h-0 而不是写死 h-[calc(100dvh-4rem)]：写死的高度与
+    // 实际分配到 main 的高度会差几个像素，反而把文档撑出一像素的溢出
+    <div className="editor-shell min-h-[calc(100dvh-4rem)] lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
       <header className="glass-bar sticky top-16 z-30 border-b border-border/60">
         <div className="mx-auto w-full max-w-page px-3 sm:px-5">
           <div className="flex min-h-12 flex-wrap items-center gap-1.5 py-1">
@@ -1426,9 +1471,9 @@ export function EditorHost({ mode, space, tags, series, post }: EditorHostProps)
               variant="ghost"
               size="icon-sm"
               aria-label="插入图片"
-              title="插入图片"
+              title="插入图片（仅 WYSIWYG 模式）"
               className="hidden sm:inline-flex"
-              disabled={!editorReady || busy || uploading || preview}
+              disabled={!editorReady || busy || uploading || bodyMode !== "rich"}
               onClick={() => fileInputRef.current?.click()}
             >
               {uploading ? (
@@ -1438,17 +1483,33 @@ export function EditorHost({ mode, space, tags, series, post }: EditorHostProps)
               )}
             </Button>
 
-            <Button
-              type="button"
-              variant={preview ? "secondary" : "ghost"}
-              size="sm"
-              aria-pressed={preview}
-              aria-label={preview ? "退出预览，回到编辑" : "预览渲染效果"}
-              onClick={togglePreview}
+            {/* 正文模式凹槽分段控件：富文本 / 源码 / 预览 三态互斥，窄屏只留图标 */}
+            <div
+              role="group"
+              aria-label="正文编辑模式"
+              className="glass-bar-inline flex items-center gap-0.5 p-1"
             >
-              <EyeIcon aria-hidden />
-              <span className="hidden md:inline">{preview ? "编辑" : "预览"}</span>
-            </Button>
+              {BODY_MODES.map((item) => {
+                const Icon = item.icon;
+                const active = bodyMode === item.key;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    aria-pressed={active}
+                    aria-label={item.label}
+                    title={item.title}
+                    data-active={active || undefined}
+                    disabled={item.key === "rich" && !editorReady}
+                    className="bar-pill !px-2 !py-1 text-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 sm:!px-2.5"
+                    onClick={() => switchBodyMode(item.key)}
+                  >
+                    <Icon className="size-3.5" aria-hidden />
+                    <span className="hidden md:inline">{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
 
             <Button
               type="button"
@@ -1491,7 +1552,7 @@ export function EditorHost({ mode, space, tags, series, post }: EditorHostProps)
               type="button"
               variant="outline"
               size="xs"
-              disabled={!editorReady || busy || uploading || preview}
+              disabled={!editorReady || busy || uploading || bodyMode !== "rich"}
               onClick={() => fileInputRef.current?.click()}
             >
               {uploading ? (
@@ -1575,11 +1636,13 @@ export function EditorHost({ mode, space, tags, series, post }: EditorHostProps)
         </div>
       )}
 
-      <div className="mx-auto flex w-full max-w-page items-start gap-6 px-3 sm:px-5">
-        <main className="mx-auto w-full min-w-0 max-w-[54rem] flex-1">
-          <div className="pb-10 pt-6 sm:pt-8">
+      {/* 行高 = 视口剩余：min-h-0 让「纸」保持视口高度（正文在纸内滚动），
+          右卡也各自内部滚动，于是整页文档不再溢出，外层滚动条彻底不出现 */}
+      <div className="mx-auto flex w-full max-w-page items-start gap-6 px-3 sm:px-5 lg:min-h-0 lg:flex-1 lg:items-stretch">
+        <main className="mx-auto w-full min-w-0 max-w-[54rem] flex-1 lg:flex lg:min-h-0 lg:flex-col">
+          <div className="pb-10 pt-6 sm:pt-8 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col lg:pb-0">
             {/* 一张连续的“纸”：标题与正文同处一个书写面，避免标题浮在纸外、正文单独成框的割裂感 */}
-            <div className="editor-surface px-5 py-6 transition-colors duration-[var(--motion-standard)] ease-[var(--ease-maple)] focus-within:border-primary/40 sm:px-8 sm:py-8">
+            <div className="editor-surface px-5 py-6 transition-colors duration-[var(--motion-standard)] ease-[var(--ease-maple)] focus-within:border-primary/40 sm:px-8 sm:py-8 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
               <label htmlFor="post-title-input" className="sr-only">
                 文章标题
               </label>
@@ -1609,8 +1672,18 @@ export function EditorHost({ mode, space, tags, series, post }: EditorHostProps)
                 className="mt-4 h-px bg-gradient-to-r from-transparent via-border to-transparent"
               />
 
-              <div className="mt-4">
-                <div className={preview ? "hidden" : "block"}>
+              {/* lg 起正文在纸内部滚动（三种模式共用这一个滚动容器）；
+                  短稿时点击编辑器下方的空白区也能聚焦 */}
+              <div
+                className="mt-4 lg:min-h-0 lg:flex-1 lg:overflow-y-auto"
+                onClick={(event) => {
+                  if (event.target === event.currentTarget && bodyMode === "rich") {
+                    editorApiRef.current?.focus();
+                  }
+                }}
+              >
+                {/* 编辑器常驻只隐藏：与预览态同一策略，保留 ProseMirror 实例与 undo 历史 */}
+                <div className={bodyMode === "rich" ? "block" : "hidden"}>
                   <MilkdownEditor
                     initialMarkdown={post?.contentMd ?? ""}
                     spaceId={space.id}
@@ -1621,13 +1694,30 @@ export function EditorHost({ mode, space, tags, series, post }: EditorHostProps)
                   />
                 </div>
 
+                {source && (
+                  <textarea
+                    value={contentMd}
+                    aria-label="Markdown 源码编辑"
+                    placeholder="直接书写 Markdown 源码…"
+                    spellCheck={false}
+                    onChange={(event) => handleContentChange(event.target.value)}
+                    onKeyDown={handleSourceKeyDown}
+                    className="md-source-editor"
+                  />
+                )}
+
                 {preview && <MarkdownPreview content={contentMd} />}
               </div>
             </div>
           </div>
         </main>
 
-        <aside className="hidden w-80 shrink-0 lg:block">
+        {/* 右卡自己滚动：内容再长也只在卡内滚，不去撑高文档。
+            min-h-0 是必需的——flex 项默认 min-height:auto 会被内容顶开，
+            overflow-y-auto 一旦成立它才自动归零，从而接受 stretch 给的行高。
+            overflow-x-clip：overflow-y:auto 会把 overflow-x 从 visible 算成 auto，
+            用 clip 避免多出一条横向滚动条。 */}
+        <aside className="hidden w-80 shrink-0 lg:block lg:min-h-0 lg:overflow-y-auto lg:overflow-x-clip lg:pr-2">
           <div className="py-4">
             <MetaPanel idPrefix="desktop" {...metaPanelProps} />
           </div>

@@ -854,7 +854,7 @@ export function AgentChat({
               // 截图/图片文件粘贴：不拦默认行为，纯文字粘贴照旧
               if (event.clipboardData.files.length > 0) intakeFiles(event.clipboardData.files);
             }}
-            placeholder="问点什么…"
+            placeholder="问点什么，或敲 @ 引用文章、日志、待办"
             aria-label="给智能体的消息"
             className={cn(
               "max-h-56 min-h-11 resize-none border-0 bg-transparent px-3.5 pt-2.5 pb-1 shadow-none field-sizing-content",
