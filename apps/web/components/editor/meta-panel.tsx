@@ -51,6 +51,8 @@ import { cn } from "@/lib/utils";
 import { CoverPicker } from "./cover-picker";
 import { TagInput } from "./tag-input";
 import type {
+  AiMetadataCandidate,
+  AiMetadataState,
   AiSummaryState,
   EditorMeta,
   EditorMode,
@@ -166,6 +168,102 @@ function SummarySuggestionCard(options: {
   );
 }
 
+/**
+ * AI 别名建议卡（只在 phase === "ready" 时渲染）。
+ *
+ * 与摘要建议卡同构：展示候选 + 采纳/换一个/忽略，采纳才写 meta.slug。
+ */
+function SlugSuggestionCard(options: {
+  state: AiMetadataCandidate;
+  onAccept: (slug: string) => void;
+  onRegenerate: () => void;
+  onDismiss: () => void;
+}) {
+  const { state, onAccept, onRegenerate, onDismiss } = options;
+  return (
+    <div className="editor-surface space-y-2 rounded-md border-primary/30 bg-primary/5 p-2.5">
+      <p className="text-[0.65rem] tracking-wide text-muted-foreground uppercase">
+        AI 建议 · by {state.model.displayName}
+      </p>
+      <p className="font-mono text-xs break-all text-foreground">{state.slug}</p>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Button type="button" size="xs" className="h-6" onClick={() => onAccept(state.slug)}>
+          采纳
+        </Button>
+        <Button type="button" variant="outline" size="xs" className="h-6" onClick={onRegenerate}>
+          换一个
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="xs"
+          className="h-6 text-muted-foreground hover:text-foreground"
+          onClick={onDismiss}
+        >
+          忽略
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * AI 标签建议卡（只在 phase === "ready" 时渲染）。
+ *
+ * 标签给的是一组候选而不是单一答案：点单个 chip 只加那一个，「全部采纳」一次性合并。
+ * 与 TagInput 自己的候选 chip 区分开——这里带 AI 标记，风格上用实心描边。
+ */
+function TagSuggestionCard(options: {
+  state: AiMetadataCandidate;
+  onAccept: (names: string[]) => void;
+  onRegenerate: () => void;
+  onDismiss: () => void;
+}) {
+  const { state, onAccept, onRegenerate, onDismiss } = options;
+  if (state.tags.length === 0) return null;
+  return (
+    <div className="editor-surface space-y-2 rounded-md border-primary/30 bg-primary/5 p-2.5">
+      <p className="text-[0.65rem] tracking-wide text-muted-foreground uppercase">
+        AI 建议 · by {state.model.displayName}
+      </p>
+      <div className="flex flex-wrap gap-1">
+        {state.tags.map((tag) => (
+          <button
+            key={tag}
+            type="button"
+            onClick={() => onAccept([tag])}
+            className="rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 text-xs text-foreground transition-colors hover:bg-primary/20 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          >
+            + {tag}
+          </button>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Button
+          type="button"
+          size="xs"
+          className="h-6"
+          onClick={() => onAccept(state.tags)}
+        >
+          全部采纳
+        </Button>
+        <Button type="button" variant="outline" size="xs" className="h-6" onClick={onRegenerate}>
+          换一个
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="xs"
+          className="h-6 text-muted-foreground hover:text-foreground"
+          onClick={onDismiss}
+        >
+          忽略
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export type MetaPanelProps = {
   /** 桌面与 Sheet 双实例，用它保证 label/input id 唯一 */
   idPrefix: string;
@@ -208,6 +306,15 @@ export type MetaPanelProps = {
   onRunAiSummary: (mode: "first" | "another") => void;
   onAcceptAiSummary: (candidate: string) => void;
   onDismissAiSummary: () => void;
+  /** AI 别名 / 标签建议卡状态 */
+  aiMetadata: AiMetadataState;
+  /** 发起一次别名 / 标签生成；mode 为 another 时要求换角度重出，origin 决定提示显示位置 */
+  onRunAiMetadata: (mode: "first" | "another", origin: "slug" | "tags") => void;
+  /** 采纳 AI 建议的别名 */
+  onAcceptAiSlug: (slug: string) => void;
+  /** 采纳 AI 建议的标签（可只采纳其中一个） */
+  onAcceptAiTags: (names: string[]) => void;
+  onDismissAiMetadata: () => void;
 };
 
 function saveStateText(state: SaveState, mode: EditorMode): string {
@@ -260,6 +367,11 @@ export function MetaPanel(props: MetaPanelProps) {
     onRunAiSummary,
     onAcceptAiSummary,
     onDismissAiSummary,
+    aiMetadata,
+    onRunAiMetadata,
+    onAcceptAiSlug,
+    onAcceptAiTags,
+    onDismissAiMetadata,
   } = props;
 
   const busy = pending !== null;
@@ -500,7 +612,29 @@ export function MetaPanel(props: MetaPanelProps) {
         <h3 className="text-xs font-semibold tracking-wide text-muted-foreground">文章信息</h3>
 
         <div className="space-y-1.5">
-          <Label htmlFor={slugId}>URL 别名</Label>
+          <div className="flex items-center justify-between gap-2">
+            <Label htmlFor={slugId}>URL 别名</Label>
+            {aiSummaryEnabled && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                className="h-6 gap-1 px-1.5 text-xs font-normal text-muted-foreground hover:text-foreground"
+                disabled={busy || (aiMetadata.phase === "loading" && aiMetadata.origin === "slug")}
+                title="根据标题与正文生成英文别名与分类标签"
+                onClick={() =>
+                  onRunAiMetadata(aiMetadata.result ? "another" : "first", "slug")
+                }
+              >
+                {aiMetadata.phase === "loading" && aiMetadata.origin === "slug" ? (
+                  <Loader2Icon className="size-3 animate-spin" aria-hidden />
+                ) : (
+                  <SparklesIcon className="size-3" aria-hidden />
+                )}
+                用 AI 生成
+              </Button>
+            )}
+          </div>
           <Input
             id={slugId}
             value={meta.slug}
@@ -520,6 +654,19 @@ export function MetaPanel(props: MetaPanelProps) {
           {fieldErrors.slug && (
             <p className="text-xs text-destructive" role="alert">
               {fieldErrors.slug}
+            </p>
+          )}
+          {aiMetadata.result && (
+            <SlugSuggestionCard
+              state={aiMetadata.result}
+              onAccept={onAcceptAiSlug}
+              onRegenerate={() => onRunAiMetadata("another", "slug")}
+              onDismiss={onDismissAiMetadata}
+            />
+          )}
+          {aiMetadata.phase === "error" && aiMetadata.origin === "slug" && (
+            <p className="text-xs text-destructive" role="alert">
+              {aiMetadata.message}
             </p>
           )}
         </div>
@@ -672,7 +819,29 @@ export function MetaPanel(props: MetaPanelProps) {
         )}
 
         <div className="space-y-1.5">
-          <Label htmlFor={tagsId}>标签</Label>
+          <div className="flex items-center justify-between gap-2">
+            <Label htmlFor={tagsId}>标签</Label>
+            {aiSummaryEnabled && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                className="h-6 gap-1 px-1.5 text-xs font-normal text-muted-foreground hover:text-foreground"
+                disabled={busy || (aiMetadata.phase === "loading" && aiMetadata.origin === "tags")}
+                title="根据标题与正文生成分类标签"
+                onClick={() =>
+                  onRunAiMetadata(aiMetadata.result ? "another" : "first", "tags")
+                }
+              >
+                {aiMetadata.phase === "loading" && aiMetadata.origin === "tags" ? (
+                  <Loader2Icon className="size-3 animate-spin" aria-hidden />
+                ) : (
+                  <SparklesIcon className="size-3" aria-hidden />
+                )}
+                用 AI 生成
+              </Button>
+            )}
+          </div>
           <TagInput
             id={tagsId}
             value={meta.tagNames}
@@ -681,6 +850,19 @@ export function MetaPanel(props: MetaPanelProps) {
             error={fieldErrors.tagNames}
             onChange={(tagNames) => onMetaChange({ tagNames })}
           />
+          {aiMetadata.result && (
+            <TagSuggestionCard
+              state={aiMetadata.result}
+              onAccept={onAcceptAiTags}
+              onRegenerate={() => onRunAiMetadata("another", "tags")}
+              onDismiss={onDismissAiMetadata}
+            />
+          )}
+          {aiMetadata.phase === "error" && aiMetadata.origin === "tags" && (
+            <p className="text-xs text-destructive" role="alert">
+              {aiMetadata.message}
+            </p>
+          )}
         </div>
 
         <fieldset className="space-y-1.5">

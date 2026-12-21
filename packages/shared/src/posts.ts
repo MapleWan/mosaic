@@ -365,3 +365,55 @@ export const SummarizePostResultDtoSchema = z.object({
   }),
 });
 export type SummarizePostResultDto = z.infer<typeof SummarizePostResultDtoSchema>;
+
+// ---------------------------------------------------------------------------
+// AI 辅助写作 · URL 别名 + 标签生成
+// ---------------------------------------------------------------------------
+
+/**
+ * 生成别名与标签时提交的正文上限。
+ *
+ * 比摘要生成小一个量级：别名与标签只需要「文章讲什么」这一层信息，
+ * 传全文对模型是浪费，对小窗口模型（qwen-max 32k）更可能挤爆预算。
+ */
+export const MAX_AI_METADATA_INPUT_CHARS = 16_000;
+/** 一次最多返回多少个标签 */
+export const MAX_AI_METADATA_TAGS = 6;
+/** 单个标签名长度上限，与 CreatePostInputSchema.tagNames 对齐 */
+export const MAX_AI_METADATA_TAG_LENGTH = 50;
+
+/**
+ * 编辑器「用 AI 生成」提交给别名/标签端点的载荷。
+ *
+ * 与摘要一样直接用当前编辑器内容，不要求先保存；服务端只鉴权 + 调模型，不落库。
+ */
+export const AiMetadataInputSchema = z.object({
+  title: z.string().min(1).max(200),
+  /** 当前编辑区正文；为空时只依据标题生成 */
+  contentMd: z.string().max(MAX_AI_METADATA_INPUT_CHARS),
+  /** 当前空间已有标签名：提示模型优先复用，避免标签碎片化 */
+  existingTags: z
+    .array(z.string().min(1).max(MAX_AI_METADATA_TAG_LENGTH))
+    .max(100)
+    .optional(),
+  /** 省略 = 用当前用户 isDefault 的模型；无默认时后端 503 */
+  modelConfigId: z.string().min(1).optional(),
+});
+export type AiMetadataInput = z.infer<typeof AiMetadataInputSchema>;
+
+/**
+ * 别名与标签的候选结果。
+ *
+ * slug 已在服务端归一化为 SlugSchema 合法的形态（小写字母数字 + 单连字符）；
+ * 空间内重名由保存路径的服务端逻辑追加后缀，这里不做唯一性判断。
+ */
+export const AiMetadataResultDtoSchema = z.object({
+  slug: SlugSchema,
+  tags: z.array(z.string().min(1).max(MAX_AI_METADATA_TAG_LENGTH)).max(MAX_AI_METADATA_TAGS),
+  model: z.object({
+    id: z.string(),
+    displayName: z.string(),
+    provider: z.string(),
+  }),
+});
+export type AiMetadataResultDto = z.infer<typeof AiMetadataResultDtoSchema>;

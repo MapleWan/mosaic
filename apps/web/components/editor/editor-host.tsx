@@ -38,7 +38,7 @@ import type {
   UpdatePostInput,
   Visibility,
 } from "@maple/shared";
-import { LLM_PROVIDER_PRESETS, MAX_AI_SUMMARIZE_INPUT_CHARS } from "@maple/shared";
+import { LLM_PROVIDER_PRESETS, MAX_AI_METADATA_INPUT_CHARS, MAX_AI_SUMMARIZE_INPUT_CHARS } from "@maple/shared";
 
 import {
   AlertDialog,
@@ -74,7 +74,7 @@ import {
   updatePost,
 } from "@/lib/api/editor";
 import { listLlmModelConfigs } from "@/lib/api/llm-model-configs";
-import { summarizePost } from "@/lib/api/ai-writing";
+import { summarizePost, suggestPostMetadata } from "@/lib/api/ai-writing";
 import { formatDateTime } from "@/lib/format";
 import { slugCandidateFromTitle } from "@/lib/slug";
 import { cn } from "@/lib/utils";
@@ -82,6 +82,8 @@ import { cn } from "@/lib/utils";
 import { MarkdownPreview } from "./markdown-preview";
 import { MetaPanel } from "./meta-panel";
 import type {
+  AiMetadataCandidate,
+  AiMetadataState,
   AiSummaryState,
   EditorApi,
   EditorMeta,
@@ -295,10 +297,20 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
   const [leaveIntent, setLeaveIntent] = React.useState<LeaveIntent | null>(null);
   /** AI 摘要建议卡状态；提升到 host 因为面板有桌面 + Sheet 双实例 */
   const [aiSummary, setAiSummary] = React.useState<AiSummaryState>({ phase: "idle" });
+  /** AI 别名/标签建议卡状态；同样提升到 host（面板双实例共享一份） */
+  const [aiMetadata, setAiMetadata] = React.useState<AiMetadataState>({
+    result: null,
+    phase: "idle",
+    origin: "slug",
+  });
   /** 当前用户至少配了一个可用模型（内置供应商需 hasApiKey，自建可无 Key），否则不渲染 AI 按钮 */
   const [aiSummaryEnabled, setAiSummaryEnabled] = React.useState(false);
   /** 并发护栏：上一次 invoke 没回时屏蔽后面点击，避免建议卡中间被改写 */
   const aiSummaryInFlightRef = React.useRef(false);
+  /** AI 元信息请求的并发护栏，同上 */
+  const aiMetadataInFlightRef = React.useRef(false);
+  /** 上一版候选的 ref：异步回调里读 state 会拿到发起时的快照，用 ref 避免丢失 */
+  const aiMetadataResultRef = React.useRef<AiMetadataCandidate | null>(null);
 
   const metaRef = React.useRef(initialMeta);
   const contentRef = React.useRef(post?.contentMd ?? "");
@@ -341,6 +353,12 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
   /** 建议卡状态机：phase 与内容一起写，避免 loading → ready 中间看到旧 candidate */
   function updateAiSummary(next: AiSummaryState) {
     setAiSummary(next);
+  }
+
+  /** AI 元信息建议卡状态机，与摘要建议卡同构 */
+  function updateAiMetadata(next: AiMetadataState) {
+    aiMetadataResultRef.current = next.result;
+    setAiMetadata(next);
   }
 
   function markDirty() {
@@ -747,6 +765,99 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
 
   function dismissAiSummary() {
     updateAiSummary({ phase: "idle" });
+  }
+
+  /* ------------------------- AI 别名 / 标签建议卡 ------------------------- */
+
+  /**
+   * 调一次别名/标签端点。
+   *
+   * - 内容来自当前编辑区（syncEditorContent），而不是已落库的正文：自动保存有 1.5s 防抖，
+   *   用户点按钮时很可能还有新输入未 flush，拉库会拿到旧正文；
+   * - 带上当前空间的已有标签名，让模型优先复用而不是造一堆近义标签；
+   * - mode === "another" 时往 contentMd 头部塞一个 HTML 注释作为重写提示，
+   *   不改后端 schema；服务端会把它当普通文本喂给模型；
+   * - 候选结果与请求状态分开存：重新生成时上一版候选仍留在面板里，不会整张卡消失。
+   */
+  async function runAiMetadata(mode: "first" | "another", origin: "slug" | "tags") {
+    if (aiMetadataInFlightRef.current) return;
+    const draft = syncEditorContent();
+    const title = draft.title.trim();
+    if (!title) {
+      updateAiMetadata({
+        result: aiMetadataResultRef.current,
+        phase: "error",
+        origin,
+        message: "先写个标题，AI 才能判断文章主题",
+      });
+      return;
+    }
+    const hint =
+      mode === "another"
+        ? "<!-- 上一版别名与标签不满意，请换一个角度：别名侧重另一个关键词，标签换成不同维度的分类。 -->\n"
+        : "";
+    const body = draft.contentMd.slice(0, MAX_AI_METADATA_INPUT_CHARS);
+
+    aiMetadataInFlightRef.current = true;
+    updateAiMetadata({ result: aiMetadataResultRef.current, phase: "loading", origin });
+    try {
+      const dto = await suggestPostMetadata({
+        title,
+        contentMd: hint + body,
+        existingTags: spaceTags.map((tag) => tag.name),
+      });
+      updateAiMetadata({
+        result: { slug: dto.slug, tags: dto.tags, model: dto.model },
+        phase: "ready",
+        origin,
+      });
+    } catch (error) {
+      let message = toErrorMessage(error, "生成失败，稍后重试");
+      if (error instanceof ApiClientError && error.status === 503) {
+        message = "还没有配 AI 模型，去「设置 → AI 模型」加一个就能用";
+      } else if (error instanceof ApiClientError && error.status === 429) {
+        message = "生成太频繁，稍后再试";
+      }
+      updateAiMetadata({ result: aiMetadataResultRef.current, phase: "error", origin, message });
+    } finally {
+      aiMetadataInFlightRef.current = false;
+    }
+  }
+
+  /**
+   * 采纳 AI 建议的别名：写 meta.slug，走既有结构字段自动保存。
+   *
+   * 服务端已把 slug 归一化成合法形态，但空间内是否重名要等保存时才知道
+   * （服务端会自动追加 -2 / -3），所以这里不做本地查重。
+   */
+  function acceptAiSlug(slug: string) {
+    handleMetaChange({ slug });
+    toast.success("已采纳 AI 生成的 URL 别名");
+  }
+
+  /**
+   * 采纳 AI 建议的标签：合并进已有标签，不覆盖用户自己选的那几个。
+   * 同名去重，空名丢弃。
+   */
+  function acceptAiTags(names: string[]) {
+    const current = metaRef.current.tagNames;
+    const merged = [...current];
+    for (const name of names) {
+      const trimmed = name.trim();
+      if (!trimmed) continue;
+      if (merged.includes(trimmed)) continue;
+      merged.push(trimmed);
+    }
+    if (merged.length === current.length) {
+      toast.info("建议的标签已经在列表里了");
+      return;
+    }
+    handleMetaChange({ tagNames: merged });
+    toast.success("已采纳 AI 生成的标签");
+  }
+
+  function dismissAiMetadata() {
+    updateAiMetadata({ result: null, phase: "idle", origin: "slug" });
   }
 
   /**
@@ -1546,6 +1657,13 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
     onRunAiSummary: (mode: "first" | "another") => void runAiSummary(mode),
     onAcceptAiSummary: acceptAiSummary,
     onDismissAiSummary: dismissAiSummary,
+    // AI 别名 / 标签
+    aiMetadata,
+    onRunAiMetadata: (mode: "first" | "another", origin: "slug" | "tags") =>
+      void runAiMetadata(mode, origin),
+    onAcceptAiSlug: acceptAiSlug,
+    onAcceptAiTags: acceptAiTags,
+    onDismissAiMetadata: dismissAiMetadata,
   };
 
   return (

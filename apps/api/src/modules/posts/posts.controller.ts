@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import {
+  AiMetadataInputSchema,
   AssignSeriesInputSchema,
   AutosaveInputSchema,
   CreatePostInputSchema,
@@ -23,6 +24,8 @@ import {
   SummarizePostInputSchema,
   UpdatePostInputSchema,
   VisibilityInputSchema,
+  type AiMetadataInput,
+  type AiMetadataResultDto,
   type AssignSeriesInput,
   type AssignSeriesResultDto,
   type AutosaveInput,
@@ -218,5 +221,24 @@ export class PostsController {
     // 本轮不接客户端断连（ViewerRequest 无 abortSignal），仅靠服务端 30s 超时收口；
     // 真需要时可以在 controller 里包一个 AbortController + res.on('close')。
     return this.aiWriting.summarize(viewer, input);
+  }
+
+  /**
+   * AI 生成 URL 别名与标签候选。
+   *
+   * 与 summarize 同构：前端提交当前编辑区内容，服务端不拉库、不落库、不写审计，
+   * 只回候选值；采纳与否由用户在编辑器里决定。
+   *
+   * 不挂 AgentsEnabledGuard：这是编辑器内置辅助，不是多智能体平台的一部分。
+   */
+  @Post('ai-metadata')
+  @UseGuards(SessionGuard)
+  @HttpCode(200)
+  @Throttle({ default: { limit: 6, ttl: 60_000 } })
+  aiMetadata(
+    @Body(new ZodValidationPipe(AiMetadataInputSchema)) input: AiMetadataInput,
+    @CurrentViewer() viewer: Viewer,
+  ): Promise<AiMetadataResultDto> {
+    return this.aiWriting.suggestMetadata(viewer, input);
   }
 }

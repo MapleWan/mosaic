@@ -1,7 +1,7 @@
 /**
  * 写作页内部共享类型（client 组件之间传递，不进入 RSC 边界）。
  */
-import type { SummarizePostResultDto, Visibility } from "@maple/shared";
+import type { AiMetadataResultDto, SummarizePostResultDto, Visibility } from "@maple/shared";
 
 export type EditorMode = "create" | "edit";
 
@@ -92,3 +92,35 @@ export type AiSummaryState =
   | { phase: "loading" }
   | { phase: "ready"; candidate: string; model: SummarizePostResultDto["model"] }
   | { phase: "error"; message: string };
+
+/**
+ * AI 别名 / 标签候选。
+ *
+ * 一次请求同时产出别名与标签两个建议，所以这两个字段总是一起出现、一起更新。
+ */
+export type AiMetadataCandidate = {
+  slug: string;
+  tags: string[];
+  model: AiMetadataResultDto["model"];
+};
+
+/**
+ * AI 别名 / 标签建议的本地状态。
+ *
+ * 与 AiSummaryState 同构，但拆成「结果」与「状态」两部分：
+ * 候选结果与请求状态分开后，「换一个」重新生成时上一版建议仍能留在面板里，
+ * 不会在转圈的那一瞬间整张卡消失。
+ *
+ * 面板双实例（桌面 + 移动端 Sheet）共享这份状态，因此采纳动作必须经由
+ * editor-host 写回 meta，不能在面板内部自己改。
+ */
+export type AiMetadataState = {
+  /** 最近一次拿到的候选；还没生成过时为 null */
+  result: AiMetadataCandidate | null;
+  /** 当前请求状态 */
+  phase: "idle" | "loading" | "ready" | "error";
+  /** 本次请求从哪个入口发起（别名 / 标签），决定 loading 与错误提示显示在哪个字段旁 */
+  origin: "slug" | "tags";
+  /** phase === "error" 时的提示文案 */
+  message?: string;
+};
