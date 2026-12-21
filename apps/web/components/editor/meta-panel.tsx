@@ -54,6 +54,7 @@ import type {
   AiSummaryState,
   EditorMeta,
   EditorMode,
+  EditorSpace,
   EditorStatus,
   FieldErrors,
   SaveState,
@@ -179,6 +180,12 @@ export type MetaPanelProps = {
   meta: EditorMeta;
   tags: TagDto[];
   series: SeriesDto[];
+  /** 可切换的保存空间（自己的全部空间，含私密） */
+  spaces?: EditorSpace[];
+  /** 当前生效的保存空间 id */
+  activeSpaceId?: string;
+  /** 请求切换保存空间：已发布文章由宿主弹二次确认后执行 */
+  onRequestSpaceChange?: (targetSpaceId: string) => void;
   /** 重新拉取首屏数据：在「设置 · 系列管理」新建系列后，用它把新系列灌进下拉 */
   onRefreshSeries?: () => void;
   saveState: SaveState;
@@ -231,6 +238,9 @@ export function MetaPanel(props: MetaPanelProps) {
     meta,
     tags,
     series,
+    spaces,
+    activeSpaceId,
+    onRequestSpaceChange,
     onRefreshSeries,
     saveState,
     slugDirty,
@@ -262,6 +272,7 @@ export function MetaPanel(props: MetaPanelProps) {
   const slugId = `${idPrefix}-slug`;
   const summaryId = `${idPrefix}-summary`;
   const coverId = `${idPrefix}-cover`;
+  const spaceSelectId = `${idPrefix}-space`;
   const seriesId = `${idPrefix}-series`;
   const orderId = `${idPrefix}-order`;
   const tagsId = `${idPrefix}-tags`;
@@ -455,6 +466,34 @@ export function MetaPanel(props: MetaPanelProps) {
           )}
         </div>
       </section>
+
+      {/* ----------------------------- 保存空间 ----------------------------- */}
+      {spaces && spaces.length > 1 && (
+        <section className="editor-surface space-y-2 p-3.5" aria-label="保存空间">
+          <h3 className="text-xs font-semibold tracking-wide text-muted-foreground">保存空间</h3>
+          <Select
+            value={activeSpaceId ?? ""}
+            disabled={busy}
+            onValueChange={(value) => onRequestSpaceChange?.(value)}
+          >
+            <SelectTrigger id={spaceSelectId} className="w-full">
+              <SelectValue placeholder="选择空间" />
+            </SelectTrigger>
+            <SelectContent>
+              {spaces.map((item) => (
+                <SelectItem key={item.id} value={item.id}>
+                  {item.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="text-[0.7rem] leading-relaxed text-muted-foreground">
+            {mode === "edit"
+              ? "换空间等于把文章迁移过去：原空间的地址失效，系列归属清空，标签按名字在新空间重建，分享链接仍可用。"
+              : "选好后文章会保存到这个空间；系列与标签都按该空间取值。"}
+          </p>
+        </section>
+      )}
 
       {/* ----------------------------- 文章信息 ----------------------------- */}
       <section className="editor-surface space-y-3.5 p-3.5" aria-label="文章信息">

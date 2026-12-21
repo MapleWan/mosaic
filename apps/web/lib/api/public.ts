@@ -129,6 +129,15 @@ export function getSpace(slug: string): Promise<SpaceDto> {
   return apiGet<SpaceDto>(`/spaces/${encodeURIComponent(slug)}`);
 }
 
+/**
+ * 自己的空间列表（含私密）：写作页「切换保存空间」的候选来源。
+ *
+ * 失败降级为空数组：只是少几个候选项，不该让整个写作页打不开。
+ */
+export const getMySpacesSafe = cache(async (): Promise<SpaceDto[]> => {
+  return fallback(apiGet<SpaceDto[]>("/spaces?mine=true"), []);
+});
+
 /* --------------------------------- 文章 --------------------------------- */
 
 export type PostListParams = {

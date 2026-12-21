@@ -5,7 +5,7 @@ import { EditorHost } from "@/components/editor/editor-host";
 import type { EditorPostSnapshot } from "@/components/editor/types";
 import { PageError } from "@/components/layout/page-error";
 import { requireEditAccess } from "@/lib/api/admin";
-import { attempt, getPost, getSeries, getSpace, getTags } from "@/lib/api/public";
+import { attempt, getMySpacesSafe, getPost, getSeries, getSpace, getTags } from "@/lib/api/public";
 
 type EditPostPageProps = {
   params: Promise<{ space: string; slug: string }>;
@@ -40,11 +40,12 @@ export default async function EditPostPage({ params }: EditPostPageProps) {
     );
   }
 
-  const [spaceResult, postResult, tagsResult, seriesResult] = await Promise.all([
+  const [spaceResult, postResult, tagsResult, seriesResult, mySpaces] = await Promise.all([
     attempt(getSpace(spaceSlug)),
     attempt(getPost(spaceSlug, slug)),
     attempt(getTags(spaceSlug)),
     attempt(getSeries(spaceSlug)),
+    getMySpacesSafe(),
   ]);
 
   if (!spaceResult.ok) {
@@ -123,6 +124,8 @@ export default async function EditPostPage({ params }: EditPostPageProps) {
         name: space.name,
         visibility: space.visibility,
       }}
+      // 可切换的保存空间：自己的全部空间（含私密），切换即把文章迁移过去
+      spaces={mySpaces}
       tags={tagsResult.ok ? tagsResult.data.items : []}
       series={series}
       post={snapshot}

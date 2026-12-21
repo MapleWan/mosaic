@@ -139,6 +139,22 @@ export const VisibilityInputSchema = z.object({
 });
 export type VisibilityInput = z.infer<typeof VisibilityInputSchema>;
 
+/**
+ * 把文章迁移到另一个空间。
+ *
+ * 迁移的连带影响由服务端统一处理，前端只表达「搬到哪去」：
+ * - slug 在空间内唯一（@@unique([spaceId, slug])），目标空间已有同名文章时重新分配；
+ * - 系列属于空间，迁移后原系列归属失效；
+ * - 标签按名字在目标空间重建（同名的复用目标空间已有标签）；
+ * - 封面图跟随文章换空间（图片库按空间筛选，匿名可读性也跟着空间走）。
+ *
+ * 分享链接与文章解绑（ShareLink 关联 postId），迁移后仍然可用。
+ */
+export const MovePostToSpaceInputSchema = z.object({
+  targetSpaceId: z.string().min(1),
+});
+export type MovePostToSpaceInput = z.infer<typeof MovePostToSpaceInputSchema>;
+
 /** 单次批量归集系列的文章数上限（与列表 pageSize 上限对齐） */
 export const MAX_BULK_SERIES_IDS = 50;
 

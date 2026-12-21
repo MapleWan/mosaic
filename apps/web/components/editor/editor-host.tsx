@@ -66,6 +66,9 @@ import {
   extractFieldErrors,
   fetchPost,
   imageSrc,
+  listSpaceSeries,
+  listSpaceTags,
+  movePostToSpace,
   readConflictUpdatedAt,
   setPostVisibility,
   updatePost,
@@ -84,6 +87,7 @@ import type {
   EditorMeta,
   EditorMode,
   EditorPostSnapshot,
+  EditorSpace,
   EditorStatus,
   FieldErrors,
   SaveState,
@@ -230,16 +234,27 @@ function resolveSubmitSlug(draft: Draft): string | undefined {
 
 export type EditorHostProps = {
   mode: EditorMode;
-  space: { id: string; slug: string; name: string; visibility: Visibility };
+  /** 当前所在空间 */
+  space: EditorSpace;
+  /** 自己的全部空间（含私密）：写作页可切换保存空间 */
+  spaces: EditorSpace[];
   tags: TagDto[];
   series: SeriesDto[];
   /** edit 模式必传：服务端文章快照 */
   post?: EditorPostSnapshot;
 };
 
-export function EditorHost({ mode, space, tags, series, post }: EditorHostProps) {
+export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHostProps) {
   const router = useRouter();
   const pathname = usePathname();
+
+  /** 当前生效的保存空间：新建时决定落到哪，编辑时随迁移切换 */
+  const [activeSpace, setActiveSpace] = React.useState<EditorSpace>(space);
+  /** 当前空间的标签 / 系列：切换保存空间后按需重拉 */
+  const [spaceTags, setSpaceTags] = React.useState<TagDto[]>(tags);
+  const [spaceSeries, setSpaceSeries] = React.useState<SeriesDto[]>(series);
+  /** 待确认的迁移目标（非空时弹二次确认） */
+  const [pendingSpace, setPendingSpace] = React.useState<EditorSpace | null>(null);
 
   const initialMeta = React.useMemo<EditorMeta>(
     () => ({
@@ -496,7 +511,7 @@ export function EditorHost({ mode, space, tags, series, post }: EditorHostProps)
     if (!postId || !slug) return true;
 
     try {
-      const remote = await fetchPost(space.slug, slug);
+      const remote = await fetchPost(activeSpace.slug, slug);
       if (remote.id === postId && remote.updatedAt !== baseUpdatedAtRef.current) {
         updateConflict({ remoteUpdatedAt: remote.updatedAt });
         updateSaveState({ phase: "conflict" });
@@ -813,7 +828,7 @@ export function EditorHost({ mode, space, tags, series, post }: EditorHostProps)
 
       toast.success("已保存");
       if (dto.slug !== previousSlug) {
-        router.replace(`/${space.slug}/posts/${dto.slug}/edit`);
+        router.replace(`/${activeSpace.slug}/posts/${dto.slug}/edit`);
       }
     } catch (error) {
       handleSaveError(error);
@@ -831,7 +846,7 @@ export function EditorHost({ mode, space, tags, series, post }: EditorHostProps)
     setPending(publishNow ? "publish" : "create");
 
     try {
-      const dto = await createPost(space.slug, {
+      const dto = await createPost(activeSpace.slug, {
         title: draft.title.trim(),
         slug: resolveSubmitSlug(draft),
         summary: draft.summary,
@@ -859,7 +874,7 @@ export function EditorHost({ mode, space, tags, series, post }: EditorHostProps)
       setSlugDirty(false);
       markSaved(dto.updatedAt, submitted);
       toast.success(publishNow ? "已发布" : "草稿已创建");
-      router.replace(`/${space.slug}/posts/${dto.slug}/edit`);
+      router.replace(`/${activeSpace.slug}/posts/${dto.slug}/edit`);
       router.refresh();
     } catch (error) {
       const fields = extractFieldErrors(error);
@@ -908,7 +923,7 @@ export function EditorHost({ mode, space, tags, series, post }: EditorHostProps)
       setFieldErrors({});
 
       if (dto.slug !== previousSlug) {
-        router.replace(`/${space.slug}/posts/${dto.slug}/edit`);
+        router.replace(`/${activeSpace.slug}/posts/${dto.slug}/edit`);
       }
       toast.success(dto.status === "published" ? "已发布" : "已保存");
     } catch (error) {
@@ -994,6 +1009,112 @@ export function EditorHost({ mode, space, tags, series, post }: EditorHostProps)
     }
   }
 
+  /* --------------------------- 切换保存空间 --------------------------- */
+
+  /**
+   * 拉取目标空间的标签 / 系列：切换保存空间后，面板的候选项要跟着换。
+   * 拉取失败时保留旧列表：宁可建议项过时，也不要让用户以为这个空间没有标签。
+   */
+  async function loadSpaceCatalog(target: EditorSpace) {
+    const [tagResult, seriesResult] = await Promise.all([
+      listSpaceTags(target.slug).catch(() => null),
+      listSpaceSeries(target.slug).catch(() => null),
+    ]);
+    if (tagResult) setSpaceTags(tagResult.items);
+    if (seriesResult) setSpaceSeries(seriesResult);
+  }
+
+  /**
+   * 请求切换保存空间。
+   *
+   * - 新建：只改本地状态，保存时才落到目标空间；
+   * - 编辑：等于把文章迁移过去，已发布的要先二次确认（旧地址会失效）。
+   */
+  function requestSpaceChange(targetSpaceId: string) {
+    const target = spaces.find((item) => item.id === targetSpaceId);
+    if (!target || target.id === activeSpace.id) return;
+    if (mode === "edit" && statusRef.current === "published") {
+      setPendingSpace(target);
+      return;
+    }
+    void applySpaceChange(target);
+  }
+
+  /** 执行切换：新建只改本地状态，编辑走服务端迁移 */
+  async function applySpaceChange(target: EditorSpace) {
+    if (mode === "edit") {
+      await moveArticleToSpace(target);
+      return;
+    }
+    setActiveSpace(target);
+    void loadSpaceCatalog(target);
+    // 系列属于空间，换空间后原系列不再适用
+    handleMetaChange({ seriesId: null, seriesOrder: "" });
+    toast.success(`将保存到《${target.name}》`);
+  }
+
+  /** 二次确认弹窗的确认动作 */
+  function confirmSpaceMove() {
+    const target = pendingSpace;
+    setPendingSpace(null);
+    if (!target) return;
+    void applySpaceChange(target);
+  }
+
+  /**
+   * 编辑模式：把已存在的文章迁移到另一个空间。
+   *
+   * 迁移前先把待保存内容落盘：否则正文会留在旧空间，迁移后版本号对不上。
+   * 迁移成功后以服务端返回为准（slug 可能被重分配，系列已清空，标签按名重建）。
+   */
+  async function moveArticleToSpace(target: EditorSpace) {
+    const postId = postIdRef.current;
+    if (!postId) return;
+    if (conflictRef.current) {
+      toast.error("请先处理冲突：重新载入或覆盖");
+      return;
+    }
+    if (inFlightRef.current) {
+      toast.info("正在保存，请稍候再切换空间");
+      return;
+    }
+
+    const flushed = await flushPending();
+    if (!flushed) {
+      toast.error("还有未保存内容，请先处理保存失败或冲突");
+      return;
+    }
+
+    setPending("move-space");
+    try {
+      const dto = await movePostToSpace(postId, target.id);
+      const nextMeta: EditorMeta = {
+        ...metaRef.current,
+        slug: dto.slug,
+        seriesId: null,
+        seriesOrder: "",
+        tagNames: dto.tags,
+      };
+      metaRef.current = nextMeta;
+      setMeta(nextMeta);
+      latestDraftRef.current = metaToDraft(nextMeta, contentRef.current);
+      savedDraftRef.current = latestDraftRef.current;
+      applyServerPost(dto, latestDraftRef.current);
+      setActiveSpace(target);
+      setFieldErrors({});
+      updateConflict(null);
+      updateSaveState({ phase: "idle" });
+      void loadSpaceCatalog(target);
+      toast.success(`已迁移到《${target.name}》`);
+      router.replace(`/${target.slug}/posts/${dto.slug}/edit`);
+      router.refresh();
+    } catch (error) {
+      toast.error(toErrorMessage(error, "迁移失败，请稍后重试"));
+    } finally {
+      setPending(null);
+    }
+  }
+
   async function deleteArticle() {
     const postId = postIdRef.current;
     if (!postId) return;
@@ -1001,7 +1122,7 @@ export function EditorHost({ mode, space, tags, series, post }: EditorHostProps)
     try {
       await deletePost(postId);
       toast.success("文章已删除");
-      router.push(`/${space.slug}`);
+      router.push(`/${activeSpace.slug}`);
       router.refresh();
     } catch (error) {
       toast.error(toErrorMessage(error, "删除失败"));
@@ -1014,7 +1135,7 @@ export function EditorHost({ mode, space, tags, series, post }: EditorHostProps)
     if (!slug) return;
     setPending("reload");
     try {
-      const dto = await fetchPost(space.slug, slug);
+      const dto = await fetchPost(activeSpace.slug, slug);
       applyServerSnapshot(dto);
       toast.success("已载入最新版本");
     } catch (error) {
@@ -1026,7 +1147,7 @@ export function EditorHost({ mode, space, tags, series, post }: EditorHostProps)
 
   function applyServerSnapshot(dto: PostDetailDto) {
     const matchedSeriesId = dto.series
-      ? (series.find((item) => item.slug === dto.series?.slug)?.id ?? null)
+      ? (spaceSeries.find((item) => item.slug === dto.series?.slug)?.id ?? null)
       : null;
 
     const nextMeta: EditorMeta = {
@@ -1083,7 +1204,7 @@ export function EditorHost({ mode, space, tags, series, post }: EditorHostProps)
       markSaved(dto.updatedAt, { ...draft, slug: dto.slug });
       setSlugDirty(false);
       if (dto.slug !== previousSlug) {
-        router.replace(`/${space.slug}/posts/${dto.slug}/edit`);
+        router.replace(`/${activeSpace.slug}/posts/${dto.slug}/edit`);
       }
       toast.success("已用当前内容覆盖服务端版本");
     } catch (error) {
@@ -1094,7 +1215,7 @@ export function EditorHost({ mode, space, tags, series, post }: EditorHostProps)
   }
 
   function goBack() {
-    const href = `/${space.slug}`;
+    const href = `/${activeSpace.slug}`;
     if (!dirtyRef.current) {
       router.push(href);
       return;
@@ -1386,18 +1507,26 @@ export function EditorHost({ mode, space, tags, series, post }: EditorHostProps)
         : "text-muted-foreground";
 
   const metaPanelProps = {
-    spaceId: space.id,
+    spaceId: activeSpace.id,
     // 私密空间会按住内部公开文章，面板需要据此说明真实可达性
-    spaceVisibility: space.visibility,
+    spaceVisibility: activeSpace.visibility,
     // 对外不可达的已发布文章：给出分享管理入口（私密文章、或私密空间里的公开文章）
-    shareHref: post?.slug ? `/${space.slug}/posts/${post.slug}/share` : null,
+    shareHref:
+      mode === "edit" && meta.slug ? `/${activeSpace.slug}/posts/${meta.slug}/share` : null,
     mode,
     status,
     meta,
-    tags,
-    series,
-    // 系列下拉的数据来自首屏 RSC：新建系列后用 refresh 重新拉一份
-    onRefreshSeries: () => router.refresh(),
+    tags: spaceTags,
+    series: spaceSeries,
+    // 切换保存空间：自己的全部空间，编辑模式下切换即迁移文章
+    spaces,
+    activeSpaceId: activeSpace.id,
+    onRequestSpaceChange: requestSpaceChange,
+    // 系列下拉的数据随空间走：切换空间后重拉一份，新建系列后也能刷新
+    onRefreshSeries: () => {
+      void loadSpaceCatalog(activeSpace);
+      router.refresh();
+    },
     saveState,
     slugDirty,
     wordCount,
@@ -1445,7 +1574,7 @@ export function EditorHost({ mode, space, tags, series, post }: EditorHostProps)
                 {meta.title.trim() || (mode === "create" ? "新文章" : "未命名文章")}
               </p>
               <p className="hidden truncate text-[0.65rem] text-muted-foreground sm:block">
-                {space.name} · {status === "draft" ? "草稿" : "已发布"} ·{" "}
+                {activeSpace.name} · {status === "draft" ? "草稿" : "已发布"} ·{" "}
                 {meta.visibility === "private" ? "私密" : "公开"}
               </p>
             </div>
@@ -1686,7 +1815,7 @@ export function EditorHost({ mode, space, tags, series, post }: EditorHostProps)
                 <div className={bodyMode === "rich" ? "block" : "hidden"}>
                   <MilkdownEditor
                     initialMarkdown={post?.contentMd ?? ""}
-                    spaceId={space.id}
+                    spaceId={activeSpace.id}
                     ariaLabel="Markdown 正文编辑器"
                     onChange={handleContentChange}
                     onReady={handleEditorReady}
@@ -1767,6 +1896,32 @@ export function EditorHost({ mode, space, tags, series, post }: EditorHostProps)
           <AlertDialogFooter>
             <AlertDialogCancel>留在这里</AlertDialogCancel>
             <AlertDialogAction onClick={confirmLeave}>保存并离开</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* 已发布文章换空间：原地址会失效，迁移前先确认 */}
+      <AlertDialog
+        open={pendingSpace !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingSpace(null);
+        }}
+      >
+        <AlertDialogContent className="glass-panel">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="font-serif">
+              把《{meta.title.trim() || "未命名"}》迁移到《{pendingSpace?.name}》？
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              迁移后原空间下的这篇文章地址会失效（404），系列归属会被清空，标签按名字在新空间重建；已生成的分享链接仍然可用。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={busy}>取消</AlertDialogCancel>
+            {/* 不调 preventDefault：让弹窗即时收起，失败原因由 toast 承载 */}
+            <AlertDialogAction disabled={busy} onClick={confirmSpaceMove}>
+              确认迁移
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

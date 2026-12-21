@@ -68,9 +68,12 @@ interface SeriesResolution {
 interface PostRef {
   id: string;
   spaceId: string;
+  slug: string;
+  title: string;
   status: 'draft' | 'published';
   publishedAt: Date | null;
   visibility: 'public' | 'private';
+  coverImageId: string | null;
   space: { visibility: 'public' | 'private'; ownerId: string };
 }
 
@@ -788,6 +791,93 @@ export class PostsService {
   }
 
   /**
+   * 迁移文章到另一个空间。
+   *
+   * 前提：当前文章所在空间与目标空间都是自己的空间。
+   * 目标空间不存在或是别人的，一律 404（与其它入口一致，不泄露存在性）。
+   *
+   * 连带处理全部收在一个事务里，避免中间态：
+   * - slug：空间内唯一（@@unique([spaceId, slug])），目标空间撞名时自动追加 -2 / -3；
+   * - 系列：系列属于空间，迁移后原归属失效，清空 seriesId / seriesOrder；
+   * - 标签：按名字在目标空间重建，同名的复用目标空间已有标签；
+   * - 封面图：跟着文章换空间——图片库按空间筛选，匿名可读性也跟着所在空间走。
+   *
+   * 分享链接与空间解绑（ShareLink 关联 postId），迁移后仍然可用。
+   */
+  async moveToSpace(
+    id: string,
+    targetSpaceId: string,
+    viewer: Viewer,
+  ): Promise<PostDetailDto> {
+    const existing = await this.requirePost(id, viewer);
+
+    const target = await this.prisma.space.findUnique({
+      where: { id: targetSpaceId },
+      select: { id: true, slug: true, ownerId: true },
+    });
+    if (!target || target.ownerId !== viewer.user?.id) {
+      throw new NotFoundException({
+        statusCode: 404,
+        code: ErrorCode.NOT_FOUND,
+        message: '目标空间不存在',
+      });
+    }
+
+    // 已经在目标空间：幂等返回，不做无意义的写入
+    if (target.id === existing.spaceId) {
+      return this.loadDetail(id, viewer);
+    }
+
+    const slug = await this.allocateSlug(target.id, existing.slug, existing.title, id);
+
+    const currentTags = await this.prisma.postTag.findMany({
+      where: { postId: id },
+      select: { tag: { select: { name: true } } },
+    });
+
+    await this.prisma.$transaction(async (tx) => {
+      const movedTagIds: string[] = [];
+      for (const item of currentTags) {
+        const name = item.tag.name.trim();
+        const tagSlug = name ? slugifyName(name) : '';
+        // 纯符号标签名转写为空，直接跳过
+        if (!tagSlug) continue;
+        const tag = await tx.tag.upsert({
+          where: { spaceId_slug: { spaceId: target.id, slug: tagSlug } },
+          update: {},
+          create: { spaceId: target.id, name, slug: tagSlug },
+          select: { id: true },
+        });
+        movedTagIds.push(tag.id);
+      }
+
+      await tx.postTag.deleteMany({ where: { postId: id } });
+      if (movedTagIds.length > 0) {
+        await tx.postTag.createMany({
+          data: movedTagIds.map((tagId) => ({ postId: id, tagId })),
+          skipDuplicates: true,
+        });
+      }
+
+      await tx.post.update({
+        where: { id },
+        data: { spaceId: target.id, slug, seriesId: null, seriesOrder: null },
+      });
+
+      if (existing.coverImageId) {
+        await tx.image.updateMany({
+          where: { id: existing.coverImageId },
+          data: { spaceId: target.id },
+        });
+      }
+    });
+
+    await this.searchIndex.refresh(id);
+    this.knowledgeIndex.schedule('post', id);
+    return this.loadDetail(id, viewer);
+  }
+
+  /**
    * 批量加入 / 移出系列。
    *
    * 全部校验先于写入，并在同一事务里逐篇落库：文章与系列不同空间时整批失败，
@@ -1112,9 +1202,12 @@ export class PostsService {
       select: {
         id: true,
         spaceId: true,
+        slug: true,
+        title: true,
         status: true,
         publishedAt: true,
         visibility: true,
+        coverImageId: true,
         space: { select: { visibility: true, ownerId: true } },
       },
     });

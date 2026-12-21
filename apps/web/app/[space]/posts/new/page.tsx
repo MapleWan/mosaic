@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { EditorHost } from "@/components/editor/editor-host";
 import { PageError } from "@/components/layout/page-error";
 import { requireEditAccess } from "@/lib/api/admin";
-import { attempt, getSeries, getSpace, getTags } from "@/lib/api/public";
+import { attempt, getMySpacesSafe, getSeries, getSpace, getTags } from "@/lib/api/public";
 
 type NewPostPageProps = {
   params: Promise<{ space: string }>;
@@ -41,10 +41,11 @@ export default async function NewPostPage({ params }: NewPostPageProps) {
     );
   }
 
-  const [spaceResult, tagsResult, seriesResult] = await Promise.all([
+  const [spaceResult, tagsResult, seriesResult, mySpaces] = await Promise.all([
     attempt(getSpace(spaceSlug)),
     attempt(getTags(spaceSlug)),
     attempt(getSeries(spaceSlug)),
+    getMySpacesSafe(),
   ]);
 
   if (!spaceResult.ok) {
@@ -85,6 +86,8 @@ export default async function NewPostPage({ params }: NewPostPageProps) {
         name: space.name,
         visibility: space.visibility,
       }}
+      // 可切换的保存空间：自己的全部空间（含私密）
+      spaces={mySpaces}
       tags={tagsResult.ok ? tagsResult.data.items : []}
       series={seriesResult.data}
     />

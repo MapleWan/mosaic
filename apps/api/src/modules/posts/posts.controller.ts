@@ -17,6 +17,7 @@ import {
   AutosaveInputSchema,
   CreatePostInputSchema,
   FeedQuerySchema,
+  MovePostToSpaceInputSchema,
   POST_VIEW_VISITOR_COOKIE,
   PostListQuerySchema,
   SummarizePostInputSchema,
@@ -27,6 +28,7 @@ import {
   type AutosaveInput,
   type CreatePostInput,
   type FeedQuery,
+  type MovePostToSpaceInput,
   type Paginated,
   type PostDetailDto,
   type PostListItemDto,
@@ -165,6 +167,22 @@ export class PostsController {
     @CurrentViewer() viewer: Viewer,
   ): Promise<PostDetailDto> {
     return this.posts.setVisibility(id, input.visibility, viewer);
+  }
+
+  /**
+   * 迁移文章到另一个自己的空间。
+   *
+   * slug 会按目标空间重新分配（撞名自动追加后缀），系列归属清空，
+   * 标签按名字在目标空间重建，封面图跟着换空间。
+   */
+  @Patch(':id/space')
+  @UseGuards(SessionGuard)
+  moveToSpace(
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(MovePostToSpaceInputSchema)) input: MovePostToSpaceInput,
+    @CurrentViewer() viewer: Viewer,
+  ): Promise<PostDetailDto> {
+    return this.posts.moveToSpace(id, input.targetSpaceId, viewer);
   }
 
   /** 编辑器自动保存：updatedAt 乐观并发，冲突 409 */

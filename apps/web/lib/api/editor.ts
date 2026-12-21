@@ -11,6 +11,8 @@ import type {
   ImageDto,
   Paginated,
   PostDetailDto,
+  SeriesDto,
+  TagListDto,
   UpdatePostInput,
   Visibility,
 } from "@maple/shared";
@@ -85,6 +87,34 @@ export async function setPostVisibility(
     { visibility },
     { headers },
   );
+}
+
+/**
+ * 迁移文章到另一个自己的空间。
+ *
+ * 服务端会一并处理 slug 重分配、系列清空、标签按名重建与封面图换空间；
+ * 返回的是迁移后的文章详情（slug 可能变了）。
+ */
+export async function movePostToSpace(
+  postId: string,
+  targetSpaceId: string,
+): Promise<PostDetailDto> {
+  const headers = await csrfHeaders();
+  return api.patch<PostDetailDto>(
+    `/posts/${encodeURIComponent(postId)}/space`,
+    { targetSpaceId },
+    { headers },
+  );
+}
+
+/** 空间标签列表（切换保存空间后重新取输入建议） */
+export function listSpaceTags(spaceSlug: string): Promise<TagListDto> {
+  return api.get<TagListDto>(`/spaces/${encodeURIComponent(spaceSlug)}/tags`);
+}
+
+/** 空间系列列表（切换保存空间后重新取系列下拉） */
+export function listSpaceSeries(spaceSlug: string): Promise<SeriesDto[]> {
+  return api.get<SeriesDto[]>(`/spaces/${encodeURIComponent(spaceSlug)}/series`);
 }
 
 export async function deletePost(postId: string): Promise<void> {

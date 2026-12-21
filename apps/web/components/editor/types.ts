@@ -7,6 +7,19 @@ export type EditorMode = "create" | "edit";
 
 export type EditorStatus = "draft" | "published";
 
+/**
+ * 写作页里的空间信息。
+ *
+ * 除了当前所在空间，写作页还会拿到自己的全部空间列表（spaces），
+ * 用来支持「切换保存空间」：新建时决定落到哪个空间，编辑时等于把文章迁移过去。
+ */
+export type EditorSpace = {
+  id: string;
+  slug: string;
+  name: string;
+  visibility: Visibility;
+};
+
 export type CoverRef = {
   id: string;
   /** 预览地址（/api/images/{id}） */
