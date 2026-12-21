@@ -32,6 +32,29 @@ export function dayKey(date: Date): string {
   return `${year}-${month}-${day}`;
 }
 
+/**
+ * 把用户输入的年 / 年月 / 完整日期前缀（2026、2026-12、2026-12-05）
+ * 转成 @db.Date 字段的 [gte, lt) 过滤区间；不是日期前缀返回 null。
+ * 供 @ 引用候选检索历史日志日用，避开对日期列做字符串 contains。
+ */
+export function dayRange(prefix: string): { gte: Date; lt: Date } | null {
+  const matched = /^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?$/.exec(prefix.trim());
+  if (!matched) return null;
+  const year = Number(matched[1]);
+  const month = matched[2] ? Number(matched[2]) : 1;
+  const day = matched[3] ? Number(matched[3]) : 1;
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const gte = new Date(Date.UTC(year, month - 1, day));
+  // 溢出日期（如 02-30）会被 Date.UTC 归月，反查 dayKey 确认没有漂移
+  if (matched[3] && dayKey(gte) !== `${matched[1]}-${matched[2]}-${matched[3]}`) return null;
+  const lt = matched[3]
+    ? new Date(Date.UTC(year, month - 1, day + 1))
+    : matched[2]
+      ? new Date(Date.UTC(year, month, 1))
+      : new Date(Date.UTC(year + 1, 0, 1));
+  return { gte, lt };
+}
+
 /** 校验并把 YYYY-MM-DD 解析成 UTC 零点的 Date（写入 @db.Date 用）；非法返回 null */
 export function parseDay(day: string): Date | null {
   if (!DAY_PATTERN.test(day)) {

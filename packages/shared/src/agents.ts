@@ -251,6 +251,67 @@ export const AgentPageContextSchema = z.discriminatedUnion('kind', [
 ]);
 export type AgentPageContext = z.infer<typeof AgentPageContextSchema>;
 
+/** 一条消息最多引用几个对象：再多模型也只会拣重点看，不如迫使用户自己取舍 */
+export const MAX_AGENT_MENTIONS = 5;
+
+/**
+ * @ 引用的显式对象：用户在输入框里主动点名的文章 / 日志 / 当日待办。
+ *
+ * 与 pageContext 同一套原则：只带定位标识（slug / day / id），不带标题与正文——
+ * 前端选中后会把 `@关键词` 从正文移除，引用可读性由输入区的 chip 承载；
+ * 事实一律由工具现取（posts.read 等会带回标题），免得客户端塞一份会过期、
+ * 可被伪造的副本进 prompt。
+ */
+export const AgentMentionSchema = z.discriminatedUnion('kind', [
+  /** 自己空间里的文章：馆员 / 管家拿 slug 走 posts.read */
+  z.object({ kind: z.literal('post'), spaceSlug: SlugSchema, slug: SlugSchema }),
+  /** 某一天的日志：journal.getDay */
+  z.object({ kind: z.literal('journal'), day: AgentPageDaySchema }),
+  /** 某一天里的具体待办：journal.getDay 后按 id 定位（待办不单独成工具，跟着当天记录走） */
+  z.object({ kind: z.literal('todo'), todoId: z.string().min(1).max(64), day: AgentPageDaySchema }),
+]);
+export type AgentMention = z.infer<typeof AgentMentionSchema>;
+
+/**
+ * @ 弹层的候选结果（GET /api/agents/mention-suggest）。
+ *
+ * 三组各自限量：候选是给键盘秒选的列表，不是搜索页；取数全部走现有服务的
+ * viewer 归属收窄，只出自己的内容。条目结构就是 AgentMention 的字段 + 展示用标题。
+ */
+export const MentionSuggestDtoSchema = z.object({
+  posts: z
+    .array(
+      z.object({
+        spaceSlug: SlugSchema,
+        slug: SlugSchema,
+        title: z.string(),
+        updatedAt: DateTimeStringSchema,
+      }),
+    )
+    .max(8),
+  journals: z
+    .array(
+      z.object({
+        day: AgentPageDaySchema,
+        /** 当天有没有正文（只有待办没写过日志的日子也列，但标出来） */
+        hasContent: z.boolean(),
+        todoCount: z.number().int().nonnegative(),
+      }),
+    )
+    .max(8),
+  todos: z
+    .array(
+      z.object({
+        id: z.string(),
+        day: AgentPageDaySchema,
+        text: z.string(),
+        done: z.boolean(),
+      }),
+    )
+    .max(8),
+});
+export type MentionSuggestDto = z.infer<typeof MentionSuggestDtoSchema>;
+
 export const AgentChatInputSchema = z
   .object({
     /** 可以只发图不说话；两者都空才拒绝 */
@@ -265,6 +326,8 @@ export const AgentChatInputSchema = z
     modelConfigId: z.string().min(1).max(64).optional(),
     /** 发送那一刻用户所在的页面标识；省略 = 普通提问。见 AgentPageContextSchema */
     pageContext: AgentPageContextSchema.optional(),
+    /** 消息里用 @ 显式点名的内容；与 pageContext 同样只进模型看到的消息。见 AgentMentionSchema */
+    mentions: z.array(AgentMentionSchema).max(MAX_AGENT_MENTIONS).optional(),
   })
   .refine((input) => input.message.length > 0 || (input.attachments?.length ?? 0) > 0, {
     message: '问题和图片不能同时为空',

@@ -33,7 +33,7 @@ import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { selectProvidedFields } from '../../common/patch/provided-fields.js';
 import { KnowledgeIndexService } from '../knowledge/knowledge-index.service.js';
 import type { Prisma } from '../../generated/prisma/client.js';
-import { computeStreak, dayKey, parseDay, todayInZone } from './day.util.js';
+import { computeStreak, dayKey, dayRange, parseDay, todayInZone } from './day.util.js';
 import {
   ENTRY_SELECT,
   TEMPLATE_SELECT,
@@ -110,6 +110,43 @@ export class JournalService {
       total,
       totalPages: total === 0 ? 0 : Math.ceil(total / query.pageSize),
     };
+  }
+
+  /**
+   * @ 引用候选：日期前缀（2026 / 2026-12 / 2026-12-05）按天区间过滤，
+   * 其余关键词搜正文与当日待办文本；无关键词返回最近的天。
+   * 只回轻字段——日志多时不把全文拖进建议层（getTimeline 内存过滤的规模盲区）。
+   */
+  async suggestDays(
+    viewer: Viewer,
+    q: string,
+    limit: number,
+  ): Promise<{ day: string; hasContent: boolean; todoCount: number }[]> {
+    const userId = this.userId(viewer);
+    const keyword = q.trim();
+    const range = dayRange(keyword);
+    const where: Prisma.DailyEntryWhereInput = range
+      ? { userId, day: { gte: range.gte, lt: range.lt } }
+      : keyword
+        ? {
+            userId,
+            OR: [
+              { contentMd: { contains: keyword, mode: 'insensitive' } },
+              { todos: { some: { text: { contains: keyword, mode: 'insensitive' } } } },
+            ],
+          }
+        : { userId };
+    const rows = await this.prisma.dailyEntry.findMany({
+      where,
+      orderBy: { day: 'desc' },
+      take: limit,
+      select: { day: true, contentMd: true, _count: { select: { todos: true } } },
+    });
+    return rows.map((row) => ({
+      day: dayKey(row.day),
+      hasContent: row.contentMd.trim().length > 0,
+      todoCount: row._count.todos,
+    }));
   }
 
   /** 保存当日正文：upsert（正文允许清空）；不改动打卡与 templateId */

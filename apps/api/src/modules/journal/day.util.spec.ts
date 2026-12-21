@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, computeStreak, dayKey, parseDay, todayInZone } from './day.util.js';
+import { addDays, computeStreak, dayKey, dayRange, parseDay, todayInZone } from './day.util.js';
 
 describe('todayInZone', () => {
   it('按 Asia/Shanghai 判定今天：UTC 前一天 16:00 之后已是次日', () => {
@@ -50,6 +50,32 @@ describe('addDays', () => {
 
   it('非法输入原样返回', () => {
     expect(addDays('bad', 1)).toBe('bad');
+  });
+});
+
+describe('dayRange', () => {
+  it('完整日期 → 单日区间 [day, day+1)', () => {
+    const range = dayRange('2026-12-08');
+    expect(range?.gte.toISOString()).toBe('2026-12-08T00:00:00.000Z');
+    expect(range?.lt.toISOString()).toBe('2026-12-09T00:00:00.000Z');
+  });
+
+  it('年月 → 整月区间；跨年边界', () => {
+    const range = dayRange('2026-12');
+    expect(range?.gte.toISOString()).toBe('2026-12-01T00:00:00.000Z');
+    expect(range?.lt.toISOString()).toBe('2027-01-01T00:00:00.000Z');
+  });
+
+  it('年份 → 全年区间', () => {
+    const range = dayRange('2026');
+    expect(range?.gte.toISOString()).toBe('2026-01-01T00:00:00.000Z');
+    expect(range?.lt.toISOString()).toBe('2027-01-01T00:00:00.000Z');
+  });
+
+  it('溢出日期 / 非法月份 / 非日期输入 → null', () => {
+    expect(dayRange('2026-02-30')).toBeNull();
+    expect(dayRange('2026-13')).toBeNull();
+    expect(dayRange('login')).toBeNull();
   });
 });
 

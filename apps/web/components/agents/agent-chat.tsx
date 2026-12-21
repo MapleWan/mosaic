@@ -4,16 +4,22 @@ import * as React from "react";
 import {
   ArrowDownIcon,
   ArrowUpIcon,
+  BookOpenTextIcon,
+  CalendarDaysIcon,
+  GlobeIcon,
   ImagePlusIcon,
+  ListOrderedIcon,
   LoaderIcon,
   SquareIcon,
   SparklesIcon,
   XIcon,
+  type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 
 import { AgentMessage } from "./agent-message";
 import { AgentModelPicker } from "./agent-model-picker";
+import { suggestAgentMentions } from "@/lib/api/agents";
 import { agentSessions } from "./agent-session-store";
 import { AGENT_TURN_NAV_MIN_TURNS, AgentTurnNavigator } from "./agent-turn-navigator";
 import { collectTurns, historyToEntries, type ChatEntry } from "./chat-model";
@@ -24,12 +30,15 @@ import { describePageContext } from "@/lib/page-context";
 import { cn } from "@/lib/utils";
 import {
   AGENT_LIMITS,
+  MAX_AGENT_MENTIONS,
   type AgentCatalogDto,
   type AgentConversationDetailDto,
+  type AgentMention,
   type AgentPageContext,
   type AgentProposalResolution,
   type AgentToolItemDto,
   type LlmModelConfigDto,
+  type MentionSuggestDto,
   type ViewerUserDto,
 } from "@maple/shared";
 
@@ -42,6 +51,25 @@ const SUGGESTIONS = [
 
 /** 输入长度提示的触发线：留出余量，别等到了上限才开始告诉用户 */
 const LENGTH_HINT_RATIO = 0.85;
+
+/** 拉平后的候选条目：分组标题 + 条目图标 + 插入正文的可读 label + 要带的结构化引用 */
+type MentionItem = {
+  group: string;
+  label: string;
+  hint: string;
+  /** 类型图标：沿用日志区惯例（文章 BookOpenText、日志 CalendarDays、待办 ListOrdered） */
+  icon: LucideIcon;
+  mention: AgentMention | null;
+  /** 页面引用项：不进 mentions，选中 = 恢复被卸掉的「就当前页面提问」chip */
+  isPageRef?: boolean;
+};
+
+/** 去重键：同一篇文章 / 同一天日志 / 同一条待办只算一次引用 */
+function mentionKeyOf(mention: AgentMention): string {
+  if (mention.kind === "post") return `post:${mention.spaceSlug}/${mention.slug}`;
+  if (mention.kind === "journal") return `journal:${mention.day}`;
+  return `todo:${mention.todoId}`;
+}
 
 export type AgentChatProps = {
   variant?: "page" | "compact";
@@ -190,6 +218,152 @@ export function AgentChat({
   const effectiveContext =
     contextKey && contextKey !== dismissedContextKey ? pageContext : null;
 
+  /**
+   * @ 引用：输入框里正在敲的 `@关键词` 片段（null = 弹层没开）。
+   *
+   * 候选弹层不用 Radix Popover：浮层本身是非模态 Sheet 里的，焦点必须留在
+   * textarea 里靠键盘导航（历史上 Radix 弹层在这套嵌套里抢焦点自毁过）。
+   * 选中后正文里的 `@关键词` 整段移除，引用以 chip 形态展示；结构化标识随消息发送，
+   * 事实由子智能体拿标识走工具现取（posts.read 等会带回标题，不依赖正文里的可读 token）。
+   */
+  const [mentionFragment, setMentionFragment] = React.useState<{
+    start: number;
+    keyword: string;
+  } | null>(null);
+  const [mentionSuggest, setMentionSuggest] = React.useState<MentionSuggestDto | null>(null);
+  const [mentionLoading, setMentionLoading] = React.useState(false);
+  /** 键盘导航的下标，指在拉平的候选列表上 */
+  const [mentionActive, setMentionActive] = React.useState(0);
+  /** 已选引用：chip 是真相源，用户手删正文里的 @标题 不会自动解除引用；label/icon 是 chip 展示用 */
+  const [mentions, setMentions] = React.useState<
+    { mention: AgentMention; label: string; icon: LucideIcon }[]
+  >([]);
+
+  /** 候选三组拉平成一个列表：键盘上下键不跨组分段，下标直接指条目 */
+  const mentionItems = React.useMemo<MentionItem[]>(() => {
+    if (!mentionSuggest) return [];
+    return [
+      // 页面引用被卸掉后，「引用当前页面」是 @ 面板唯一的恢复入口（敲 @ 是用户
+      // 主动想引用时的第一反应，不再在输入区另摆同位按钮）
+      ...(pageContext && !effectiveContext
+        ? [
+            {
+              group: "页面",
+              label: describePageContext(pageContext),
+              hint: "引用当前页面",
+              icon: GlobeIcon,
+              mention: null,
+              isPageRef: true,
+            } satisfies MentionItem,
+          ]
+        : []),
+      ...mentionSuggest.posts.map((post): MentionItem => ({
+        group: "文章",
+        label: post.title.slice(0, 40),
+        hint: post.updatedAt.slice(0, 10),
+        icon: BookOpenTextIcon,
+        mention: { kind: "post", spaceSlug: post.spaceSlug, slug: post.slug },
+      })),
+      ...mentionSuggest.journals.map((journal): MentionItem => ({
+        group: "日志",
+        label: `${journal.day} 日志`,
+        hint: journal.hasContent ? `${journal.todoCount} 条待办` : "只有待办",
+        icon: CalendarDaysIcon,
+        mention: { kind: "journal", day: journal.day },
+      })),
+      ...mentionSuggest.todos.map((todo): MentionItem => ({
+        group: "今日待办",
+        label: todo.text.slice(0, 40),
+        hint: todo.done ? "已完成" : "未完成",
+        icon: ListOrderedIcon,
+        mention: { kind: "todo", todoId: todo.id, day: todo.day },
+      })),
+    ];
+  }, [mentionSuggest, pageContext, effectiveContext]);
+
+  /** 取候选：debounce 200ms，连续敲字只留最后一次；失败静默成空列表，不打断打字 */
+  const mentionKeyword = mentionFragment?.keyword ?? null;
+  React.useEffect(() => {
+    if (mentionKeyword === null) {
+      setMentionSuggest(null);
+      setMentionLoading(false);
+      return;
+    }
+    let stale = false;
+    setMentionLoading(true);
+    const timer = window.setTimeout(() => {
+      suggestAgentMentions(mentionKeyword)
+        .then((data) => !stale && setMentionSuggest(data))
+        .catch(() => !stale && setMentionSuggest(null))
+        .finally(() => !stale && setMentionLoading(false));
+    }, 200);
+    return () => {
+      stale = true;
+      window.clearTimeout(timer);
+    };
+  }, [mentionKeyword]);
+
+  /**
+   * 从光标位置反推正在敲的 `@关键词` 片段：行首或空白 / 开括号后的 @ 才弹层，
+   * 邮箱、正文里残留的 @ 不会误触。
+   */
+  const syncMentionFragment = React.useCallback((el: HTMLTextAreaElement) => {
+    const upto = el.value.slice(0, el.selectionStart ?? el.value.length);
+    const at = upto.lastIndexOf("@");
+    if (at < 0) {
+      setMentionFragment(null);
+      return;
+    }
+    const prev = at > 0 ? upto[at - 1] : undefined;
+    if (prev !== undefined && !/[\s(（【「]/.test(prev)) {
+      setMentionFragment(null);
+      return;
+    }
+    const keyword = upto.slice(at + 1);
+    if (keyword.length > 20 || /[\s@]/.test(keyword)) {
+      setMentionFragment(null);
+      return;
+    }
+    setMentionActive(0);
+    setMentionFragment((current) =>
+      current && current.start === at && current.keyword === keyword
+        ? current
+        : { start: at, keyword },
+    );
+  }, []);
+
+  /**
+   * 选中候选：把 `@keyword` 整段吃掉，引用改由下方 chip 承载——若把 `@标题` 留在正文，
+   * 敲的关键词恰好等于标题时视觉零变化，用户会误以为没选中；chip 才是引用生效的信号。
+   */
+  const applyMentionItem = React.useCallback(
+    (item: MentionItem) => {
+      if (!mentionFragment) return;
+      const head = draft.slice(0, mentionFragment.start);
+      const tail = draft.slice(mentionFragment.start + 1 + mentionFragment.keyword.length);
+      const mention = item.mention;
+      if (item.isPageRef || !mention) {
+        setDraft(`${head}${tail}`);
+        setDismissedContextKey(null);
+        setMentionFragment(null);
+        return;
+      }
+      if (mentions.length >= MAX_AGENT_MENTIONS) {
+        toast.error(`最多引用 ${MAX_AGENT_MENTIONS} 个对象`);
+        return;
+      }
+      setDraft(`${head}${tail}`);
+      setMentions((current) => {
+        const key = mentionKeyOf(mention);
+        return current.some((entry) => mentionKeyOf(entry.mention) === key)
+          ? current
+          : [...current, { mention, label: item.label, icon: item.icon }];
+      });
+      setMentionFragment(null);
+    },
+    [draft, mentionFragment, mentions.length],
+  );
+
   const scrollRef = React.useRef<HTMLDivElement | null>(null);
   /** 内容容器：观察它的高度变化，内容一长高就把视图拉回底部 */
   const contentRef = React.useRef<HTMLDivElement | null>(null);
@@ -326,10 +500,14 @@ export function AgentChat({
       setImages([]);
       stickRef.current = true;
       setShowJump(false);
+      const sentMentions = mentions.map((entry) => entry.mention);
+      setMentions([]);
+      setMentionFragment(null);
       void agentSessions.send(sessionKey, message, {
         modelConfigId,
         images: attachments,
         ...(effectiveContext ? { pageContext: effectiveContext } : {}),
+        ...(sentMentions.length > 0 ? { mentions: sentMentions } : {}),
         onConversationChange,
         onRunSettled,
       });
@@ -339,6 +517,7 @@ export function AgentChat({
       sessionKey,
       modelConfigId,
       effectiveContext,
+      mentions,
       onConversationChange,
       onRunSettled,
       pendingProposal,
@@ -386,6 +565,27 @@ export function AgentChat({
   };
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    // 弹层开着时先吃掉导航键：Enter 是选中候选，不是发送
+    if (mentionFragment && mentionItems.length > 0) {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        setMentionActive(
+          (index) =>
+            (index + (event.key === "ArrowDown" ? 1 : -1) + mentionItems.length) %
+            mentionItems.length,
+        );
+        return;
+      }
+      if (event.key === "Enter" || event.key === "Tab") {
+        event.preventDefault();
+        applyMentionItem(mentionItems[Math.min(mentionActive, mentionItems.length - 1)]);
+        return;
+      }
+    }
+    if (mentionFragment && event.key === "Escape") {
+      setMentionFragment(null);
+      return;
+    }
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
       submit();
@@ -501,15 +701,73 @@ export function AgentChat({
             intakeFiles(event.dataTransfer.files);
           }}
           className={cn(
-            "mx-auto flex w-full flex-col rounded-[calc(var(--radius-lg)+0.25rem)] border border-border/70 bg-card/70 shadow-[0_1px_0_0_rgba(0,0,0,0.02)]",
+            "relative mx-auto flex w-full flex-col rounded-[calc(var(--radius-lg)+0.25rem)] border border-border/70 bg-card/70 shadow-[0_1px_0_0_rgba(0,0,0,0.02)]",
             "transition-[border-color,box-shadow] duration-[var(--motion-standard)] ease-[var(--ease-maple)]",
             "focus-within:border-primary/40 focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--primary)_12%,transparent)]",
             compact ? "max-w-none" : "max-w-4xl",
           )}
         >
-          {effectiveContext && contextKey && (
+          {mentionFragment && (
+            /* @ 候选弹层：普通绝对定位 div，不用 Radix Popover——焦点必须留在 textarea 里走键盘导航 */
+            <div
+              role="listbox"
+              aria-label="引用候选"
+              className="absolute bottom-full left-3 z-30 mb-2 max-h-72 w-[min(20rem,calc(100%-1.5rem))] overflow-y-auto rounded-[var(--radius-lg)] border border-border/70 bg-popover/95 p-1 text-popover-foreground shadow-lg backdrop-blur-sm"
+            >
+              {mentionLoading && mentionItems.length === 0 ? (
+                <div className="flex items-center gap-2 px-2 py-2 text-xs text-muted-foreground">
+                  <LoaderIcon className="size-3.5 animate-spin" aria-hidden />
+                  正在加载候选…
+                </div>
+              ) : mentionItems.length === 0 ? (
+                <div className="px-2 py-2 text-xs text-muted-foreground">
+                  没有匹配的文章 / 日志 / 待办
+                </div>
+              ) : (
+                mentionItems.map((item, index) => (
+                  <div key={`${item.group}-${index}`}>
+                    {(index === 0 || mentionItems[index - 1].group !== item.group) && (
+                      <div className="px-2 pt-1.5 pb-0.5 text-[0.65rem] font-medium text-muted-foreground/80">
+                        {item.group}
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={index === mentionActive}
+                      // mousedown + preventDefault：点候选不能把焦点从 textarea 抢走，否则选中前弹层先关
+                      onMouseDown={(event) => {
+                        event.preventDefault();
+                        applyMentionItem(item);
+                      }}
+                      onMouseEnter={() => setMentionActive(index)}
+                      className={cn(
+                        "flex w-full items-baseline justify-between gap-2 rounded-[var(--radius-md)] px-2 py-1.5 text-left text-xs transition-colors",
+                        index === mentionActive ? "bg-primary/10 text-primary" : "hover:bg-muted/60",
+                      )}
+                    >
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <item.icon
+                          className={cn(
+                            "size-3.5 shrink-0 self-center",
+                            index === mentionActive ? "text-primary" : "text-muted-foreground/70",
+                          )}
+                          aria-hidden
+                        />
+                        <span className="truncate">@{item.label}</span>
+                      </span>
+                      <span className="shrink-0 text-[0.65rem] text-muted-foreground/70">{item.hint}</span>
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+
+          {effectiveContext && (
             <div className="flex px-2.5 pt-2">
-              {/* 就当前页面提问：让用户看见「这一问会带上哪页」，不想带就卸掉 */}
+              {/* 就当前页面提问：让用户看见「这一问会带上哪页」，不想带就卸掉；
+                  恢复入口在 @ 面板的置顶候选，不再另摆一个同位按钮 */}
               <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-primary/30 bg-primary/5 px-2.5 py-1 text-xs text-primary">
                 <SparklesIcon className="size-3 shrink-0" aria-hidden />
                 <span className="truncate">
@@ -525,6 +783,29 @@ export function AgentChat({
                   <XIcon className="size-3" aria-hidden />
                 </button>
               </span>
+            </div>
+          )}
+
+          {mentions.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 px-2.5 pt-2">
+              {mentions.map((entry, index) => (
+                <span
+                  key={mentionKeyOf(entry.mention)}
+                  className="inline-flex max-w-[14rem] items-center gap-1 rounded-full border border-border/70 bg-muted/40 px-2 py-0.5 text-xs text-foreground/80"
+                >
+                  <entry.icon className="size-3 shrink-0 text-primary" aria-hidden />
+                  <span className="truncate">{entry.label}</span>
+                  <button
+                    type="button"
+                    onClick={() => setMentions((current) => current.filter((_, at) => at !== index))}
+                    aria-label="移除这条引用"
+                    title="移除"
+                    className="grid size-3.5 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:text-foreground"
+                  >
+                    <XIcon className="size-2.5" aria-hidden />
+                  </button>
+                </span>
+              ))}
             </div>
           )}
 
@@ -563,7 +844,11 @@ export function AgentChat({
             value={draft}
             rows={1}
             maxLength={maxMessageLength}
-            onChange={(event) => setDraft(event.target.value)}
+            onChange={(event) => {
+              setDraft(event.target.value);
+              syncMentionFragment(event.target);
+            }}
+            onBlur={() => setMentionFragment(null)}
             onKeyDown={onKeyDown}
             onPaste={(event) => {
               // 截图/图片文件粘贴：不拦默认行为，纯文字粘贴照旧

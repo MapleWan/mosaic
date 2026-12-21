@@ -5,6 +5,7 @@ import {
   type AgentAttachmentDto,
   type AgentImageInput,
   type AgentPageContext,
+  type AgentMention,
   type AgentRunStatus,
   type AgentRunUsage,
   type AgentStreamEvent,
@@ -264,6 +265,7 @@ export class AgentRunner {
       attachments: request.attachments,
       requestedAgentKey: request.agentKey,
       pageContext: request.pageContext,
+      mentions: request.mentions,
       proposals: proposalsForGraph,
     };
 
@@ -481,6 +483,8 @@ export type AgentRunRequest = {
   modelConfigId?: string;
   /** 「就当前页面提问」的页面标识；透传给 intake 注入，不参与审计正文 */
   pageContext?: AgentPageContext;
+  /** 消息里 @ 显式点名的内容；同样只透传给 intake 注入 */
+  mentions?: AgentMention[];
   /**
    * 系统注入而非用户发言（settle 的决策简报）：模型照常看到 message 作为
    * HumanMessage 进入会话，但 run 行不存 inputPreview，回放时也就没有用户气泡。

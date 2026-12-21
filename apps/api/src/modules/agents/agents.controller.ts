@@ -36,6 +36,7 @@ import {
   type AgentRunDto,
   type AgentStreamEvent,
   type AgentUsageDto,
+  type MentionSuggestDto,
   type UpdateAgentConversationModelInput,
   type UpdateAgentConversationTitleInput,
   type Viewer,
@@ -46,6 +47,7 @@ import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe.js';
 import { AGENT_CHAT_THROTTLE } from '../../common/throttle/throttle-policy.js';
 import { AgentsEnabledGuard } from './agents-enabled.guard.js';
 import { AgentsService } from './agents.service.js';
+import { MentionSuggestService } from './mention-suggest.service.js';
 import { AgentBusyError } from './runtime/agent-runner.js';
 
 /**
@@ -59,11 +61,29 @@ import { AgentBusyError } from './runtime/agent-runner.js';
 @Controller('agents')
 @UseGuards(SessionGuard, AgentsEnabledGuard)
 export class AgentsController {
-  constructor(private readonly agents: AgentsService) {}
+  constructor(
+    private readonly agents: AgentsService,
+    private readonly mentionSuggest: MentionSuggestService,
+  ) {}
 
   @Get('catalog')
   catalog(@CurrentViewer() viewer: Viewer): Promise<AgentCatalogDto> {
     return this.agents.getCatalog(viewer);
+  }
+
+  /**
+   * @ 引用的候选（文章 / 日志 / 今日待办）。
+   *
+   * 输入框里每敲一个字符都会打这里，不进 AGENT_CHAT_THROTTLE 的重预算：
+   * 它只读既有服务的归属收窄结果，不碰模型。关键词超长同样截断而不是 400：
+   * 前端 debounce 前的中间态不该把会话输入框弄成报错现场。
+   */
+  @Get('mention-suggest')
+  suggest(
+    @Query('q') q: string | undefined,
+    @CurrentViewer() viewer: Viewer,
+  ): Promise<MentionSuggestDto> {
+    return this.mentionSuggest.suggest(viewer, (q ?? '').slice(0, 100));
   }
 
   /**
@@ -93,6 +113,7 @@ export class AgentsController {
             agentKey: input.agentKey,
             modelConfigId: input.modelConfigId,
             pageContext: input.pageContext,
+            mentions: input.mentions,
             signal,
             onEvent: send,
           })

@@ -1,5 +1,5 @@
 import type { ChatOpenAI } from '@langchain/openai';
-import type { AgentImageInput, AgentPageContext, ProposalInteraction } from '@maple/shared';
+import type { AgentImageInput, AgentMention, AgentPageContext, ProposalInteraction } from '@maple/shared';
 import type { AgentToolContext } from '../tools/tool-context.js';
 import type { RunAuditRecorder } from '../runtime/audit.service.js';
 import type { RunBudget } from '../runtime/budget.js';
@@ -32,6 +32,11 @@ export type SupervisorRunDeps = {
    * 不进 state 的独立字段：跟着 HumanMessage 走，历史回放能看到「当时在哪问的」。
    */
   pageContext?: AgentPageContext;
+  /**
+   * 消息里 @ 显式点名的内容；intake 与 pageContext 同款方式拼成数据段。
+   * 两者可共存：页面是「在哪问」，引用是「问哪个对象」。
+   */
+  mentions?: AgentMention[];
   /** 提案落库通道（propose 节点用）；一期没有写工具，永远不被调用 */
   proposals?: ProposalRecorder;
 };

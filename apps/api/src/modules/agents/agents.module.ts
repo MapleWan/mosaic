@@ -11,6 +11,7 @@ import { AgentsController } from './agents.controller.js';
 import { AgentBudgetController } from './agent-budget.controller.js';
 import { AgentsEnabledGuard } from './agents-enabled.guard.js';
 import { AgentsService } from './agents.service.js';
+import { MentionSuggestService } from './mention-suggest.service.js';
 import { AgentContextFactory } from './runtime/agent-context.js';
 import { AgentRunner } from './runtime/agent-runner.js';
 import { AuditService } from './runtime/audit.service.js';
@@ -52,6 +53,7 @@ import { ProposalExecutor } from './runtime/proposal-executor.js';
     AgentCheckpointerService,
     AgentContextFactory,
     ProposalExecutor,
+    MentionSuggestService,
   ],
 })
 export class AgentsModule {}

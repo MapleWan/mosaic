@@ -21,6 +21,7 @@ import {
   type AgentProposalDto,
   type AgentRunDto,
   type AgentStreamEvent,
+  type MentionSuggestDto,
 } from "@maple/shared";
 
 import { ApiClientError, api, apiPath, csrfHeadersSync, ensureCsrfToken } from "./client";
@@ -233,6 +234,13 @@ export async function deleteAgentConversation(conversationId: string): Promise<v
 /** 能力清单：浮层自己取一份，历史气泡才能显示智能体标题与长度上限 */
 export async function getAgentCatalog(): Promise<AgentCatalogDto> {
   return api.get<AgentCatalogDto>("/agents/catalog");
+}
+
+/** @ 引用的候选（文章 / 日志 / 今日待办）；空关键词回最近的内容 */
+export async function suggestAgentMentions(q: string): Promise<MentionSuggestDto> {
+  return api.get<MentionSuggestDto>(
+    `/agents/mention-suggest?q=${encodeURIComponent(q.slice(0, 100))}`,
+  );
 }
 
 /** 停止一条正在跑的 run；服务端幂等，已结束的只回当前状态 */
