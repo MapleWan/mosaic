@@ -41,6 +41,12 @@ export type EditorMeta = {
 
 export type SavePhase = "idle" | "dirty" | "saving" | "saved" | "error" | "conflict";
 
+/**
+ * 脏在哪：正文会自动保存，设置（标题 / 摘要 / 别名 / 标签等）必须手动保存。
+ * 两者都脏时用 both，提示语要区分开，避免用户以为改了标题也会自动落库。
+ */
+export type SaveDirtyKind = "content" | "settings" | "both";
+
 export type SaveState = {
   phase: SavePhase;
   /** 服务端返回的 updatedAt（已保存时的基准） */
@@ -51,6 +57,8 @@ export type SaveState = {
   retryable?: boolean;
   /** error 阶段：已经连续重试的轮数（指数退避用，展示“第 n 次重试”） */
   attempts?: number;
+  /** dirty 阶段：脏的是正文还是设置 */
+  dirtyKind?: SaveDirtyKind;
 };
 
 /** 服务端文章快照（编辑页首屏 + 冲突重载） */
@@ -83,7 +91,7 @@ export type FieldErrors = Record<string, string>;
 
 /**
  * AI 摘要建议卡的本地状态。放在 editor-host 里，MetaPanel 只消费：
- * 建议卡与自动保存的时序耦合（采纳 → 写 meta.summary → 触发 autosave），
+ * 建议卡与表单的时序耦合（采纳 → 写 meta.summary → 等待用户手动保存），
  * 不提升到 editor-host 之外的话面板双实例（桌面 + 移动端 Sheet）会各自持有一份，
  * 造成“这边采纳了那边没行”的假象。
  */

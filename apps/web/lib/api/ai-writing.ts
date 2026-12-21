@@ -3,7 +3,7 @@
  *
  * 端点：POST /posts/summarize 与 POST /posts/ai-metadata，一次性 JSON，不进 SSE。
  * 语义：只把候选内容回给前端，不落库；用户点「采纳」时才通过 meta.summary / meta.slug /
- * meta.tagNames 走既有自动保存路径写入 posts 表。未配 LLM 时后端抛 503
+ * meta.tagNames 写入编辑器表单（仍需点「保存」才落库）。未配 LLM 时后端抛 503
  * （AGENT_MODEL_UNAVAILABLE），上游失败 / 空输出抛 502（LLM_UPSTREAM_ERROR）。
  */
 import type {

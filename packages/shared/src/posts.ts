@@ -124,7 +124,12 @@ export type CreatePostInput = z.infer<typeof CreatePostInputSchema>;
 export const UpdatePostInputSchema = PostInputFieldsSchema.partial();
 export type UpdatePostInput = z.infer<typeof UpdatePostInputSchema>;
 
-/** 自动保存：带 updatedAt 做乐观并发，冲突返回 409 */
+/**
+ * 自动保存：带 updatedAt 做乐观并发，冲突返回 409。
+ *
+ * 语义同样是「未提供 = 不修改」。前端目前只提交 contentMd（只有正文会自动保存），
+ * title / summary 保留在这里是因为旧客户端可能还在带它们，服务端兼容处理。
+ */
 export const AutosaveInputSchema = z.object({
   title: z.string().min(1).max(200).optional(),
   summary: z.string().max(500).optional(),

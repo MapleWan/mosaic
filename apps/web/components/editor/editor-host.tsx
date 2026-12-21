@@ -3,15 +3,22 @@
 /**
  * 写作页宿主：负责三件事
  * 1. 挂载编辑器（next/dynamic + ssr:false）并做 markdown ↔ 外部 state 的单向同步；
- * 2. 自动保存编排（1.5s 防抖：文本走 autosave 乐观并发，结构字段走 PATCH）；
+ * 2. 自动保存编排（1.5s 防抖，且只覆盖正文）；
  * 3. 元信息面板、发布 / 可见性 / 删除、冲突处理与离开保护。
+ *
+ * 自动保存范围（重要口径）：
+ * - 只有正文 Markdown 会自动落库，1.5s 防抖后走 autosave 端点（带 updatedAt 乐观并发）；
+ * - 标题、摘要、URL 别名、标签、系列、封面、可见性等元信息改动只把页面标成「未保存」，
+ *   必须由用户显式点「保存 / 发布」才写库，避免打标签、调封面这类轻动作被静默提交；
+ * - 因此 autosave 请求只带 contentMd，绝不夹带 title / summary。
  *
  * 状态真实性的关键约定：
  * - savedDraft 只记录「服务端已确认」的快照，请求期间的新输入不会被误标为已保存；
+ * - 正文自动保存成功后只回写 savedDraft.contentMd：其余字段若仍是脏的，页面继续显示「未保存」；
  * - 任何写操作成功后都用响应的 updatedAt 更新乐观锁基准；
- * - 离开页面（客户端导航 / 后退 / 刷新）前必须先把待保存内容 flush 出去：
+ * - 离开页面（客户端导航 / 后退 / 刷新）前必须先把待保存正文 flush 出去：
  *   App Router 的客户端导航不触发 beforeunload，只靠 beforeunload 会静默丢稿；
- * - URL 别名（slug）参与结构字段自动保存；留空时先本地按标题生成候选，
+ * - URL 别名（slug）不参与自动保存：留空时先本地按标题生成候选，
  *   纯中文标题本地无拼音能力，交给服务端（新建）或沿用当前别名（编辑）。
  */
 import * as React from "react";
@@ -92,6 +99,7 @@ import type {
   EditorSpace,
   EditorStatus,
   FieldErrors,
+  SaveDirtyKind,
   SaveState,
 } from "./types";
 
@@ -169,6 +177,23 @@ function metaToDraft(meta: EditorMeta, contentMd: string): Draft {
 function sameStringArray(a: string[], b: string[]): boolean {
   if (a.length !== b.length) return false;
   return a.every((value, index) => value === b[index]);
+}
+
+/** 正文是否一致：自动保存只关心这一项 */
+function sameContent(a: Draft, b: Draft): boolean {
+  return a.contentMd === b.contentMd;
+}
+
+/**
+ * 脏在哪：正文（会自动保存）还是设置（必须手动保存）。
+ * 两者都脏时返回 both，提示语据此区分。
+ */
+function dirtyKindOf(a: Draft, b: Draft): SaveDirtyKind {
+  const contentDirty = !sameContent(a, b);
+  const settingsDirty =
+    a.title !== b.title || a.summary !== b.summary || !sameStructure(a, b);
+  if (contentDirty && settingsDirty) return "both";
+  return contentDirty ? "content" : "settings";
 }
 
 function sameText(a: Draft, b: Draft): boolean {
@@ -324,6 +349,8 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
   const saveStateRef = React.useRef<SaveState>({ phase: "idle" });
   const conflictRef = React.useRef<ConflictInfo | null>(null);
   const inFlightRef = React.useRef(false);
+  /** 表单落盘（手动保存 / 状态操作前的预写）并发护栏 */
+  const persistInFlightRef = React.useRef(false);
   const timerRef = React.useRef<number | undefined>(undefined);
   /** 不可重试失败 / 重试达上限后的暂停开关：为 true 时不再自动排下一次保存 */
   const pausedRef = React.useRef(false);
@@ -372,7 +399,7 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
       updateSaveState(savedAt ? { phase: "saved", savedAt } : { phase: "idle" });
       return;
     }
-    updateSaveState({ phase: "dirty" });
+    updateSaveState({ phase: "dirty", dirtyKind: dirtyKindOf(latestDraftRef.current, savedDraftRef.current) });
   }
 
   const runAutoSaveRef = React.useRef<() => Promise<void>>(async () => undefined);
@@ -429,7 +456,7 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
         pausedRef.current = true;
         updateSaveState({
           phase: "error",
-          message: `${message}（已自动重试 ${RETRY_MAX_ATTEMPTS} 次仍未成功，自动保存已暂停）`,
+          message: `${message}（已自动重试 ${RETRY_MAX_ATTEMPTS} 次仍未成功，保存已暂停）`,
           retryable: true,
           attempts,
         });
@@ -447,7 +474,7 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
       pausedRef.current = true;
       updateSaveState({
         phase: "error",
-        message: `${message}（自动保存已暂停，点「重试保存」可继续）`,
+        message: `${message}（保存已暂停，点「重试保存」可继续）`,
         retryable: false,
       });
     }
@@ -469,7 +496,30 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
     if (sameDraft(latestDraftRef.current, snapshot)) {
       updateSaveState({ phase: "saved", savedAt });
     } else {
-      updateSaveState({ phase: "dirty" });
+      updateSaveState({ phase: "dirty", dirtyKind: dirtyKindOf(latestDraftRef.current, snapshot) });
+    }
+  }
+
+  /**
+   * 正文自动保存成功后：只回写快照里的正文。
+   *
+   * 元信息（标题 / 摘要 / 别名 / 标签…）不在自动保存范围内，它们的服务端值仍是旧值，
+   * 所以这里只替换 contentMd，其余字段保持「未保存」，页面继续提示用户手动保存。
+   */
+  function markContentSaved(savedAt: string, contentMd: string) {
+    baseUpdatedAtRef.current = savedAt;
+    savedDraftRef.current = { ...savedDraftRef.current, contentMd };
+    setUpdatedAt(savedAt);
+    retryAttemptRef.current = 0;
+    pausedRef.current = false;
+    errorToastShownRef.current = false;
+    if (sameDraft(latestDraftRef.current, savedDraftRef.current)) {
+      updateSaveState({ phase: "saved", savedAt });
+    } else {
+      updateSaveState({
+        phase: "dirty",
+        dirtyKind: dirtyKindOf(latestDraftRef.current, savedDraftRef.current),
+      });
     }
   }
 
@@ -582,33 +632,30 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
   }
 
   /**
-   * 立即把待保存内容落盘（清掉防抖），用于「转草稿 / 切可见性」前的同步。
-   * @returns true=内容已同步；false=有冲突 / 保存失败 / 自动保存暂停，调用方应中止
-   */
-  async function flushPending(): Promise<boolean> {
-    window.clearTimeout(timerRef.current);
-    if (!postIdRef.current || conflictRef.current) return false;
-    if (!sameDraft(latestDraftRef.current, savedDraftRef.current)) {
-      await runAutoSaveRef.current();
-    }
-    return !conflictRef.current && sameDraft(latestDraftRef.current, savedDraftRef.current);
-  }
-
-  /**
    * 状态类操作（转草稿 / 切可见性）成功后：按「本地与已保存快照是否一致」推导状态，
-   * 而不是无脑置 saved —— 正文还有未保存改动时不能伪造“已保存”。
+   * 而不是无脑置 saved —— 还有未保存改动时不能伪造“已保存”。
    */
   function refreshSaveStateAfterWrite() {
     if (conflictRef.current) return;
     updateSaveState(
       sameDraft(latestDraftRef.current, savedDraftRef.current)
         ? { phase: "idle" }
-        : { phase: "dirty" },
+        : {
+            phase: "dirty",
+            dirtyKind: dirtyKindOf(latestDraftRef.current, savedDraftRef.current),
+          },
     );
   }
 
   /* ------------------------------ 自动保存 ------------------------------ */
 
+  /**
+   * 自动保存：只写正文。
+   *
+   * 1.5s 防抖后调 autosave 端点（带 updatedAt 乐观并发，冲突 409）。
+   * 请求体只有 contentMd：标题 / 摘要 / 别名 / 标签等元信息一律不参与自动保存，
+   * 必须由用户点「保存 / 发布」才写库。
+   */
   async function runAutoSave() {
     const postId = postIdRef.current;
     if (!postId || conflictRef.current || inFlightRef.current) return;
@@ -616,22 +663,10 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
 
     const draft = latestDraftRef.current;
     const saved = savedDraftRef.current;
-    const structureDirty = !sameStructure(draft, saved);
-    const textDirty = !sameText(draft, saved);
-    if (!structureDirty && !textDirty) {
+    // 正文没变就不发请求：元信息脏着时也保持「未保存」，等用户手动保存
+    if (sameContent(draft, saved)) {
       // 没有待保存内容：把可能残留的「未保存」状态收敛掉，别让徽标卡死
       if (saveStateRef.current.phase === "dirty") markDirty();
-      return;
-    }
-
-    if (!draft.title.trim()) {
-      updateSaveState({ phase: "error", message: "标题为空，已暂停自动保存" });
-      return;
-    }
-
-    const order = parseSeriesOrder(draft.seriesOrder);
-    if (structureDirty && order.error) {
-      updateSaveState({ phase: "error", message: order.error });
       return;
     }
 
@@ -639,26 +674,17 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
     updateSaveState({ phase: "saving" });
 
     try {
-      if (structureDirty) {
-        // PATCH 无原子锁：先校验版本，不一致进入冲突流程
-        if (!(await ensureVersionCurrent())) return;
-        const dto = await updatePost(postId, buildPayload(draft, order.value));
-        const snapshot = applyServerPost(dto, draft);
-        markSaved(dto.updatedAt, snapshot);
-      } else {
-        const result = await autosavePost(postId, {
-          title: draft.title,
-          summary: draft.summary,
-          contentMd: draft.contentMd,
-          updatedAt: baseUpdatedAtRef.current,
-        });
-        markSaved(result.updatedAt, draft);
-      }
+      // 只提交正文：服务端 autosave 是原子条件更新（带 updatedAt），不会写其它字段
+      const result = await autosavePost(postId, {
+        contentMd: draft.contentMd,
+        updatedAt: baseUpdatedAtRef.current,
+      });
+      markContentSaved(result.updatedAt, draft.contentMd);
     } catch (error) {
       handleSaveError(error);
     } finally {
       inFlightRef.current = false;
-      if (!conflictRef.current && !sameDraft(latestDraftRef.current, savedDraftRef.current)) {
+      if (!conflictRef.current && !sameContent(latestDraftRef.current, savedDraftRef.current)) {
         scheduleFlush();
       }
     }
@@ -690,8 +716,8 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
 
     flushedRef.current = false;
     if (patch.slug !== undefined) setSlugDirty(true);
-    // slug 也走结构字段自动保存：只 markDirty 会让「改别名」永远等手动保存
-    markDirtyAndSchedule();
+    // 元信息不参与自动保存：只标脏，等用户点「保存 / 发布」才写库
+    markDirty();
   }
 
   function handleContentChange(markdown: string) {
@@ -756,11 +782,11 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
     }
   }
 
-  /** 采纳：写 meta.summary，走既有自动保存；同时清建议卡 */
+  /** 采纳：写 meta.summary（不自动落库，需点「保存」）；同时清建议卡 */
   function acceptAiSummary(candidate: string) {
     handleMetaChange({ summary: candidate });
     updateAiSummary({ phase: "idle" });
-    toast.success("已采纳 AI 摘要");
+    toast.success("已采纳 AI 摘要，点「保存」后生效");
   }
 
   function dismissAiSummary() {
@@ -825,14 +851,14 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
   }
 
   /**
-   * 采纳 AI 建议的别名：写 meta.slug，走既有结构字段自动保存。
+   * 采纳 AI 建议的别名：写 meta.slug（不自动落库，需点「保存」）。
    *
    * 服务端已把 slug 归一化成合法形态，但空间内是否重名要等保存时才知道
    * （服务端会自动追加 -2 / -3），所以这里不做本地查重。
    */
   function acceptAiSlug(slug: string) {
     handleMetaChange({ slug });
-    toast.success("已采纳 AI 生成的 URL 别名");
+    toast.success("已采纳 AI 生成的 URL 别名，点「保存」后生效");
   }
 
   /**
@@ -853,7 +879,7 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
       return;
     }
     handleMetaChange({ tagNames: merged });
-    toast.success("已采纳 AI 生成的标签");
+    toast.success("已采纳 AI 生成的标签，点「保存」后生效");
   }
 
   function dismissAiMetadata() {
@@ -902,6 +928,64 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
     setEditorReady(true);
   }, []);
 
+  /**
+   * 显式落盘当前表单（全量 PATCH）。
+   *
+   * 元信息不参与自动保存，所以「转为草稿 / 切可见性 / 迁移空间」这类状态动作前
+   * 必须先把表单写库，否则用户刚改的标题、摘要、标签会被状态操作绕过去而丢失。
+   *
+   * @returns 保存后的文章详情；冲突 / 校验不通过 / 网络错误时返回 null
+   */
+  async function persistFields(): Promise<PostDetailDto | null> {
+    // 并发护栏：连点「保存 / 转为草稿」时只让一个请求在飞
+    if (persistInFlightRef.current) {
+      toast.info("正在保存，请稍候");
+      return null;
+    }
+    persistInFlightRef.current = true;
+    try {
+      return await submitFields();
+    } finally {
+      persistInFlightRef.current = false;
+    }
+  }
+
+  /** 落盘当前表单的内部实现：校验 → 版本预检 → 全量 PATCH */
+  async function submitFields(): Promise<PostDetailDto | null> {
+    const postId = postIdRef.current;
+    if (!postId) return null;
+    if (conflictRef.current) {
+      toast.error("请先处理冲突：重新载入或覆盖");
+      return null;
+    }
+    if (inFlightRef.current) {
+      toast.info("正在保存，请稍候");
+      return null;
+    }
+
+    const validation = validateBeforeSave();
+    if (!validation.ok) {
+      updateSaveState({ phase: "dirty" });
+      return null;
+    }
+    updateSaveState({ phase: "saving" });
+
+    const draft = materializeSlug(syncEditorContent());
+    try {
+      // PATCH 无原子锁：先比对版本再提交，不一致进入冲突流程
+      if (!(await ensureVersionCurrent())) return null;
+      const dto = await updatePost(postId, buildPayload(draft, validation.orderValue));
+      applyServerPost(dto);
+      markSaved(dto.updatedAt, { ...draft, slug: dto.slug });
+      setSlugDirty(false);
+      setFieldErrors({});
+      return dto;
+    } catch (error) {
+      handleSaveError(error);
+      return null;
+    }
+  }
+
   async function saveNow() {
     if (mode === "create") {
       await createArticle(false);
@@ -910,39 +994,18 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
 
     const postId = postIdRef.current;
     if (!postId) return;
-    if (conflictRef.current) {
-      toast.error("请先处理冲突：重新载入或覆盖");
-      return;
-    }
-    if (inFlightRef.current) {
-      toast.info("正在保存，请稍候");
-      return;
-    }
-
-    const validation = validateBeforeSave();
-    if (!validation.ok) return;
 
     window.clearTimeout(timerRef.current);
-    const draft = materializeSlug(syncEditorContent());
     setPending("save");
-    updateSaveState({ phase: "saving" });
 
     const previousSlug = postSlugRef.current;
     try {
-      // 显式保存是全量 PATCH（服务端无原子锁）：先比对版本再提交
-      if (!(await ensureVersionCurrent())) return;
-      const dto = await updatePost(postId, buildPayload(draft, validation.orderValue));
-      applyServerPost(dto);
-      markSaved(dto.updatedAt, { ...draft, slug: dto.slug });
-      setSlugDirty(false);
-      setFieldErrors({});
-
+      const dto = await persistFields();
+      if (!dto) return;
       toast.success("已保存");
       if (dto.slug !== previousSlug) {
         router.replace(`/${activeSpace.slug}/posts/${dto.slug}/edit`);
       }
-    } catch (error) {
-      handleSaveError(error);
     } finally {
       setPending(null);
     }
@@ -1056,8 +1119,8 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
       return;
     }
 
-    // 先把待保存内容落盘，避免状态接口与自动保存抢 updatedAt（否则下次保存 409）
-    const flushed = await flushPending();
+    // 先把表单落盘（含未自动保存的标题 / 标签等），避免状态接口绕过去丢改动
+    const flushed = await persistFields();
     if (!flushed) {
       toast.error("还有未保存内容，请先处理保存失败或冲突");
       return;
@@ -1094,7 +1157,8 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
     }
 
     const target: Visibility = metaRef.current.visibility === "private" ? "public" : "private";
-    const flushed = await flushPending();
+    // 先把表单落盘，避免切换可见性时把未保存的标题 / 标签绕过去
+    const flushed = await persistFields();
     if (!flushed) {
       toast.error("还有未保存内容，请先处理保存失败或冲突");
       return;
@@ -1111,7 +1175,8 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
       savedDraftRef.current = { ...savedDraftRef.current, visibility: dto.visibility };
       applyServerPost(dto);
       refreshSaveStateAfterWrite();
-      if (!sameDraft(latestDraftRef.current, savedDraftRef.current)) scheduleFlush();
+      // 只有正文脏才需要排自动保存；元信息脏由用户手动保存
+      if (!sameContent(latestDraftRef.current, savedDraftRef.current)) scheduleFlush();
       toast.success(target === "public" ? "已切换为公开" : "已切换为私密");
     } catch (error) {
       toast.error(toErrorMessage(error, "切换可见性失败"));
@@ -1175,7 +1240,7 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
   /**
    * 编辑模式：把已存在的文章迁移到另一个空间。
    *
-   * 迁移前先把待保存内容落盘：否则正文会留在旧空间，迁移后版本号对不上。
+   * 迁移前先把表单落盘：否则正文会留在旧空间，迁移后版本号对不上；
    * 迁移成功后以服务端返回为准（slug 可能被重分配，系列已清空，标签按名重建）。
    */
   async function moveArticleToSpace(target: EditorSpace) {
@@ -1190,7 +1255,7 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
       return;
     }
 
-    const flushed = await flushPending();
+    const flushed = await persistFields();
     if (!flushed) {
       toast.error("还有未保存内容，请先处理保存失败或冲突");
       return;
@@ -1385,8 +1450,8 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
    * - App Router 客户端导航不触发 beforeunload，所以点击拦截 / 后退确认里主动调用；
    * - 刷新 / 关闭走 beforeunload，同一函数，flushedRef 防重；
    * - keepalive 有 64KB 总预算（含 header），超限就不发、只给明确提示，绝不静默丢稿；
-   * - 只发 autosave（带 updatedAt 乐观锁）：冲突时服务端拒绝，不会静默覆盖；
-   *   结构字段（URL 别名 / 标签等）无法在这里安全提交，脏了就给提示。
+   * - 只发 autosave 且只带 contentMd（带 updatedAt 乐观锁）：冲突时服务端拒绝，不会静默覆盖；
+   *   元信息（标题 / 别名 / 标签等）不参与自动保存，脏了就给提示，由用户回编辑页手动保存。
    */
   function flushOnUnload() {
     if (flushedRef.current) return;
@@ -1405,14 +1470,13 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
     }
     if (sameDraft(draft, savedDraftRef.current)) return;
 
-    if (!draft.title.trim()) {
-      toast.warning("标题为空，离开时无法自动保存正文");
+    // 正文没变但元信息脏：没有正文可提交，直接提醒设置未保存
+    if (sameContent(draft, savedDraftRef.current)) {
+      toast.warning("标题、别名等设置尚未保存，离开后不会保留");
       return;
     }
 
     const payload = JSON.stringify({
-      title: draft.title,
-      summary: draft.summary,
       contentMd: draft.contentMd,
       updatedAt: baseUpdatedAtRef.current,
     });
@@ -1431,8 +1495,8 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
       keepalive: true,
     }).catch(() => undefined);
 
-    if (!sameStructure(draft, savedDraftRef.current)) {
-      toast.warning("URL 别名、标签等设置未能随离开保存，请回到编辑页确认");
+    if (!sameDraft(draft, savedDraftRef.current)) {
+      toast.warning("标题、别名、标签等设置未能随离开保存，请回到编辑页确认");
     }
   }
 
@@ -1450,7 +1514,12 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
     pausedRef.current = false;
     errorToastShownRef.current = false;
     updateSaveState({ phase: "dirty" });
-    void runAutoSaveRef.current();
+    // 正文脏就重试自动保存；只有元信息脏时走手动保存（全量 PATCH）
+    if (!sameContent(latestDraftRef.current, savedDraftRef.current)) {
+      void runAutoSaveRef.current();
+      return;
+    }
+    void saveNow();
   }
 
   function cancelLeave() {
@@ -1605,7 +1674,11 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
           : saveState.phase === "conflict"
             ? "有冲突"
             : saveState.phase === "dirty"
-              ? "未保存"
+              ? saveState.dirtyKind === "settings"
+                ? "设置未保存"
+                : saveState.dirtyKind === "content"
+                  ? "正文未保存"
+                  : "未保存"
               : mode === "create"
                 ? "未创建"
                 : "已同步";
@@ -2007,13 +2080,13 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
           <AlertDialogHeader>
             <AlertDialogTitle className="font-serif">还有未保存的改动</AlertDialogTitle>
             <AlertDialogDescription>
-              离开前会尽力自动保存一次正文；超过 64KB，或 URL 别名 / 标签等设置可能无法提交。
+              离开前会自动保存一次正文；标题、别名、标签等设置不会自动保存，需要先点「保存」。
               确定离开吗？
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>留在这里</AlertDialogCancel>
-            <AlertDialogAction onClick={confirmLeave}>保存并离开</AlertDialogAction>
+            <AlertDialogAction onClick={confirmLeave}>保存正文并离开</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

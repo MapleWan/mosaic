@@ -328,7 +328,11 @@ function saveStateText(state: SaveState, mode: EditorMode): string {
     case "conflict":
       return "内容已在别处更新";
     case "dirty":
-      return "有未保存改动";
+      return state.dirtyKind === "settings"
+        ? "设置未保存"
+        : state.dirtyKind === "content"
+          ? "正文未保存"
+          : "有未保存改动";
     default:
       return mode === "create" ? "尚未创建" : "已同步";
   }
@@ -648,7 +652,7 @@ export function MetaPanel(props: MetaPanelProps) {
           />
           <p id={`${slugId}-hint`} className="text-xs text-muted-foreground">
             {slugDirty
-              ? "已修改，自动保存会同步到服务端；发布后再改会影响旧链接"
+              ? "已修改，点「保存」后生效；发布后再改会影响旧链接"
               : "留空时保存会按标题生成（浏览器只能转写拉丁字符，纯中文标题会沿用当前别名）"}
           </p>
           {fieldErrors.slug && (
