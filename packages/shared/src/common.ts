@@ -34,6 +34,10 @@ export const ErrorCodeSchema = z.enum([
   'AGENT_MODEL_UNAVAILABLE',
   /** 会话里还有待确认的写操作（409）：必须先批准或拒绝才能继续提问 */
   'AGENT_PROPOSAL_PENDING',
+  /** 资产内容包含密钥凭据（400）：捕获入口拒收，防止 PAT / API Key 落库 */
+  'ASSET_SECRET_DETECTED',
+  /** 重复记忆（200 语义提示 / 409）：已合并到现有条目，返回目标 id */
+  'ASSET_DUPLICATE',
   /** 未预期异常（500）；仅兜底用，业务错误必须给出更精确的 code */
   'INTERNAL_ERROR',
 ]);

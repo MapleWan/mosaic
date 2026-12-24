@@ -22,6 +22,10 @@ export interface ViewerRequest extends IncomingMessage {
   viewer?: Viewer;
   authSession?: RequestSessionContext;
   admin?: AdminRequestContext;
+  /** PAT Bearer 认证成功后由 PatGuard 挂载的 token 主键（限流与审计维度） */
+  patTokenId?: string;
+  /** PAT Bearer 认证成功后由 PatGuard 挂载的 token 归属用户 id */
+  patUserId?: string;
   /** express 依据 trust proxy 解析出的客户端 IP */
   ip?: string;
   /** express 解析出的协议（只有信任代理时才会采用 X-Forwarded-Proto） */

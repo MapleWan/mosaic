@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { BookOpenTextIcon, CalendarDaysIcon, ChevronRightIcon, QuoteIcon, StickyNoteIcon } from "lucide-react";
+import { BookOpenTextIcon, BrainIcon, CalendarDaysIcon, ChevronRightIcon, QuoteIcon, StickyNoteIcon } from "lucide-react";
 import type { KnowledgeCitationsPayload, KnowledgeSearchItemDto, KnowledgeSourceType } from "@maple/shared";
 
 import type { ToolTraceItem } from "./chat-model";
@@ -21,6 +21,7 @@ const SOURCE_META: Record<
   post: { label: "文章", Icon: BookOpenTextIcon },
   journal: { label: "日志", Icon: CalendarDaysIcon },
   note: { label: "便笺", Icon: StickyNoteIcon },
+  memory: { label: "记忆", Icon: BrainIcon },
 };
 
 /** 按来源去重：命中是块级的，同一篇文章 / 同一天日志只留一条（载荷生成处已去重，这里兜底旧数据） */

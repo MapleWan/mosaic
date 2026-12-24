@@ -5,7 +5,7 @@ import {
   type ExecutionContext,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { ErrorCode } from '@maple/shared';
+import { ErrorCode, PAT_PREFIX } from '@maple/shared';
 import { CSRF_COOKIE, CSRF_HEADER, isCsrfExempt } from './auth.constants.js';
 import { isValidCsrfPair } from './session-token.js';
 import {
@@ -33,6 +33,13 @@ export class CsrfGuard implements CanActivate {
     const method = (req.method ?? 'GET').toUpperCase();
 
     if (SAFE_METHODS.has(method) || isCsrfExempt(getPathname(req))) {
+      return true;
+    }
+
+    // PAT Bearer 端点不走 CSRF：自定义 Authorization 头无法被浏览器 CSRF 攻击附带，
+    // 带合法格式 PAT 前缀的请求必然非浏览器直发，双提交 Cookie 不适用。
+    const authHeader = readHeader(req.headers, 'authorization');
+    if (authHeader?.startsWith(`Bearer ${PAT_PREFIX}`)) {
       return true;
     }
 

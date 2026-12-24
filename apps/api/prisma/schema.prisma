@@ -62,6 +62,42 @@ enum LlmReasoningEffort {
   max
 }
 
+/// 资产类型：记忆 / 规则 / 技能
+enum AssetType {
+  memory
+  rule
+  skill
+}
+
+/// 资产生命周期状态
+enum AssetStatus {
+  pending
+  active
+  archived
+  stale
+}
+
+/// 记忆类别
+enum MemoryCategory {
+  preference
+  fact
+  lesson
+}
+
+/// 资产作用域
+enum AssetScope {
+  user
+  project
+}
+
+/// 资产生成方式（来源追踪）：AI 生成 / 人工编写 / 外部导入 / 从其他资产派生
+enum AssetGenerationMethod {
+  ai
+  human
+  imported
+  derived
+}
+
 /// 站点用户：通过管理员邀请链接注册，拥有自己的空间；无注册入口
 model User {
   id            String    @id @default(cuid())
@@ -89,6 +125,9 @@ model User {
   agentConversations AgentConversation[]
   agentRuns       AgentRun[]
   agentProposals  AgentProposal[]
+  projectAnchors       ProjectAnchor[]
+  agentAssets          AgentAsset[]
+  personalAccessTokens PersonalAccessToken[]
 
   avatarImageId String? @map("avatar_image_id")
   avatarImage   Image?  @relation("UserAvatar", fields: [avatarImageId], references: [id], onDelete: SetNull)
@@ -776,4 +815,175 @@ model CheckpointWrite {
 
   @@id([threadId, checkpointNs, checkpointId, taskId, idx])
   @@map("checkpoint_writes")
+}
+
+// ---------------------------------------------------------------------------
+// Agent 资产中枢
+//
+// 边界：
+// - agent_assets 统一承载记忆/规则/技能三类资产，type 字段区分；
+// - project_anchors 以 git remote 归一化哈希为身份，资产可空绑定；
+// - personal_access_tokens 是外部 harness/CLI 的凭证，SHA-256 哈希存储；
+// - asset_audit_logs 记录 PAT 通道的写调用审计；
+// - 所有表都以 userId 收窄查询，与 knowledge_chunks 同口径。
+// ---------------------------------------------------------------------------
+
+/// 项目锚点：以 git remote URL 归一化哈希为主身份
+model ProjectAnchor {
+  id          String   @id @default(cuid())
+  userId      String   @map("user_id")
+  /// git remote 归一化后的 SHA-256（去协议/.git 后缀/大小写）
+  /// 每用户唯一：(user_id, fingerprint) 复合唯一——多用户可 clone 同一公开仓库，
+  /// 锚点必须按用户隔离，不能跨用户共享（否则互相看到/挂载对方锚点）。
+  fingerprint String
+  /// 用户可读名称（可改名）
+  displayName String   @map("display_name")
+  /// 原始 remote URL（展示与调试用）
+  remoteUrl   String?  @map("remote_url")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  user   User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  assets AgentAsset[]
+
+  @@unique([userId, fingerprint])
+  @@index([userId])
+  @@map("project_anchors")
+}
+
+/// 统一资产表：记忆/规则/技能三类共用
+model AgentAsset {
+  id              String          @id @default(cuid())
+  userId          String          @map("user_id")
+  type            AssetType
+  status          AssetStatus     @default(pending)
+  scope           AssetScope      @default(user)
+  /// 绑定项目锚点；null = 用户级
+  projectAnchorId String?         @map("project_anchor_id")
+
+  // --- 记忆专有 ---
+  category        MemoryCategory?
+  /// 一句话结论标题（精简索引用，目标 ≤50 token）
+  title           String          @default("")
+  /// 标签（自由文本，逗号分隔）
+  tags            String          @default("")
+
+  // --- 通用 ---
+  /// 正文：记忆的完整结论 / 规则的 Markdown / 技能的 SKILL.md 内容
+  content         String          @default("")
+  /// 原始素材（提炼前文本，供策展对照）
+  rawInput        String?         @map("raw_input")
+  /// 来源 harness 标识（claude-code / qoder / cursor 等）
+  sourceHarness   String?         @map("source_harness")
+  /// 晋升后的规则 ID（记忆被晋升时填写，标记已晋升避免重复分发）
+  promotedToId    String?         @map("promoted_to_id")
+
+  // --- 来源追踪 ---
+  /// 外部引用 URL（GitHub 仓库、marketplace 链接等）
+  sourceUrl         String?                @map("source_url")
+  /// 生成方式
+  generationMethod  AssetGenerationMethod? @map("generation_method")
+  /// 派生/fork 来源资产 ID（普通字符串，不建 Prisma 自引用关系）
+  derivedFromId     String?                @map("derived_from_id")
+  /// 原作者显示名
+  authorName        String?                @map("author_name")
+  /// 原作者主页 URL
+  authorUrl         String?                @map("author_url")
+  /// 当前版本号（每次内容变更 +1）
+  currentVersion    Int                    @default(1) @map("current_version")
+
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projectAnchor ProjectAnchor? @relation(fields: [projectAnchorId], references: [id], onDelete: SetNull)
+  files         AgentAssetFile[]
+  revisions     AssetRevision[]
+
+  @@index([userId, type, status])
+  @@index([userId, scope, status])
+  @@index([projectAnchorId])
+  @@map("agent_assets")
+}
+
+/// Personal Access Token：外部 harness 与 CLI 的凭证
+model PersonalAccessToken {
+  id         String    @id @default(cuid())
+  userId     String    @map("user_id")
+  /// 用户命名（建议按设备）
+  name       String
+  /// SHA-256 哈希存储，明文仅创建时返回一次
+  tokenHash  String    @unique @map("token_hash")
+  /// 末 8 位，列表展示用
+  tokenHint  String    @map("token_hint")
+  expiresAt  DateTime? @map("expires_at")
+  revokedAt  DateTime? @map("revoked_at")
+  lastUsedAt DateTime? @map("last_used_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("personal_access_tokens")
+}
+
+/// PAT 调用审计记录
+model AssetAuditLog {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  tokenId   String?  @map("token_id")
+  /// 工具名或操作标识（memory.save / memory.search / sync 等）
+  action    String
+  /// 结果概要（成功/失败/条数）
+  result    String   @default("")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([userId, createdAt])
+  @@map("asset_audit_logs")
+}
+
+/// 技能附属文件：完整 SKILL.md 目录支持（scripts/references/assets）
+model AgentAssetFile {
+  id           String   @id @default(cuid())
+  assetId      String   @map("asset_id")
+  /// 相对于技能根目录的路径（如 scripts/build.sh、references/api.md）
+  path         String
+  /// 文件内容（文本）
+  content      String   @default("")
+  /// 是否保留可执行权限（渲染后 chmod +x）
+  isExecutable Boolean  @default(false) @map("is_executable")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  asset AgentAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@unique([assetId, path])
+  @@index([assetId])
+  @@map("agent_asset_files")
+}
+
+/// 资产版本快照：每次保存自动创建一条，支持历史浏览与回滚
+model AssetRevision {
+  id            String           @id @default(cuid())
+  assetId       String           @map("asset_id")
+  /// 单调递增版本号，从 1 开始
+  version       Int
+  title         String           @default("")
+  content       String           @default("")
+  tags          String           @default("")
+  category      MemoryCategory?
+  scope         AssetScope       @default(user)
+  /// 附属文件快照：[{path, content, isExecutable}] 的 JSON 数组
+  filesSnapshot Json             @default("[]") @map("files_snapshot")
+  /// 变更备注（CLI 可传 --change-note，Web 可选填）
+  changeNote    String?          @map("change_note")
+  /// 触发来源：web | cli | system
+  changedBy     String           @default("web") @map("changed_by")
+  createdAt     DateTime         @default(now()) @map("created_at")
+
+  asset AgentAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@unique([assetId, version])
+  @@index([assetId, version(sort: Desc)])
+  @@map("asset_revisions")
 }

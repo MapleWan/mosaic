@@ -4,6 +4,7 @@ node_modules/
 # 构建产物
 .next/
 dist/
+packages/cli/release/
 out/
 generated/
 .turbo/

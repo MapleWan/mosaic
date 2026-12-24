@@ -23,3 +23,4 @@ export * from './knowledge.js';
 export * from './agents.js';
 export * from './agent-events.js';
 export * from './admin.js';
+export * from './assets.js';

@@ -125,6 +125,7 @@ export class KnowledgeIndexService implements OnModuleInit, OnModuleDestroy {
       ...(await this.scanStalePosts()),
       ...(await this.scanStaleJournal()),
       ...(await this.scanStaleNotes()),
+      ...(await this.scanStaleMemories()),
     );
     for (const pair of pairs) this.enqueue(pair.sourceType, pair.sourceId);
     if (pairs.length > 0) {
@@ -179,12 +180,29 @@ export class KnowledgeIndexService implements OnModuleInit, OnModuleDestroy {
     return rows.map((row) => ({ sourceType: 'note' as const, sourceId: row.id }));
   }
 
+  private async scanStaleMemories(): Promise<Array<{ sourceType: KnowledgeSourceType; sourceId: string }>> {
+    const rows = await this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      SELECT a."id"
+      FROM "agent_assets" a
+      LEFT JOIN LATERAL (
+        SELECT max(k."updated_at") AS max_updated
+        FROM "knowledge_chunks" k
+        WHERE k."scope" = ${SCOPE_PERSONAL} AND k."source_type" = 'memory' AND k."source_id" = a."id"
+      ) m ON TRUE
+      WHERE a."type" = 'memory' AND a."status" = 'active'
+        AND (m.max_updated IS NULL OR m.max_updated < a."updated_at")
+      LIMIT ${SWEEP_LIMIT}
+    `);
+    return rows.map((row) => ({ sourceType: 'memory' as const, sourceId: row.id }));
+  }
+
   /** 源行已不存在的残留块统一删掉（正常路径走 removeSource，这里兜调用方漏网） */
   private async pruneDangling(): Promise<void> {
     const deletes: Array<[KnowledgeSourceType, string]> = [
       ['post', 'posts'],
       ['journal', 'daily_entries'],
       ['note', 'sticky_notes'],
+      ['memory', 'agent_assets'],
     ];
     for (const [sourceType, table] of deletes) {
       try {
@@ -307,6 +325,14 @@ export class KnowledgeIndexService implements OnModuleInit, OnModuleDestroy {
       if (!entry) return null;
       // @db.Date 读出的是 UTC 零点，用 dayKey 取 UTC 部件（与 journal 全域同一口径）
       return { userId: entry.userId, title: `${dayKey(entry.day)} 日志`, body: entry.contentMd };
+    }
+    if (sourceType === 'memory') {
+      const asset = await this.prisma.agentAsset.findUnique({
+        where: { id: sourceId },
+        select: { userId: true, title: true, content: true, status: true },
+      });
+      if (!asset || asset.status !== 'active') return null;
+      return { userId: asset.userId, title: asset.title || '记忆', body: asset.content };
     }
     const note = await this.prisma.stickyNote.findUnique({
       where: { id: sourceId },

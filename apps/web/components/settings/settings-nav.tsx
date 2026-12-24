@@ -17,7 +17,7 @@ const ITEMS = [
  * 外框与胶囊的样式由 .glass-bar-inline / .bar-pill 提供（和导入步骤条共用），
  * 这里只负责滚动容器、页签顺序与当前项判定。
  *
- * sm 以下只留图标：手机上一行塞不下五个中文页签，横排要靠滚动才看全，
+ * sm 以下只留图标：手机上一行塞不下四个中文页签，横排要靠滚动才看全，
  * 不如只留图标（aria-label + title 兼顾读屏与悬停），点开就知道是哪一项。
  */
 export function SettingsNav() {

@@ -7,7 +7,7 @@ import { z } from 'zod';
  * 可见性与归属收窄在服务端 SQL 内联完成，本契约只描述返回结构。
  */
 
-export const KNOWLEDGE_SOURCE_TYPES = ['post', 'journal', 'note'] as const;
+export const KNOWLEDGE_SOURCE_TYPES = ['post', 'journal', 'note', 'memory'] as const;
 export type KnowledgeSourceType = (typeof KNOWLEDGE_SOURCE_TYPES)[number];
 
 /** 查询文本上限：语义检索的 query 不该是一整篇文章 */

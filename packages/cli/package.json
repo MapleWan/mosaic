@@ -1,0 +1,29 @@
+{
+  "name": "@maple/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Mosaic Agent 资产中枢 CLI — 云端资产渲染为本机原生文件",
+  "bin": {
+    "mosaic": "./dist/index.js"
+  },
+  "scripts": {
+    "dev": "tsx src/index.ts",
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "build:offline": "node scripts/build-offline.mjs"
+  },
+  "dependencies": {
+    "@maple/shared": "workspace:*",
+    "commander": "^13.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "esbuild": "0.28.2",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

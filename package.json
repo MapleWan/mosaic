@@ -11,7 +11,9 @@
     "dev:web": "pnpm --filter @maple/web dev",
     "dev:api": "pnpm --filter @maple/api dev",
     "dev:admin": "pnpm --filter @maple/admin dev",
+    "cli:dev": "pnpm --filter @maple/cli dev",
     "build": "pnpm --filter @maple/shared build && pnpm --filter @maple/api build && pnpm --filter @maple/web build && pnpm --filter @maple/admin build",
+    "build:cli": "pnpm --filter @maple/shared build && pnpm --filter @maple/cli build",
     "typecheck": "pnpm --filter @maple/shared build && pnpm -r typecheck",
     "db:migrate": "pnpm --filter @maple/api db:migrate",
     "db:deploy": "pnpm --filter @maple/api db:deploy",
@@ -32,7 +34,8 @@
     "deploy:status": "bash scripts/deploy.sh status",
     "deploy:logs": "bash scripts/deploy.sh logs",
     "deploy:backup": "bash scripts/deploy.sh backup",
-    "verify:api": "bash scripts/verify-api.sh"
+    "verify:api": "bash scripts/verify-api.sh",
+    "build:cli:offline": "pnpm --filter @maple/cli build:offline"
   },
   "devDependencies": {
     "typescript": "6.0.3",

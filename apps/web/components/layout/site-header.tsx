@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  BlocksIcon,
   CheckIcon,
   HomeIcon,
   ImageIcon,
@@ -459,6 +460,12 @@ function MobileNav({
                 </Button>
               )}
               <Button asChild variant="ghost" className="w-full justify-center gap-2">
+                <Link href="/assets" onClick={close}>
+                  <BlocksIcon className="size-4" aria-hidden />
+                  资产
+                </Link>
+              </Button>
+              <Button asChild variant="ghost" className="w-full justify-center gap-2">
                 <Link href="/settings" onClick={close}>
                   <SettingsIcon className="size-4" aria-hidden />
                   设置
@@ -595,6 +602,25 @@ export function SiteHeader({ viewer, spaces, siteName = "Mosaic", agentsEnabled 
                 </Link>
               </Button>
             )}
+
+            {/* 资产中枢：记忆 / 规则 / 技能的策展入口，与每日记录、智能体同级 */}
+            <Button
+              asChild
+              variant="ghost"
+              size="sm"
+              aria-label="资产"
+              title="资产"
+              className={cn(
+                "gap-1.5 rounded-full text-muted-foreground hover:text-foreground",
+                (pathname === "/assets" || pathname.startsWith("/assets/")) &&
+                  "bg-accent font-medium text-foreground",
+              )}
+            >
+              <Link href="/assets">
+                <BlocksIcon className="size-4 shrink-0" aria-hidden />
+                <span className="hidden lg:inline">资产</span>
+              </Link>
+            </Button>
           </div>
         )}
 

@@ -22,6 +22,9 @@ export const COOKIE_PATH = '/';
  * CSRF 豁免路径（不含 /api 前缀写法也接受）：
  * - GET /auth/csrf 本身用于下发 token，不能先要求 token
  * - /health 供探活使用，无副作用
+ *
+ * PAT Bearer 端点不走 CSRF：CsrfGuard 对 `Authorization: Bearer msc_` 前缀直接放行
+ * （CLI 与外部 harness 均走 PAT，不携带 Cookie，双提交无从谈起）。
  */
 const CSRF_EXEMPT_PATHS = new Set(['/auth/csrf', '/health']);
 
