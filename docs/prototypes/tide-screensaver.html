@@ -1,0 +1,837 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070d1f">
+<title>Mosaic · 月汐屏保</title>
+<style>
+/* ============ Mosaic 月汐 · 平板常驻潮汐屏保 ============
+   方案：不做漂浮粒子，而在平板里开一扇「看海的窗」。
+   生成式丝绸海面 + 月亮倒影 + 星空，每一次波形都不重复。
+   声音只绑定可见事件：触水滴音 / 流星风铃，无持续底噪。 */
+@font-face {
+  font-family: "Noto Sans SC";
+  src: url("../../apps/web/public/fonts/NotoSansSC-Subset.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+:root {
+  --accent: #9fc2ff;
+  --text: #eef3ff;
+  --sub: rgba(216, 226, 248, .68);
+  --ui: rgba(10, 16, 34, .58);
+  --ui-solid: #0d1428;
+  --border: rgba(159, 194, 255, .22);
+  --bg0: #070d1f;
+  --font-body: "Noto Sans SC", ui-sans-serif, system-ui, -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --ease: cubic-bezier(.22, 1, .36, 1);
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { height: 100%; overflow: hidden; }
+body {
+  background: var(--bg0); color: var(--text); font-family: var(--font-body);
+  overscroll-behavior: none; -webkit-user-select: none; user-select: none;
+  -webkit-tap-highlight-color: transparent; transition: background 600ms var(--ease);
+}
+#scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
+.grain {
+  position: fixed; inset: 0; pointer-events: none; z-index: 2; opacity: .05; mix-blend-mode: screen;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.6'/%3E%3C/svg%3E");
+}
+.vignette {
+  position: fixed; inset: 0; pointer-events: none; z-index: 2;
+  background: radial-gradient(130% 100% at 50% 38%, transparent 58%, rgba(0, 0, 0, .36) 100%);
+}
+#dim { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; z-index: 3; transition: opacity 2s linear; }
+
+/* ---------- 时钟（悬在天空，缓慢漂移防烧屏） ---------- */
+#clock-drift { position: fixed; inset: 0; z-index: 4; pointer-events: none; will-change: transform; }
+#clock { position: absolute; left: 6vw; top: 15vh; max-width: 56vw; transition: opacity 1.2s var(--ease); }
+#clock.hidden { display: none; }
+#clock .time {
+  font-weight: 100; line-height: 1.04; letter-spacing: .015em; font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 30px color-mix(in srgb, var(--accent) 38%, transparent), 0 2px 20px rgba(0,0,0,.4);
+}
+#clock .colon { animation: blink 2s steps(1) infinite; }
+@keyframes blink { 50% { opacity: .22; } }
+#clock .date { margin-top: 12px; font-size: clamp(14px, 2vw, 20px); font-weight: 300; color: var(--sub); letter-spacing: .16em; }
+#clock .verse {
+  margin-top: 8px; font-size: clamp(12px, 1.6vw, 16px); font-weight: 300; color: var(--sub);
+  letter-spacing: .08em; transition: opacity 900ms var(--ease);
+}
+#clock .verse.fading { opacity: 0; }
+#clock[data-style="big"] .time { font-size: clamp(72px, 12vw, 150px); }
+#clock[data-style="big"] .time .sec { display: none; }
+#clock[data-style="thin"] .time { font-size: clamp(44px, 7vw, 88px); font-weight: 200; }
+#clock[data-style="thin"] .time .sec { font-size: .42em; color: var(--sub); margin-left: .18em; }
+
+/* ---------- 顶栏 ---------- */
+#topbar {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 6;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: max(14px, env(safe-area-inset-top)) 20px 12px;
+  transition: opacity 1.2s var(--ease);
+}
+.brand { display: flex; align-items: center; gap: 10px; font-size: 14px; letter-spacing: .12em; color: var(--sub); }
+.brand svg { width: 26px; height: 26px; filter: drop-shadow(0 0 8px color-mix(in srgb, var(--accent) 60%, transparent)); }
+.brand b { color: var(--text); font-weight: 500; }
+.top-actions { display: flex; gap: 8px; }
+.icon-btn {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 8px 13px; border-radius: 999px; border: 1px solid var(--border);
+  background: var(--ui); color: var(--text); font-family: inherit; font-size: 12.5px; letter-spacing: .05em;
+  cursor: pointer; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  transition: border-color 160ms var(--ease), transform 160ms var(--ease);
+}
+.icon-btn:hover { border-color: var(--accent); transform: translateY(-1px); }
+.icon-btn:active { transform: scale(.97); }
+.icon-btn svg { width: 15px; height: 15px; flex: none; }
+.icon-btn .off { display: none; }
+.icon-btn.muted .on { display: none; }
+.icon-btn.muted .off { display: inline; }
+.icon-btn.muted { color: var(--sub); }
+
+/* ---------- 常驻调节坞 ---------- */
+#dock {
+  position: fixed; z-index: 6; right: 16px; top: 72px; bottom: 16px; width: 268px;
+  display: flex; flex-direction: column;
+  border-radius: 20px; border: 1px solid var(--border); background: var(--ui);
+  backdrop-filter: blur(20px) saturate(150%); -webkit-backdrop-filter: blur(20px) saturate(150%);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .35), inset 0 1px 0 color-mix(in srgb, var(--text) 10%, transparent);
+  transition: opacity 1.2s var(--ease); overflow: hidden;
+}
+.dock-head { padding: 16px 18px 10px; flex: none; }
+.dock-head h2 { font-size: 14px; font-weight: 500; letter-spacing: .18em; }
+.dock-head p { font-size: 11px; color: var(--sub); margin-top: 4px; letter-spacing: .05em; }
+.dock-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 18px 18px; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--accent) 55%, transparent) transparent; }
+.dock-scroll::-webkit-scrollbar { width: 6px; }
+.dock-scroll::-webkit-scrollbar-track { background: transparent; }
+.dock-scroll::-webkit-scrollbar-thumb { border-radius: 999px; background: color-mix(in srgb, var(--accent) 45%, transparent); }
+.dock-scroll::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--accent) 75%, transparent); }
+@supports (-moz-appearance: none) {
+  .dock-scroll { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--accent) 55%, transparent) transparent; }
+}
+.group { margin-top: 14px; }
+.group > .g-title { font-size: 10.5px; letter-spacing: .28em; color: var(--sub); margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
+.group > .g-title::after { content: ""; flex: 1; height: 1px; background: color-mix(in srgb, var(--border) 70%, transparent); }
+.field { margin-bottom: 13px; }
+.field .f-row { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
+.field label { font-size: 12.5px; font-weight: 300; letter-spacing: .06em; }
+.field output { font-size: 11.5px; color: var(--accent); font-variant-numeric: tabular-nums; }
+select {
+  width: 100%; appearance: none; -webkit-appearance: none;
+  padding: 9px 32px 9px 12px; border-radius: 12px; border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--ui-solid) 72%, transparent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%2399a8c8' stroke-width='1.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 12px center;
+  color: var(--text); font-family: inherit; font-size: 12.5px; cursor: pointer;
+  transition: border-color 160ms var(--ease);
+}
+select:hover, select:focus-visible { border-color: var(--accent); outline: none; }
+input[type="range"] { width: 100%; appearance: none; -webkit-appearance: none; height: 22px; background: transparent; cursor: pointer; }
+input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 999px; background: linear-gradient(to right, var(--accent) var(--fill, 50%), color-mix(in srgb, var(--text) 16%, transparent) var(--fill, 50%)); }
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 16px; height: 16px; margin-top: -6px; border-radius: 50%;
+  background: var(--text); border: 2px solid var(--accent);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 65%, transparent);
+  transition: transform 140ms var(--ease);
+}
+input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.18); }
+input[type="range"]::-moz-range-track { height: 4px; border-radius: 999px; background: color-mix(in srgb, var(--text) 16%, transparent); }
+input[type="range"]::-moz-range-progress { height: 4px; border-radius: 999px; background: var(--accent); }
+input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: var(--text); border: 2px solid var(--accent); box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 65%, transparent); }
+.switch-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 13px; }
+.switch-row label { font-size: 12.5px; font-weight: 300; letter-spacing: .06em; }
+.switch { position: relative; width: 40px; height: 22px; flex: none; cursor: pointer; }
+.switch input { position: absolute; opacity: 0; inset: 0; cursor: pointer; }
+.switch .track { position: absolute; inset: 0; border-radius: 999px; border: 1px solid var(--border); background: color-mix(in srgb, var(--text) 12%, transparent); transition: background 200ms var(--ease), border-color 200ms var(--ease); }
+.switch .knob { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--sub); transition: transform 220ms var(--ease), background 200ms var(--ease); }
+.switch input:checked ~ .track { background: color-mix(in srgb, var(--accent) 45%, transparent); border-color: var(--accent); }
+.switch input:checked ~ .knob { transform: translateX(18px); background: var(--text); box-shadow: 0 0 8px var(--accent); }
+.switch input:disabled ~ .track { opacity: .4; }
+.note { font-size: 10.5px; color: var(--sub); line-height: 1.5; margin: -6px 0 12px; }
+.actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px; }
+.act-btn {
+  padding: 10px 8px; border-radius: 12px; border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--ui-solid) 60%, transparent); color: var(--text);
+  font-family: inherit; font-size: 12px; letter-spacing: .08em; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  transition: border-color 160ms var(--ease), transform 160ms var(--ease);
+}
+.act-btn:hover { border-color: var(--accent); transform: translateY(-1px); }
+.act-btn:active { transform: scale(.97); }
+.act-btn.primary { grid-column: 1 / -1; background: color-mix(in srgb, var(--accent) 26%, transparent); border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
+.act-btn svg { width: 13px; height: 13px; }
+
+#hint {
+  position: fixed; left: 22px; bottom: max(16px, env(safe-area-inset-bottom)); z-index: 5;
+  font-size: 11.5px; letter-spacing: .1em; color: var(--sub); pointer-events: none;
+  transition: opacity 1.2s var(--ease);
+}
+#toast {
+  position: fixed; left: 50%; bottom: 34px; transform: translate(-50%, 16px); z-index: 8;
+  padding: 9px 18px; border-radius: 999px; border: 1px solid var(--border);
+  background: var(--ui); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  font-size: 12.5px; letter-spacing: .08em; opacity: 0; pointer-events: none;
+  transition: opacity 300ms var(--ease), transform 300ms var(--ease);
+}
+#toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* 闲置沉浸态：UI 淡出但始终可见可触 */
+body.idle #dock { opacity: .16; }
+body.idle #topbar { opacity: .12; }
+body.idle #hint { opacity: 0; }
+body.idle #clock { opacity: .85; }
+#dock:hover, body:not(.idle) #dock { opacity: 1; }
+
+@media (max-width: 760px) {
+  #dock { width: 224px; right: 10px; top: 64px; bottom: 10px; }
+  #clock { left: 5vw; max-width: 50vw; top: 12vh; }
+  .brand span.word { display: none; }
+  #hint { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #clock .colon { animation: none; }
+}
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<div class="grain"></div>
+<div class="vignette"></div>
+<div id="dim"></div>
+
+<div id="clock-drift">
+  <div id="clock" data-style="big">
+    <div class="time"><span id="t-h">--</span><span class="colon">:</span><span id="t-m">--</span><span class="sec" id="t-s"></span></div>
+    <div class="date" id="t-date">正在对时…</div>
+    <div class="verse" id="t-verse">海不催促任何事，包括时间</div>
+  </div>
+</div>
+
+<header id="topbar">
+  <div class="brand">
+    <svg viewBox="0 0 512 512" aria-hidden="true">
+      <defs>
+        <linearGradient id="mgSand" x1="0" y1="0" x2="0.3" y2="1">
+          <stop offset="0" stop-color="#c7a67c"/>
+          <stop offset="1" stop-color="#e8d0ae"/>
+        </linearGradient>
+        <linearGradient id="mgPlum" x1="0" y1="0" x2="0.3" y2="1">
+          <stop offset="0" stop-color="#9a7cb4"/>
+          <stop offset="1" stop-color="#bda6d2"/>
+        </linearGradient>
+        <linearGradient id="mgSage" x1="0" y1="0" x2="0.3" y2="1">
+          <stop offset="0" stop-color="#84b499"/>
+          <stop offset="1" stop-color="#aed6bf"/>
+        </linearGradient>
+        <linearGradient id="mgMint" x1="0" y1="0" x2="0.3" y2="1">
+          <stop offset="0" stop-color="#8fbfa4"/>
+          <stop offset="1" stop-color="#bcdfc9"/>
+        </linearGradient>
+      </defs>
+      <g>
+        <rect x="-72.1" y="-72.1" width="144.3" height="144.3" rx="54.8" fill="url(#mgSand)" transform="translate(153.9 224.3) rotate(-17.3)"/>
+        <rect x="-72.3" y="-72.3" width="144.6" height="144.6" rx="54.9" fill="url(#mgPlum)" transform="translate(357.9 229.4) rotate(11)"/>
+        <rect x="-61.1" y="-61.1" width="122.3" height="122.3" rx="46.5" fill="url(#mgSage)" transform="translate(153.9 345.5) rotate(7.2)"/>
+        <rect x="-57.6" y="-57.6" width="115.2" height="115.2" rx="43.8" fill="url(#mgSand)" transform="translate(349.8 350.4) rotate(3.5)"/>
+        <rect x="-64.4" y="-64.4" width="128.8" height="128.8" rx="48.9" fill="url(#mgPlum)" transform="translate(244.4 394.5) rotate(-34.7)"/>
+        <rect x="-84.8" y="-84.8" width="169.7" height="169.7" rx="64.5" fill="url(#mgMint)" transform="translate(253.1 146.5) rotate(-5.9)"/>
+      </g>
+    </svg>
+    <span><b>Mosaic</b><span class="word"> · 月汐屏保</span></span>
+  </div>
+  <div class="top-actions">
+    <button class="icon-btn" id="btn-sound" title="音效开关（快捷键 M）" aria-pressed="true">
+      <svg class="on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>
+      <svg class="off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="m22 9-6 6"/><path d="m16 9 6 6"/></svg>
+      <span id="sound-label">音效 开</span>
+    </button>
+    <button class="icon-btn" id="btn-full" title="进入全屏（快捷键 F / 双击画面）">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M16 3h3a2 2 0 0 1 2 2v3"/><path d="M8 21H5a2 2 0 0 1-2-2v-3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
+      <span id="full-label">全屏</span>
+    </button>
+  </div>
+</header>
+
+<aside id="dock" aria-label="潮汐调节面板">
+  <div class="dock-head">
+    <h2>潮汐调节</h2>
+    <p>所有改动即时生效 · 自动记忆</p>
+  </div>
+  <div class="dock-scroll">
+    <div class="group">
+      <div class="g-title">色彩</div>
+      <div class="field">
+        <div class="f-row"><label for="ctl-palette">主题色板</label></div>
+        <select id="ctl-palette">
+          <option value="moonlit">月汐 · 靛蓝银辉</option>
+          <option value="dusk">夕潮 · 落日熔金</option>
+          <option value="celadon">青海 · 碧玉微光</option>
+          <option value="ink">墨渊 · 黑白山海</option>
+        </select>
+      </div>
+    </div>
+    <div class="group">
+      <div class="g-title">潮汐</div>
+      <div class="field">
+        <div class="f-row"><label for="ctl-layers">波浪层数</label><output id="out-layers">12</output></div>
+        <input type="range" id="ctl-layers" min="6" max="20" step="1" value="12">
+      </div>
+      <div class="field">
+        <div class="f-row"><label for="ctl-speed">流动速度</label><output id="out-speed">90%</output></div>
+        <input type="range" id="ctl-speed" min="0" max="200" step="5" value="90">
+      </div>
+      <div class="field">
+        <div class="f-row"><label for="ctl-amp">浪高</label><output id="out-amp">80</output></div>
+        <input type="range" id="ctl-amp" min="0" max="150" step="5" value="80">
+      </div>
+      <div class="field">
+        <div class="f-row"><label for="ctl-silk">丝线亮度</label><output id="out-silk">55</output></div>
+        <input type="range" id="ctl-silk" min="0" max="100" step="5" value="55">
+      </div>
+    </div>
+    <div class="group">
+      <div class="g-title">天空</div>
+      <div class="field">
+        <div class="f-row"><label for="ctl-moon">月光强度</label><output id="out-moon">70</output></div>
+        <input type="range" id="ctl-moon" min="0" max="100" step="5" value="70">
+      </div>
+      <div class="field">
+        <div class="f-row"><label for="ctl-dust">星尘密度</label><output id="out-dust">110</output></div>
+        <input type="range" id="ctl-dust" min="0" max="200" step="10" value="110">
+      </div>
+    </div>
+    <div class="group">
+      <div class="g-title">时钟</div>
+      <div class="field">
+        <div class="f-row"><label for="ctl-clock">显示样式</label></div>
+        <select id="ctl-clock">
+          <option value="big">大字 · 悬于星空</option>
+          <option value="thin">细体 · 实时秒针</option>
+          <option value="none">隐藏 · 只看海</option>
+        </select>
+      </div>
+    </div>
+    <div class="group">
+      <div class="g-title">系统</div>
+      <div class="switch-row">
+        <label for="ctl-wake">屏幕常亮</label>
+        <span class="switch"><input type="checkbox" id="ctl-wake" checked><span class="track"></span><span class="knob"></span></span>
+      </div>
+      <p class="note" id="wake-note">阻止平板自动锁屏，适合床头 / 桌面常驻。</p>
+      <div class="switch-row">
+        <label for="ctl-dim">久置渐暗</label>
+        <span class="switch"><input type="checkbox" id="ctl-dim" checked><span class="track"></span><span class="knob"></span></span>
+      </div>
+      <p class="note">无操作 2 分钟后缓缓压暗画面，轻触即恢复，保护屏幕。</p>
+    </div>
+    <div class="group">
+      <div class="g-title">操作</div>
+      <div class="actions">
+        <button class="act-btn primary" id="btn-random">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5"/><path d="M4 20 21 3"/><path d="M21 16v5h-5"/><path d="m15 15 6 6"/><path d="m4 4 5 5"/></svg>
+          换一片海
+        </button>
+        <button class="act-btn" id="btn-reset">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+          重置
+        </button>
+        <button class="act-btn" id="btn-save">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>
+          保存画面
+        </button>
+      </div>
+    </div>
+  </div>
+</aside>
+
+<div id="hint">轻触海面泛起涟漪 · 双击进入全屏 · M 静音 / F 全屏</div>
+<div id="toast" role="status"></div>
+
+<script>
+"use strict";
+/* ================= 色板 ================= */
+const PALETTES = {
+  moonlit: { sky: ["#050a18", "#0b1430", "#1a2a52"], sea: ["#22386a", "#060b1c"], moon: "#dfe9ff", halo: "#9fc2ff",
+    line: "#a9c6ff", star: "#dfe9ff", text: "#eef3ff", sub: "rgba(216,226,248,.68)", accent: "#9fc2ff",
+    ui: "rgba(10,16,34,.58)", uiSolid: "#0d1428", border: "rgba(159,194,255,.22)", bg0: "#070d1f" },
+  dusk: { sky: ["#1c0f24", "#4a1f3d", "#b4544a"], sea: ["#7a3a4a", "#160a18"], moon: "#ffd9a0", halo: "#ff9e6a",
+    line: "#ffc9a0", star: "#ffe6d0", text: "#fff1e4", sub: "rgba(255,232,214,.7)", accent: "#ffb48a",
+    ui: "rgba(36,16,30,.58)", uiSolid: "#2a1220", border: "rgba(255,180,138,.24)", bg0: "#1c0f24" },
+  celadon: { sky: ["#03140f", "#0a2c26", "#155247"], sea: ["#1c5f52", "#03120e"], moon: "#e6fff2", halo: "#7fe0c0",
+    line: "#9fe8cf", star: "#d8fff0", text: "#ecfff6", sub: "rgba(212,244,230,.7)", accent: "#7fe0c0",
+    ui: "rgba(8,32,26,.58)", uiSolid: "#0b241e", border: "rgba(127,224,192,.22)", bg0: "#03140f" },
+  ink: { sky: ["#050505", "#101010", "#232323"], sea: ["#2e2e2e", "#050505"], moon: "#f2f2f2", halo: "#bbbbbb",
+    line: "#d8d8d8", star: "#e8e8e8", text: "#f2f2f2", sub: "rgba(230,230,230,.62)", accent: "#cfcfcf",
+    ui: "rgba(14,14,14,.6)", uiSolid: "#161616", border: "rgba(207,207,207,.2)", bg0: "#050505" }
+};
+const VERSES = [
+  "海不催促任何事，包括时间", "潮水退去时，把喧嚣也一起带走", "月亮是天空留给海的一封信",
+  "每一道波纹，都是风写下的草稿", "你看着海，海替你记得此刻", "深蓝的尽头，安静有了形状",
+  "浪一遍遍上岸，像日子一遍遍重来", "把心事放低，放到海面以下"
+];
+const DEFAULTS = { palette: "moonlit", layers: 12, speed: 90, amp: 80, silk: 55, moon: 70, dust: 110, clock: "big", sound: true, wake: true, dim: true };
+const STORE_KEY = "mosaic-tide-v1";
+let S = { ...DEFAULTS };
+try { Object.assign(S, JSON.parse(localStorage.getItem(STORE_KEY) || "{}")); } catch (e) { /* 忽略损坏存档 */ }
+if (!PALETTES[S.palette]) S.palette = DEFAULTS.palette;
+const save = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) {} };
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const motionFactor = reducedMotion ? 0.35 : 1;
+
+/* ================= 画布 ================= */
+const canvas = document.getElementById("scene");
+const ctx = canvas.getContext("2d");
+let W = 0, H = 0, DPR = 1, horizon = 0;
+let layerCache = [];   // { baseY, k, fillGrad, crest }
+let stars = [], ripples = [], meteors = [];
+let meteorTimer = 12;
+
+function hexRgb(hex) { const n = parseInt(hex.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+function mix(a, b, k) {
+  const A = hexRgb(a), B = hexRgb(b);
+  return `rgb(${Math.round(A[0] + (B[0] - A[0]) * k)},${Math.round(A[1] + (B[1] - A[1]) * k)},${Math.round(A[2] + (B[2] - A[2]) * k)})`;
+}
+function mixA(a, b, k, alpha) {
+  const A = hexRgb(a), B = hexRgb(b);
+  return `rgba(${Math.round(A[0] + (B[0] - A[0]) * k)},${Math.round(A[1] + (B[1] - A[1]) * k)},${Math.round(A[2] + (B[2] - A[2]) * k)},${alpha})`;
+}
+
+function buildLayers() {
+  const P = PALETTES[S.palette];
+  layerCache = [];
+  const n = S.layers;
+  for (let i = 0; i < n; i++) {
+    const k = n === 1 ? 1 : i / (n - 1);
+    const baseY = horizon + (H - horizon) * Math.pow(k, 1.12) * 0.99 + 4;
+    const fillGrad = ctx.createLinearGradient(0, baseY - 30, 0, H);
+    fillGrad.addColorStop(0, mix(P.sea[0], P.sea[1], k * 0.85));
+    fillGrad.addColorStop(1, mix(P.sea[0], P.sea[1], Math.min(1, k * 0.85 + 0.3)));
+    layerCache.push({ baseY, k, fillGrad, crest: mix(P.sea[0], P.line, 0.35 + k * 0.65) });
+  }
+}
+function syncStars() {
+  while (stars.length < S.dust) stars.push({
+    x: Math.random() * W, y: Math.random() * horizon * 0.94,
+    r: 0.5 + Math.random() * 1.4, ph: Math.random() * Math.PI * 2, spd: 0.6 + Math.random() * 1.4
+  });
+  if (stars.length > S.dust) stars.length = S.dust;
+}
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 1.75);
+  W = window.innerWidth; H = window.innerHeight;
+  horizon = Math.round(H * 0.44);
+  canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  buildLayers();
+  stars = []; syncStars();
+}
+window.addEventListener("resize", resize);
+window.addEventListener("orientationchange", () => setTimeout(resize, 120));
+
+/* ================= 音效（仅可见事件，无持续底噪） ================= */
+let AC = null, master = null, delaySend = null;
+function ensureAudio() {
+  if (AC) { if (AC.state === "suspended") AC.resume(); return; }
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return;
+  AC = new Ctx();
+  master = AC.createGain(); master.gain.value = S.sound ? 1 : 0; master.connect(AC.destination);
+  const delay = AC.createDelay(1); delay.delayTime.value = 0.32;
+  const fb = AC.createGain(); fb.gain.value = 0.3;
+  const wet = AC.createGain(); wet.gain.value = 0.2;
+  delay.connect(fb); fb.connect(delay); delay.connect(wet); wet.connect(master);
+  delaySend = delay;
+}
+/* 水滴：正弦扫频下行 + 短衰减，像指尖点进水里 */
+function drop(xRatio, yRatio) {
+  if (!AC || !S.sound) return;
+  const t = AC.currentTime;
+  const o = AC.createOscillator(); o.type = "sine";
+  const f0 = 480 + (1 - yRatio) * 320 + xRatio * 120;
+  o.frequency.setValueAtTime(f0, t);
+  o.frequency.exponentialRampToValueAtTime(140, t + 0.16);
+  const g = AC.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.14, t + 0.012);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.7);
+  o.connect(g); g.connect(master); g.connect(delaySend);
+  o.start(t); o.stop(t + 0.8);
+}
+function bell() {
+  if (!AC || !S.sound) return;
+  const t = AC.currentTime;
+  [1174.7, 1760].forEach((f, i) => {
+    const o = AC.createOscillator(); o.type = "sine"; o.frequency.value = f;
+    const g = AC.createGain();
+    g.gain.setValueAtTime(0.0001, t + i * 0.14);
+    g.gain.exponentialRampToValueAtTime(0.04, t + i * 0.14 + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.14 + 2.4);
+    o.connect(g); g.connect(master); g.connect(delaySend);
+    o.start(t + i * 0.14); o.stop(t + i * 0.14 + 2.6);
+  });
+}
+
+/* ================= 交互 ================= */
+let lastActive = performance.now();
+function wake() { lastActive = performance.now(); document.body.classList.remove("idle"); }
+["pointerdown", "pointermove", "keydown", "wheel", "touchstart"].forEach(ev =>
+  window.addEventListener(ev, wake, { passive: true }));
+
+canvas.addEventListener("pointerdown", e => {
+  ensureAudio();
+  ripples.push({ x: e.clientX, y: e.clientY, age: 0, a: 1 });
+  if (ripples.length > 8) ripples.shift();
+  drop(e.clientX / W, e.clientY / H);
+});
+canvas.addEventListener("contextmenu", e => e.preventDefault());
+let lastTap = 0;
+canvas.addEventListener("pointerup", () => {
+  const now = performance.now();
+  if (now - lastTap < 320) toggleFullscreen();
+  lastTap = now;
+});
+window.addEventListener("keydown", e => {
+  if (e.key === "m" || e.key === "M") toggleSound();
+  if (e.key === "f" || e.key === "F") toggleFullscreen();
+});
+
+/* ================= 渲染主循环 ================= */
+let rafId = 0, last = performance.now(), t = 0;
+function frame(now) {
+  rafId = requestAnimationFrame(frame);
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  const spd = (S.speed / 100) * motionFactor;
+  t += dt * spd;
+  const P = PALETTES[S.palette];
+  const moonK = S.moon / 100;
+
+  /* ---- 天空 ---- */
+  const sky = ctx.createLinearGradient(0, 0, 0, horizon);
+  sky.addColorStop(0, P.sky[0]); sky.addColorStop(0.6, P.sky[1]); sky.addColorStop(1, P.sky[2]);
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, W, horizon + 2);
+  ctx.fillStyle = P.sea[1]; ctx.fillRect(0, horizon, W, H - horizon);
+
+  /* ---- 星星 ---- */
+  ctx.fillStyle = P.star;
+  for (const st of stars) {
+    const nearFade = 1 - (st.y / horizon) * 0.7;
+    ctx.globalAlpha = (0.14 + 0.5 * (0.5 + 0.5 * Math.sin(t * st.spd + st.ph))) * nearFade;
+    ctx.beginPath(); ctx.arc(st.x, st.y, st.r, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  /* ---- 月亮与光晕（极慢漂移，兼作防烧屏） ---- */
+  const mR = Math.min(W, H) * 0.072;
+  const mX = W * 0.64 + Math.sin(t * 0.008) * W * 0.035;
+  const mY = H * 0.2 + Math.cos(t * 0.006) * H * 0.018;
+  if (moonK > 0) {
+    const halo = ctx.createRadialGradient(mX, mY, mR * 0.4, mX, mY, mR * 5);
+    halo.addColorStop(0, mixA(P.halo, P.halo, 0, 0.28 * moonK));
+    halo.addColorStop(1, mixA(P.halo, P.halo, 0, 0));
+    ctx.fillStyle = halo; ctx.fillRect(mX - mR * 5, mY - mR * 5, mR * 10, mR * 10);
+    const disc = ctx.createRadialGradient(mX - mR * 0.25, mY - mR * 0.25, mR * 0.1, mX, mY, mR);
+    disc.addColorStop(0, mix(P.moon, "#ffffff", 0.5)); disc.addColorStop(1, P.moon);
+    ctx.globalAlpha = 0.35 + moonK * 0.65;
+    ctx.fillStyle = disc;
+    ctx.beginPath(); ctx.arc(mX, mY, mR, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+
+  /* ---- 月光海面倒影（碎金光路，随浪闪烁） ---- */
+  if (moonK > 0) {
+    ctx.strokeStyle = P.moon; ctx.lineCap = "round";
+    const rows = 26;
+    for (let j = 0; j < rows; j++) {
+      const k = j / rows;
+      const y = horizon + 8 + (H - horizon) * Math.pow(k, 1.15);
+      const sway = Math.sin(t * 1.2 + j * 2.4) * 16 * (k + 0.15);
+      const width = (26 + k * 150) * (0.3 + 0.7 * Math.abs(Math.sin(j * 12.98 + t * 0.5)));
+      const alpha = (0.04 + 0.22 * (1 - k)) * moonK * (0.45 + 0.55 * Math.sin(t * 1.8 + j * 1.3) ** 2);
+      ctx.globalAlpha = Math.max(0, alpha);
+      ctx.lineWidth = 1.4 + k * 1.6;
+      ctx.beginPath();
+      ctx.moveTo(mX + sway - width / 2, y); ctx.lineTo(mX + sway + width / 2, y);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /* ---- 丝绸波浪：三重正弦叠加，每层不同相位/速度/浪高 ---- */
+  const ampK = S.amp / 80;
+  const silkK = S.silk / 100;
+  for (let i = 0; i < layerCache.length; i++) {
+    const L = layerCache[i], k = L.k;
+    const amp = (4 + k * 22) * ampK;
+    const speed = 0.35 + k * 0.85;
+    const f1 = 0.006 - k * 0.0022, f2 = 0.013 - k * 0.004, f3 = 0.0026;
+    const ph = i * 1.7;
+    ctx.beginPath();
+    for (let x = -20; x <= W + 20; x += 7) {
+      let y = L.baseY
+        + Math.sin(x * f1 + t * speed + ph) * amp
+        + Math.sin(x * f2 - t * speed * 0.7 + ph * 2) * amp * 0.45
+        + Math.sin(x * f3 + t * 0.25 + ph) * amp * 0.8;
+      /* 触摸涟漪对波形的局部推挤 */
+      for (const r of ripples) {
+        const rad = r.age * 170;
+        const dx = x - r.x, dy = (y - r.y) * 1.6;
+        const d = Math.hypot(dx, dy);
+        if (Math.abs(d - rad) < 90) {
+          const band = Math.exp(-((d - rad) ** 2) / 1400);
+          y += band * Math.sin(d * 0.09 - r.age * 7) * 15 * r.a;
+        }
+      }
+      if (x === -20) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.lineTo(W + 20, H + 20); ctx.lineTo(-20, H + 20); ctx.closePath();
+    ctx.fillStyle = L.fillGrad; ctx.fill();
+    if (silkK > 0) {
+      ctx.strokeStyle = L.crest;
+      ctx.globalAlpha = silkK * (0.1 + k * 0.5);
+      ctx.lineWidth = 2.6 + k * 2; ctx.stroke();
+      ctx.globalAlpha = silkK * (0.18 + k * 0.6);
+      ctx.lineWidth = 0.7 + k * 0.9; ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  /* ---- 涟漪环（透视压扁成椭圆） ---- */
+  for (let i = ripples.length - 1; i >= 0; i--) {
+    const r = ripples[i];
+    r.age += dt; r.a = Math.max(0, 1 - r.age / 2.2);
+    if (r.a <= 0) { ripples.splice(i, 1); continue; }
+    const rad = r.age * 170;
+    ctx.strokeStyle = P.line;
+    for (const kk of [1, 0.62]) {
+      ctx.globalAlpha = r.a * (kk === 1 ? 0.5 : 0.28);
+      ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.ellipse(r.x, r.y, rad * kk, rad * kk * 0.32, 0, 0, Math.PI * 2); ctx.stroke();
+    }
+  }
+  ctx.globalAlpha = 1;
+
+  /* ---- 流星（风铃音与画面事件对应） ---- */
+  meteorTimer -= dt * motionFactor;
+  if (meteorTimer <= 0 && !reducedMotion) {
+    meteorTimer = 18 + Math.random() * 18;
+    const fromLeft = Math.random() < 0.5;
+    meteors.push({ x: fromLeft ? -40 : W + 40, y: H * (0.05 + Math.random() * 0.2),
+      vx: (fromLeft ? 1 : -1) * (320 + Math.random() * 200), vy: 70 + Math.random() * 60, life: 1 });
+    bell();
+  }
+  for (let i = meteors.length - 1; i >= 0; i--) {
+    const mt = meteors[i];
+    mt.x += mt.vx * dt; mt.y += mt.vy * dt; mt.life -= dt * 0.6;
+    if (mt.life <= 0 || mt.y > horizon - 10 || mt.x < -160 || mt.x > W + 160) { meteors.splice(i, 1); continue; }
+    const tx = mt.x - mt.vx * 0.2, ty = mt.y - mt.vy * 0.2;
+    const g = ctx.createLinearGradient(mt.x, mt.y, tx, ty);
+    g.addColorStop(0, P.star); g.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.strokeStyle = g; ctx.globalAlpha = Math.min(1, mt.life * 1.5); ctx.lineWidth = 1.8; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(mt.x, mt.y); ctx.lineTo(tx, ty); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+
+  /* ---- 闲置沉浸 / 久置渐暗 / 时钟漂移 ---- */
+  const idleSec = (now - lastActive) / 1000;
+  if (idleSec > 25) document.body.classList.add("idle");
+  dimEl.style.opacity = S.dim ? Math.min(0.34, Math.max(0, (idleSec - 120) / 240)) : 0;
+  driftEl.style.transform = `translate(${Math.sin(now * 0.00005) * W * 0.02}px, ${Math.cos(now * 0.000037) * H * 0.024}px)`;
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    cancelAnimationFrame(rafId); rafId = 0;
+    if (AC && AC.state === "running") AC.suspend();
+  } else {
+    last = performance.now();
+    if (!rafId) rafId = requestAnimationFrame(frame);
+    if (AC && S.sound) AC.resume();
+    if (S.wake) requestWake();
+  }
+});
+
+/* ================= 时钟 ================= */
+const driftEl = document.getElementById("clock-drift");
+const clockEl = document.getElementById("clock");
+const dimEl = document.getElementById("dim");
+let verseIdx = 0;
+function tickClock() {
+  const d = new Date();
+  document.getElementById("t-h").textContent = String(d.getHours()).padStart(2, "0");
+  document.getElementById("t-m").textContent = String(d.getMinutes()).padStart(2, "0");
+  document.getElementById("t-s").textContent = String(d.getSeconds()).padStart(2, "0");
+  document.getElementById("t-date").textContent =
+    `${d.getMonth() + 1}月${d.getDate()}日 · 星期${"日一二三四五六"[d.getDay()]}`;
+}
+setInterval(tickClock, 1000); tickClock();
+setInterval(() => {
+  const v = document.getElementById("t-verse");
+  v.classList.add("fading");
+  setTimeout(() => { verseIdx = (verseIdx + 1) % VERSES.length; v.textContent = VERSES[verseIdx]; v.classList.remove("fading"); }, 900);
+}, 42000);
+
+/* ================= 屏幕常亮 / 全屏 ================= */
+let wakeSentinel = null;
+async function requestWake() {
+  if (!("wakeLock" in navigator)) return false;
+  try { wakeSentinel = await navigator.wakeLock.request("screen"); return true; }
+  catch (e) { return false; }
+}
+async function applyWake() {
+  const input = document.getElementById("ctl-wake");
+  const note = document.getElementById("wake-note");
+  if (!("wakeLock" in navigator)) {
+    input.disabled = true; input.checked = false;
+    note.textContent = "当前浏览器不支持屏幕常亮，请在系统设置中延长锁屏时间。";
+    return;
+  }
+  if (S.wake) {
+    const ok = await requestWake();
+    note.textContent = ok ? "已阻止平板自动锁屏，适合床头 / 桌面常驻。" : "常亮请求被系统拒绝，轻触画面后会再次尝试。";
+    if (!ok) { input.checked = false; S.wake = false; save(); }
+  } else {
+    if (wakeSentinel) { try { await wakeSentinel.release(); } catch (e) {} wakeSentinel = null; }
+    note.textContent = "已允许系统按自身策略锁屏。";
+  }
+}
+function toggleFullscreen() {
+  if (!document.fullscreenElement) {
+    document.documentElement.requestFullscreen?.().catch(() => toast("当前浏览器不支持全屏"));
+  } else document.exitFullscreen?.();
+}
+document.addEventListener("fullscreenchange", () => {
+  document.getElementById("full-label").textContent = document.fullscreenElement ? "退出全屏" : "全屏";
+  setTimeout(resize, 120);
+});
+document.getElementById("btn-full").addEventListener("click", () => { ensureAudio(); toggleFullscreen(); });
+
+/* ================= 声音开关 ================= */
+function toggleSound() {
+  S.sound = !S.sound; save();
+  ensureAudio();
+  if (master && AC) master.gain.linearRampToValueAtTime(S.sound ? 1 : 0, AC.currentTime + 0.25);
+  syncSoundBtn();
+  toast(S.sound ? "音效已开启" : "已静音");
+}
+function syncSoundBtn() {
+  const btn = document.getElementById("btn-sound");
+  btn.classList.toggle("muted", !S.sound);
+  btn.setAttribute("aria-pressed", String(S.sound));
+  document.getElementById("sound-label").textContent = S.sound ? "音效 开" : "已静音";
+}
+document.getElementById("btn-sound").addEventListener("click", toggleSound);
+
+/* ================= 调节坞绑定 ================= */
+const $ = id => document.getElementById(id);
+function paintRange(el) {
+  el.style.setProperty("--fill", ((el.value - el.min) / (el.max - el.min)) * 100 + "%");
+}
+function bindRange(id, key, fmt, after) {
+  const el = $("ctl-" + id), out = $("out-" + id);
+  el.addEventListener("input", () => {
+    S[key] = Number(el.value); save();
+    out.textContent = fmt(S[key]); paintRange(el);
+    if (after) after();
+  });
+}
+bindRange("layers", "layers", v => v, buildLayers);
+bindRange("speed", "speed", v => v + "%");
+bindRange("amp", "amp", v => v);
+bindRange("silk", "silk", v => v);
+bindRange("moon", "moon", v => v);
+bindRange("dust", "dust", v => v, syncStars);
+$("ctl-palette").addEventListener("change", () => { S.palette = $("ctl-palette").value; save(); applyPalette(); });
+$("ctl-clock").addEventListener("change", () => { S.clock = $("ctl-clock").value; save(); applyClock(); });
+$("ctl-wake").addEventListener("change", () => { S.wake = $("ctl-wake").checked; save(); applyWake(); });
+$("ctl-dim").addEventListener("change", () => { S.dim = $("ctl-dim").checked; save(); });
+
+function applyClock() {
+  clockEl.dataset.style = S.clock;
+  clockEl.classList.toggle("hidden", S.clock === "none");
+}
+function applyPalette() {
+  const P = PALETTES[S.palette], root = document.documentElement.style;
+  root.setProperty("--accent", P.accent); root.setProperty("--text", P.text);
+  root.setProperty("--sub", P.sub); root.setProperty("--ui", P.ui);
+  root.setProperty("--ui-solid", P.uiSolid); root.setProperty("--border", P.border);
+  root.setProperty("--bg0", P.bg0);
+  document.querySelector('meta[name="theme-color"]').setAttribute("content", P.bg0);
+  buildLayers();
+}
+function syncInputs() {
+  $("ctl-palette").value = S.palette;
+  $("ctl-clock").value = S.clock;
+  $("ctl-wake").checked = S.wake;
+  $("ctl-dim").checked = S.dim;
+  [["layers", v => v], ["speed", v => v + "%"], ["amp", v => v], ["silk", v => v], ["moon", v => v], ["dust", v => v]]
+    .forEach(([id, fmt]) => { const el = $("ctl-" + id); el.value = S[id]; $("out-" + id).textContent = fmt(S[id]); paintRange(el); });
+  applyClock();
+  syncSoundBtn();
+}
+$("btn-reset").addEventListener("click", () => {
+  S = { ...DEFAULTS }; save();
+  syncInputs(); applyPalette(); syncStars(); applyWake();
+  if (master && AC) master.gain.linearRampToValueAtTime(S.sound ? 1 : 0, AC.currentTime + 0.2);
+  toast("已恢复默认潮汐");
+});
+$("btn-random").addEventListener("click", () => {
+  const keys = Object.keys(PALETTES);
+  S.palette = keys[Math.floor(Math.random() * keys.length)];
+  S.layers = 8 + Math.floor(Math.random() * 11);
+  S.speed = 50 + Math.floor(Math.random() * 25) * 5;
+  S.amp = 40 + Math.floor(Math.random() * 19) * 5;
+  S.silk = 30 + Math.floor(Math.random() * 15) * 5;
+  S.moon = 40 + Math.floor(Math.random() * 13) * 5;
+  S.dust = 40 + Math.floor(Math.random() * 17) * 10;
+  save(); syncInputs(); applyPalette(); syncStars();
+  toast("换了一片海");
+  drop(Math.random(), 0.6);
+});
+$("btn-save").addEventListener("click", () => {
+  const out = document.createElement("canvas");
+  out.width = canvas.width; out.height = canvas.height;
+  const c = out.getContext("2d");
+  c.drawImage(canvas, 0, 0);
+  if (S.clock !== "none") {
+    const P = PALETTES[S.palette];
+    const rect = clockEl.getBoundingClientRect();
+    const d = new Date();
+    const hh = String(d.getHours()).padStart(2, "0"), mm = String(d.getMinutes()).padStart(2, "0");
+    c.setTransform(DPR, 0, 0, DPR, 0, 0);
+    c.fillStyle = P.text; c.textBaseline = "top";
+    c.font = `100 ${Math.round(rect.height * 0.5)}px "Noto Sans SC", system-ui, sans-serif`;
+    c.fillText(`${hh}:${mm}`, rect.left, rect.top);
+    c.font = `300 16px "Noto Sans SC", system-ui, sans-serif`;
+    c.fillStyle = P.sub;
+    c.fillText(document.getElementById("t-date").textContent, rect.left, rect.top + rect.height * 0.6);
+  }
+  const a = document.createElement("a");
+  const d = new Date();
+  a.download = `mosaic-tide-${String(d.getHours()).padStart(2, "0")}${String(d.getMinutes()).padStart(2, "0")}.png`;
+  a.href = out.toDataURL("image/png");
+  a.click();
+  toast("这片海已保存为 PNG");
+});
+
+/* ================= Toast ================= */
+let toastTimer = 0;
+function toast(msg) {
+  const el = $("toast");
+  el.textContent = msg; el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
+}
+
+/* ================= 启动 ================= */
+resize();
+applyPalette();
+syncInputs();
+applyWake();
+rafId = requestAnimationFrame(frame);
+window.addEventListener("pointerdown", function unlock() {
+  ensureAudio();
+  window.removeEventListener("pointerdown", unlock);
+}, { once: true });
+</script>
+</body>
+</html>

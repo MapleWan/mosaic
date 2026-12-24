@@ -64,6 +64,17 @@ export function SiteFooter({ siteName = "Mosaic", tagline, viewer }: SiteFooterP
           >
             搜索
           </Link>
+          {/* 屏保是独立的静态页（public/screensaver.html），用普通 a 标签新标签打开：
+              平板上可以直接「添加到主屏幕」当独立应用常驻，不带站点页头页脚。 */}
+          <a
+            href="/screensaver.html"
+            target="_blank"
+            rel="noreferrer noopener"
+            title="在新标签页打开 Mosaic 屏保"
+            className="text-muted-foreground transition-colors hover:text-foreground"
+          >
+            屏保
+          </a>
         </nav>
       </div>
     </footer>
