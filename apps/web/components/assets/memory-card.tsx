@@ -5,7 +5,6 @@ import {
   ArchiveIcon,
   ArrowUpCircleIcon,
   CheckIcon,
-  ChevronDownIcon,
   FolderGit2Icon,
   PencilIcon,
   TerminalIcon,
@@ -25,6 +24,7 @@ import {
   parseTags,
 } from "./asset-meta";
 import { formatRelative } from "@/lib/format";
+import { extractSkillDescription } from "@/lib/skill-archive";
 import { cn } from "@/lib/utils";
 import type { AssetDto } from "@maple/shared";
 
@@ -36,8 +36,12 @@ type MemoryCardProps = {
   selectable?: boolean;
   selected?: boolean;
   onToggleSelect?: (id: string, next: boolean) => void;
-  /** 打开资产详情（skill 列表点击标题进入全页编辑器）；提供后标题可点击 */
+  /** 打开资产详情（点击标题 / 「查看全文」进入查看弹窗；skill 列表则进入全页编辑器）；提供后标题可点击 */
   onOpen?: (asset: AssetDto) => void;
+  /** 标题按钮的 title 提示，默认「查看详情」（skill 列表传「打开编辑器」） */
+  openTitle?: string;
+  /** 长正文预览下的入口文案，默认「查看全文」（skill 列表传「打开编辑器」） */
+  moreLabel?: string;
   onConfirm?: (asset: AssetDto) => void;
   onDiscard?: (asset: AssetDto) => void;
   onPromote?: (asset: AssetDto) => void;
@@ -46,14 +50,14 @@ type MemoryCardProps = {
   onArchive?: (asset: AssetDto) => void;
 };
 
-/** 内容超过该长度时默认折叠，展示「展开全文」 */
-const COLLAPSE_THRESHOLD = 220;
+/** 正文预览的字符阈值：超过或换行较多时按 3 行截断，引导进查看弹窗读全文 */
+const PREVIEW_LENGTH = 160;
 
 /**
  * 单条记忆 / 资产卡片。
  *
  * - 标题 + 类别 badge + 状态 badge + 当前版本号；generationMethod 有值时展示来源图标；
- * - 正文预览（超长按字符阈值折叠，可展开）；
+ * - 正文 3 行预览（超长时给出「查看全文」，正文完整内容与原始素材对照收进查看弹窗）；
  * - scope 标记（用户级 / 项目级 + 项目名）、来源 harness、相对时间、标签；
  * - 操作按回调按需渲染：pending 显示确认 / 丢弃，active 记忆显示晋升，其余显示编辑 / 归档 / 删除。
  *
@@ -66,6 +70,8 @@ export function MemoryCard({
   selected = false,
   onToggleSelect,
   onOpen,
+  openTitle = "查看详情",
+  moreLabel = "查看全文",
   onConfirm,
   onDiscard,
   onPromote,
@@ -73,10 +79,13 @@ export function MemoryCard({
   onDelete,
   onArchive,
 }: MemoryCardProps) {
-  const [expanded, setExpanded] = React.useState(false);
   const tags = React.useMemo(() => parseTags(asset.tags), [asset.tags]);
-  const isLong = asset.content.length > COLLAPSE_THRESHOLD;
-  const shown = expanded || !isLong ? asset.content : `${asset.content.slice(0, COLLAPSE_THRESHOLD)}…`;
+  // 技能卡片的正文预览只展示 SKILL.md frontmatter 的 description，缺失时回退到主内容
+  const preview =
+    asset.type === "skill"
+      ? (extractSkillDescription(asset.content) ?? asset.content)
+      : asset.content;
+  const isLong = preview.length > PREVIEW_LENGTH || (preview.match(/\n/g)?.length ?? 0) >= 3;
 
   const isProject = asset.scope === "project";
   const MethodIcon = asset.generationMethod
@@ -84,7 +93,12 @@ export function MemoryCard({
     : null;
 
   return (
-    <li className="rounded-[var(--radius-lg)] border border-border/70 bg-card/40 p-4 transition-colors hover:border-border">
+    <li
+      className={cn(
+        "rounded-[var(--radius-lg)] border bg-card/40 p-4 transition-colors",
+        selected ? "border-primary/50 bg-primary/4" : "border-border/70 hover:border-border",
+      )}
+    >
       <div className="flex items-start gap-3">
         {selectable ? (
           <input
@@ -105,7 +119,7 @@ export function MemoryCard({
                 <button
                   type="button"
                   onClick={() => onOpen(asset)}
-                  title="打开编辑器"
+                  title={openTitle}
                   className="rounded-sm text-left underline-offset-4 transition-colors hover:text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 >
                   {asset.title || <span className="text-muted-foreground">未命名记忆</span>}
@@ -119,22 +133,23 @@ export function MemoryCard({
             <VersionBadge version={asset.currentVersion} />
           </div>
 
-          {/* 正文 */}
-          <p className="mt-2 text-sm leading-relaxed whitespace-pre-wrap text-foreground/85 text-pretty">
-            {shown}
+          {/* 正文：列表里只留 3 行预览，完整内容（含原始素材对照）进查看弹窗 */}
+          <p
+            className={cn(
+              "mt-2 text-sm leading-relaxed whitespace-pre-wrap text-foreground/85 text-pretty",
+              isLong && onOpen && "line-clamp-3",
+            )}
+          >
+            {preview}
           </p>
-          {isLong ? (
+          {isLong && onOpen ? (
             <button
               type="button"
-              onClick={() => setExpanded((prev) => !prev)}
-              className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-primary underline-offset-4 hover:underline"
-              aria-expanded={expanded}
+              onClick={() => onOpen(asset)}
+              aria-label={`${moreLabel}：${asset.title || "未命名记忆"}`}
+              className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-primary underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             >
-              {expanded ? "收起" : "展开全文"}
-              <ChevronDownIcon
-                className={cn("size-3 transition-transform", expanded && "rotate-180")}
-                aria-hidden
-              />
+              {moreLabel}
             </button>
           ) : null}
 
@@ -240,10 +255,10 @@ export function MemoryCard({
             variant="ghost"
             disabled={busy}
             onClick={() => onEdit(asset)}
-            title={onOpen ? "打开编辑器" : "编辑"}
+            title="编辑"
           >
             <PencilIcon aria-hidden />
-            <span className="sr-only">{onOpen ? "打开编辑器" : "编辑"} {asset.title || "记忆"}</span>
+            <span className="sr-only">编辑 {asset.title || "记忆"}</span>
           </Button>
         ) : null}
         {onDelete ? (

@@ -4,157 +4,30 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import {
   CheckCheckIcon,
-  CheckIcon,
-  ChevronDownIcon,
   InboxIcon,
   Loader2Icon,
-  TerminalIcon,
-  XIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 
 import { EmptyState } from "@/components/post/empty-state";
 import { Button } from "@/components/ui/button";
-import { CategoryBadge } from "./asset-meta";
+import { AssetEditor, type AssetEditorMode } from "./asset-editor";
+import { MemoryCard } from "./memory-card";
 import { batchConfirm, confirmAsset, discardAsset, getInbox } from "@/lib/api/assets";
 import { toErrorMessage } from "@/lib/api/client";
-import { formatRelative } from "@/lib/format";
-import { cn } from "@/lib/utils";
 import type { AssetDto, Paginated } from "@maple/shared";
 
 type AssetInboxProps = {
   initialData: Paginated<AssetDto>;
 };
 
-type InboxCardProps = {
-  asset: AssetDto;
-  selected: boolean;
-  busy: boolean;
-  onToggle: (id: string, next: boolean) => void;
-  onConfirm: (asset: AssetDto) => void;
-  onDiscard: (asset: AssetDto) => void;
-};
-
-/**
- * 收件箱单卡：多选框 + 标题 + 类别 + 来源 + 时间，
- * 「原始素材 vs 提炼结果」默认折叠，点开后左右（窄屏上下）对照，方便判断 agent 提炼是否到位。
- */
-function InboxCard({ asset, selected, busy, onToggle, onConfirm, onDiscard }: InboxCardProps) {
-  const [showDiff, setShowDiff] = React.useState(false);
-  const hasRaw = Boolean(asset.rawInput && asset.rawInput.trim());
-
-  return (
-    <li
-      className={cn(
-        "rounded-[var(--radius-lg)] border bg-card/40 p-4 transition-colors",
-        selected ? "border-primary/50 bg-primary/4" : "border-border/70 hover:border-border",
-      )}
-    >
-      <div className="flex items-start gap-3">
-        <input
-          type="checkbox"
-          checked={selected}
-          disabled={busy}
-          onChange={(event) => onToggle(asset.id, event.target.checked)}
-          aria-label={`选择「${asset.title || "未命名记忆"}」`}
-          className="mt-1 size-4 shrink-0 cursor-pointer rounded border-border accent-[var(--primary)] disabled:cursor-not-allowed"
-        />
-
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="min-w-0 flex-1 text-sm font-medium leading-snug text-balance">
-              {asset.title || <span className="text-muted-foreground">未命名记忆</span>}
-            </h3>
-            <CategoryBadge category={asset.category} />
-          </div>
-
-          {/* 提炼结果（始终展示，作为主要内容） */}
-          <p className="mt-2 text-sm leading-relaxed whitespace-pre-wrap text-foreground/85 text-pretty">
-            {asset.content}
-          </p>
-
-          {hasRaw ? (
-            <button
-              type="button"
-              onClick={() => setShowDiff((prev) => !prev)}
-              className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-primary underline-offset-4 hover:underline"
-              aria-expanded={showDiff}
-            >
-              {showDiff ? "收起原始素材对照" : "对照原始素材"}
-              <ChevronDownIcon
-                className={cn("size-3 transition-transform", showDiff && "rotate-180")}
-                aria-hidden
-              />
-            </button>
-          ) : null}
-
-          {showDiff && hasRaw ? (
-            <div className="mt-2 grid gap-2 sm:grid-cols-2">
-              <div className="rounded-[var(--radius-md)] border border-border/60 bg-muted/40 p-2.5">
-                <p className="mb-1 text-[0.65rem] font-medium tracking-wide text-muted-foreground uppercase">
-                  原始素材
-                </p>
-                <p className="max-h-40 overflow-y-auto text-xs leading-relaxed whitespace-pre-wrap text-muted-foreground">
-                  {asset.rawInput}
-                </p>
-              </div>
-              <div className="rounded-[var(--radius-md)] border border-emerald-500/25 bg-emerald-500/6 p-2.5">
-                <p className="mb-1 text-[0.65rem] font-medium tracking-wide text-emerald-600 uppercase dark:text-emerald-400">
-                  提炼结果
-                </p>
-                <p className="max-h-40 overflow-y-auto text-xs leading-relaxed whitespace-pre-wrap text-foreground/85">
-                  {asset.content}
-                </p>
-              </div>
-            </div>
-          ) : null}
-
-          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.7rem] text-muted-foreground">
-            {asset.sourceHarness ? (
-              <span className="inline-flex items-center gap-1">
-                <TerminalIcon className="size-3" aria-hidden />
-                {asset.sourceHarness}
-              </span>
-            ) : null}
-            <span title={asset.createdAt}>捕获于 {formatRelative(asset.createdAt)}</span>
-          </div>
-        </div>
-      </div>
-
-      <div className="mt-3 flex items-center justify-end gap-1.5 border-t border-border/50 pt-3">
-        <Button
-          type="button"
-          size="sm"
-          variant="default"
-          className="rounded-full"
-          disabled={busy}
-          onClick={() => onConfirm(asset)}
-        >
-          {busy ? <Loader2Icon className="animate-spin" aria-hidden /> : <CheckIcon aria-hidden />}
-          确认
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          className="rounded-full"
-          disabled={busy}
-          onClick={() => onDiscard(asset)}
-        >
-          <XIcon aria-hidden />
-          丢弃
-        </Button>
-      </div>
-    </li>
-  );
-}
-
 /**
  * 收件箱：待确认资产的分页列表。
  *
  * - 顶部全选 + 批量确认（POST /assets/batch-confirm）；
- * - 每条可单独确认（绿）/ 丢弃（灰）；
- * - 写操作成功后本地移除该条并 router.refresh() 刷新统计；
+ * - 每条复用 MemoryCard：标题 / 「查看全文」打开查看弹窗（原始素材 vs 提炼结果对照、元信息、确认 / 丢弃 / 编辑），
+ *   卡片上保留确认 / 丢弃快操作；
+ * - 写操作成功后本地移除该条并 router.refresh() 刷新统计，对应弹窗一并关闭；
  * - 空态引导等待 agent 捕获。
  */
 export function AssetInbox({ initialData }: AssetInboxProps) {
@@ -165,6 +38,9 @@ export function AssetInbox({ initialData }: AssetInboxProps) {
   const [batching, setBatching] = React.useState(false);
   const [loading, setLoading] = React.useState(false);
   const [page, setPage] = React.useState(1);
+  const [dialog, setDialog] = React.useState<{ asset: AssetDto; mode: AssetEditorMode } | null>(
+    null,
+  );
 
   const items = data.items;
   const pageSize = data.pageSize || 20;
@@ -215,6 +91,13 @@ export function AssetInbox({ initialData }: AssetInboxProps) {
     });
   }
 
+  function patchItem(updated: AssetDto) {
+    setData((prev) => ({
+      ...prev,
+      items: prev.items.map((item) => (item.id === updated.id ? updated : item)),
+    }));
+  }
+
   function removeItems(ids: string[]) {
     const set = new Set(ids);
     setData((prev) => ({ ...prev, items: prev.items.filter((item) => !set.has(item.id)) }));
@@ -223,6 +106,7 @@ export function AssetInbox({ initialData }: AssetInboxProps) {
       ids.forEach((id) => copy.delete(id));
       return copy;
     });
+    setDialog((prev) => (prev && set.has(prev.asset.id) ? null : prev));
   }
 
   async function handleConfirm(asset: AssetDto) {
@@ -327,12 +211,15 @@ export function AssetInbox({ initialData }: AssetInboxProps) {
         ) : (
           <ul className="space-y-3">
             {items.map((asset) => (
-              <InboxCard
+              <MemoryCard
                 key={asset.id}
                 asset={asset}
-                selected={selected.has(asset.id)}
                 busy={busyId === asset.id}
-                onToggle={toggle}
+                selectable
+                selected={selected.has(asset.id)}
+                onToggleSelect={toggle}
+                onOpen={(a) => setDialog({ asset: a, mode: "view" })}
+                onEdit={(a) => setDialog({ asset: a, mode: "edit" })}
                 onConfirm={handleConfirm}
                 onDiscard={handleDiscard}
               />
@@ -371,6 +258,20 @@ export function AssetInbox({ initialData }: AssetInboxProps) {
           </div>
         </div>
       ) : null}
+
+      {/* 查看 / 编辑弹窗：从卡片标题 / 「查看全文」进查看态，铅笔直接进编辑态 */}
+      <AssetEditor
+        asset={dialog?.asset ?? null}
+        initialMode={dialog?.mode ?? "view"}
+        busy={dialog ? busyId === dialog.asset.id : false}
+        onConfirm={handleConfirm}
+        onDiscard={handleDiscard}
+        onClose={() => setDialog(null)}
+        onSaved={(saved) => {
+          patchItem(saved);
+          router.refresh();
+        }}
+      />
     </div>
   );
 }

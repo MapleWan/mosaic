@@ -271,6 +271,57 @@ function resolveRootName(rootPrefix: string, hint: string): string {
   return segments[segments.length - 1] ?? hint;
 }
 
+/**
+ * 提取 SKILL.md frontmatter 的 description（卡片预览用）。
+ *
+ * 与 extractSuggestedTitle 同一套 frontmatter 正则：只认顶层 description 字段，
+ * 支持单行 / 引号包裹 / 折行续行与 `|`、`>` 块标量（块标量折叠为单行展示）。
+ * 没有 frontmatter 或没有该字段时返回 null，由调用方决定回退文案。
+ */
+export function extractSkillDescription(content: string): string | null {
+  const frontmatter = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(content);
+  if (!frontmatter) return null;
+  const lines = frontmatter[1].split(/\r?\n/);
+  const startIndex = lines.findIndex((line) => /^description\s*:/.test(line));
+  if (startIndex === -1) return null;
+
+  const headerValue = lines[startIndex].replace(/^description\s*:/, "").trim();
+  // 后续缩进行属于同一个值（折行续行或块标量）；顶格新键或空行结尾即结束
+  const continuation: string[] = [];
+  for (let index = startIndex + 1; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (line.trim() === "") {
+      continuation.push("");
+    } else if (/^\s/.test(line)) {
+      continuation.push(line);
+    } else {
+      break;
+    }
+  }
+  while (continuation.length > 0 && continuation[continuation.length - 1] === "") {
+    continuation.pop();
+  }
+
+  const blockStyle = /^([|>])[+-]?\d*$/.exec(headerValue)?.[1];
+  if (blockStyle) {
+    const indents = continuation
+      .filter((line) => line.trim() !== "")
+      .map((line) => line.match(/^\s*/)?.[0].length ?? 0);
+    const minIndent = indents.length > 0 ? Math.min(...indents) : 0;
+    const blockLines = continuation.map((line) => line.slice(minIndent).trimEnd());
+    const value =
+      blockStyle === "|"
+        ? blockLines.join("\n").trim()
+        : blockLines.join(" ").replace(/\s+/g, " ").trim();
+    return value || null;
+  }
+
+  const value = stripQuotes(
+    [headerValue, ...continuation.map((line) => line.trim())].filter(Boolean).join(" ").trim(),
+  );
+  return value || null;
+}
+
 /** 建议标题：frontmatter name → 首个一级标题 → 根目录名 */
 function extractSuggestedTitle(content: string, rootName: string): string {
   const frontmatter = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(content);

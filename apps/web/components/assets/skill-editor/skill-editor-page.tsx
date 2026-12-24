@@ -23,7 +23,7 @@ import type {
 /**
  * Skill 全页编辑器（三栏容器）。
  *
- * - 左栏文件树（200px）：主文件 + 附属文件，新建/删除只改本地，保存时整包提交；
+ * - 左栏文件树（220px）：主文件 + 附属文件目录树，新建/删除只改本地，保存时整包提交；
  * - 中栏代码编辑器（flex-1）：主内容走 PATCH /assets/:id，附属文件走
  *   PUT /assets/:id/files 整包替换；两个都脏时串行提交，成功后统一 reload；
  * - 右栏元信息面板（280px）：基本信息 / 来源 / 版本时间线（回滚、diff）；
@@ -229,7 +229,7 @@ export function SkillEditorPage({ initialAsset, initialRevisions }: SkillEditorP
       <div
         className={cn(
           isWide
-            ? "grid grid-cols-[200px_minmax(0,1fr)_280px] gap-4"
+            ? "grid grid-cols-[220px_minmax(0,1fr)_280px] gap-4"
             : "flex flex-col gap-3",
           "h-[max(600px,calc(100dvh-16rem))]",
         )}

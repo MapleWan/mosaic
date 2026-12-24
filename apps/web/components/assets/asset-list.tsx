@@ -33,7 +33,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { AssetEditor } from "./asset-editor";
+import { AssetEditor, type AssetEditorMode } from "./asset-editor";
 import { MemoryCard } from "./memory-card";
 import { PromoteDialog } from "./promote-dialog";
 import { SkillImportDialog } from "./skill-import-dialog";
@@ -157,10 +157,12 @@ function FilterMenu({
  *   未选择的维度只显示维度名，选中后以主题色胶囊写出当前条件；切换即重新拉取（page 归 1）；
  *   有激活条件时条内追加「清除筛选」一次复位全部条件，条子右侧用总条数填补留白；
  * - 列表项复用 MemoryCard，按状态与类型渲染不同操作；每行带版本号与来源标记；
+ *   标题 / 「查看全文」打开查看弹窗，铅笔直接进入编辑弹窗（skill 两者都跳全页编辑器）；
  * - 新建：rule 在筛选条右侧提供「新建规则」弹窗；skill 只支持导入（zip 或技能文件夹，
  *   一次一个），走 SkillImportDialog 解析主文件 + 附属文件后一次性创建；
  *   memory 由 agent 捕获，无手动新建；
- * - 编辑：memory / rule 走 AssetEditor 弹窗；skill 跳转 /assets/skills/:id 全页编辑器
+ * - 查看 / 编辑：memory / rule 走 AssetEditor 弹窗（查看态可一键切编辑，编辑保存后回查看态）；
+ *   skill 跳转 /assets/skills/:id 全页编辑器
  *   （SKILL.md + 附属文件 + 版本历史的编辑面远大于弹窗，不再走 Dialog）；
  * - 删除走 AlertDialog 确认、晋升走 PromoteDialog；
  * - 任一写操作成功后乐观更新本地列表并 router.refresh() 同步服务端统计。
@@ -177,7 +179,10 @@ export function AssetList({ type, initialData }: AssetListProps) {
   const [loading, setLoading] = React.useState(false);
   const [busyId, setBusyId] = React.useState<string | null>(null);
 
-  const [editTarget, setEditTarget] = React.useState<AssetDto | null>(null);
+  const [editorTarget, setEditorTarget] = React.useState<{
+    asset: AssetDto;
+    mode: AssetEditorMode;
+  } | null>(null);
   /** 新建模式下的资产类型（仅 rule，技能只支持导入）；非空即打开 AssetEditor 的新建弹窗 */
   const [createTarget, setCreateTarget] = React.useState<"rule" | null>(null);
   /** 技能导入弹窗开关（zip 包或技能文件夹，一次一个技能） */
@@ -245,6 +250,7 @@ export function AssetList({ type, initialData }: AssetListProps) {
 
   function removeItem(id: string) {
     setData((prev) => ({ ...prev, items: prev.items.filter((item) => item.id !== id) }));
+    setEditorTarget((prev) => (prev && prev.asset.id === id ? null : prev));
   }
 
   async function handleDiscard(asset: AssetDto) {
@@ -422,8 +428,18 @@ export function AssetList({ type, initialData }: AssetListProps) {
                 busy={busyId === asset.id}
                 onDiscard={asset.status === "pending" ? handleDiscard : undefined}
                 onPromote={type === "memory" ? (a) => setPromoteTarget(a) : undefined}
-                onOpen={type === "skill" ? openSkillEditor : undefined}
-                onEdit={type === "skill" ? openSkillEditor : (a) => setEditTarget(a)}
+                onOpen={
+                  type === "skill"
+                    ? openSkillEditor
+                    : (a) => setEditorTarget({ asset: a, mode: "view" })
+                }
+                onEdit={
+                  type === "skill"
+                    ? openSkillEditor
+                    : (a) => setEditorTarget({ asset: a, mode: "edit" })
+                }
+                openTitle={type === "skill" ? "打开编辑器" : undefined}
+                moreLabel={type === "skill" ? "打开编辑器" : undefined}
                 onArchive={handleArchive}
                 onDelete={(a) => setDeleteTarget(a)}
               />
@@ -463,12 +479,13 @@ export function AssetList({ type, initialData }: AssetListProps) {
         </div>
       ) : null}
 
-      {/* 编辑 / 新建弹窗（memory / rule 走弹窗；skill 编辑已改走全页编辑器） */}
+      {/* 查看 / 编辑 / 新建弹窗（memory / rule 走弹窗；skill 已改走全页编辑器） */}
       <AssetEditor
-        asset={editTarget}
+        asset={editorTarget?.asset ?? null}
+        initialMode={editorTarget?.mode ?? "edit"}
         createType={createTarget}
         onClose={() => {
-          setEditTarget(null);
+          setEditorTarget(null);
           setCreateTarget(null);
         }}
         onSaved={(saved) => {

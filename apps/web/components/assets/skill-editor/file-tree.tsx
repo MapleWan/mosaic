@@ -2,8 +2,11 @@
 
 import * as React from "react";
 import {
+  ChevronRightIcon,
   FileIcon,
   FileTextIcon,
+  FolderIcon,
+  FolderOpenIcon,
   PlusIcon,
   TerminalIcon,
   TrashIcon,
@@ -40,12 +43,67 @@ type FileTreeProps = {
   disabled?: boolean;
 };
 
+/** 目录树节点：目录由文件 path 的 `/` 前缀隐式推导，不单独持久化 */
+type TreeFolder = {
+  /** 最后一段目录名（根节点为空字符串） */
+  name: string;
+  /** 完整目录路径，如 scripts/lib */
+  path: string;
+  folders: TreeFolder[];
+  files: AssetFileDto[];
+};
+
+/** 每层目录缩进（px） */
+const INDENT = 12;
+
+/** 把平铺的 path 列表拼成目录树：目录在前、文件在后，同级按名称升序 */
+function buildTree(files: AssetFileDto[]): TreeFolder {
+  const root: TreeFolder = { name: "", path: "", folders: [], files: [] };
+  const folderIndex = new Map<string, TreeFolder>([["", root]]);
+
+  for (const file of files) {
+    const segments = file.path.split("/").filter(Boolean);
+    if (segments.length === 0) continue;
+    let parent = root;
+    for (let index = 0; index < segments.length - 1; index += 1) {
+      const folderPath = segments.slice(0, index + 1).join("/");
+      let folder = folderIndex.get(folderPath);
+      if (!folder) {
+        folder = { name: segments[index], path: folderPath, folders: [], files: [] };
+        folderIndex.set(folderPath, folder);
+        parent.folders.push(folder);
+      }
+      parent = folder;
+    }
+    parent.files.push(file);
+  }
+
+  function sortFolder(folder: TreeFolder) {
+    folder.folders.sort((a, b) => a.name.localeCompare(b.name));
+    folder.files.sort((a, b) => a.path.localeCompare(b.path));
+    folder.folders.forEach(sortFolder);
+  }
+  sortFolder(root);
+  return root;
+}
+
+/** 某个文件路径的所有祖先目录，如 a/b/c.md → ["a", "a/b"] */
+function ancestorPaths(path: string): string[] {
+  const segments = path.split("/").filter(Boolean);
+  const result: string[] = [];
+  for (let index = 1; index < segments.length; index += 1) {
+    result.push(segments.slice(0, index).join("/"));
+  }
+  return result;
+}
+
 /**
- * 技能文件树：主文件 + 附属文件平铺（带路径前缀，不做树形展开——
- * 技能附属文件通常个位数，平铺反而更一目了然）。
+ * 技能文件树：主文件置顶 + 附属文件按路径展示为可折叠目录树。
  *
- * - 新建文件在树内联输入，校验规则见 validatePath；
- * - 删除走 AlertDialog 二次确认；新建与删除都只改本地状态，
+ * - 目录由 `path` 的 `/` 推导（如 scripts/build.sh → scripts/build.sh），
+ *   没有独立「空目录」概念：删光目录内文件，目录自动消失；
+ * - 新建文件在树内联输入：顶部「+」在根目录新建，目录行悬停「+」预填该目录前缀；
+ * - 删除走 AlertDialog 二次确认；新旧目录切换只改本地状态，
  *   由父级在「保存」时通过 PUT /assets/:id/files 整包提交。
  */
 export function FileTree({
@@ -56,20 +114,80 @@ export function FileTree({
   onDelete,
   disabled = false,
 }: FileTreeProps) {
-  const [creating, setCreating] = React.useState(false);
+  /** 折叠的目录路径集合（默认全部展开，新增目录自然展开） */
+  const [collapsed, setCollapsed] = React.useState<Set<string>>(() => new Set());
+  /** 内联新建位置：null 未在新建；"" 根目录；其余为目录路径 */
+  const [creatingIn, setCreatingIn] = React.useState<string | null>(null);
   const [newPath, setNewPath] = React.useState("");
   const [newPathError, setNewPathError] = React.useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = React.useState<string | null>(null);
+
+  const tree = React.useMemo(() => buildTree(files), [files]);
+
+  // 选中项变化（新建后自动选中 / reload 保持选中）时展开它所在的目录
+  React.useEffect(() => {
+    const ancestors = ancestorPaths(selected);
+    if (ancestors.length === 0) return;
+    setCollapsed((prev) => {
+      if (!ancestors.some((path) => prev.has(path))) return prev;
+      const next = new Set(prev);
+      for (const path of ancestors) next.delete(path);
+      return next;
+    });
+  }, [selected]);
+
+  function toggleFolder(path: string) {
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+  }
+
+  function startCreate(parent: string) {
+    setCreatingIn(parent);
+    setNewPath(parent ? `${parent}/` : "");
+    setNewPathError(null);
+    if (parent) {
+      // 在折叠目录上触发时先展开，保证输入框可见
+      setCollapsed((prev) => {
+        if (!prev.has(parent)) return prev;
+        const next = new Set(prev);
+        next.delete(parent);
+        return next;
+      });
+    }
+  }
+
+  function cancelCreate() {
+    setCreatingIn(null);
+    setNewPath("");
+    setNewPathError(null);
+  }
 
   function validatePath(raw: string): string | null {
     const path = raw.trim();
     if (!path) return "请输入文件路径";
     if (path.startsWith("/")) return "路径不能以 / 开头";
+    if (path.endsWith("/")) return "路径需要以文件名结尾";
     if (path.includes("..")) return "路径不能包含 ..";
     if (path.includes("\\")) return "路径分隔符请使用 /";
     if (path.length > 500) return "路径不能超过 500 个字符";
+    const segments = path.split("/");
+    if (segments.some((segment) => !segment || segment === ".")) {
+      return "路径不能包含空的目录名";
+    }
+    if (segments.some((segment) => segment.trim() !== segment)) {
+      return "目录名或文件名不能包含首尾空格";
+    }
     if (path === MAIN_FILE) return "SKILL.md 是主文件，请在顶部直接编辑";
     if (files.some((file) => file.path === path)) return "已存在同名文件";
+    if (files.some((file) => file.path.startsWith(`${path}/`))) {
+      return "已存在同名目录，不能用作文件名";
+    }
+    const blocking = files.find((file) => path.startsWith(`${file.path}/`));
+    if (blocking) return `${blocking.path} 是已有文件，不能作为目录`;
     return null;
   }
 
@@ -80,15 +198,163 @@ export function FileTree({
       return;
     }
     onCreate(newPath.trim());
-    setCreating(false);
+    setCreatingIn(null);
     setNewPath("");
     setNewPathError(null);
   }
 
-  function cancelCreate() {
-    setCreating(false);
-    setNewPath("");
-    setNewPathError(null);
+  function renderCreateForm(depth: number) {
+    return (
+      <li className="py-1" style={{ paddingLeft: 4 + depth * INDENT }}>
+        <div className="space-y-1 px-1">
+          <Input
+            value={newPath}
+            autoFocus
+            onChange={(event) => {
+              setNewPath(event.target.value);
+              setNewPathError(null);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                handleConfirmCreate();
+              }
+              if (event.key === "Escape") cancelCreate();
+            }}
+            placeholder={depth === 0 ? "如 scripts/build.sh" : "文件名，如 build.sh"}
+            maxLength={500}
+            aria-label="新文件路径"
+            className="h-7 font-mono text-xs"
+          />
+          {newPathError ? (
+            <p role="alert" className="px-1 text-[0.65rem] text-destructive">
+              {newPathError}
+            </p>
+          ) : null}
+          <div className="flex items-center gap-1 pt-0.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-6 flex-1 rounded-full text-xs"
+              disabled={!newPath.trim()}
+              onClick={handleConfirmCreate}
+            >
+              创建
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-6 rounded-full text-xs"
+              onClick={cancelCreate}
+            >
+              取消
+            </Button>
+          </div>
+        </div>
+      </li>
+    );
+  }
+
+  function renderChildren(folder: TreeFolder, depth: number): React.ReactNode {
+    return (
+      <>
+        {folder.folders.map((child) => {
+          const expanded = !collapsed.has(child.path);
+          return (
+            <li key={`dir:${child.path}`}>
+              <div className="group flex items-center gap-1 rounded-[var(--radius-md)] pr-1 text-xs transition-colors hover:bg-muted/60">
+                <button
+                  type="button"
+                  onClick={() => toggleFolder(child.path)}
+                  aria-expanded={expanded}
+                  title={child.path}
+                  className="flex min-w-0 flex-1 items-center gap-1.5 py-1.5 pr-1 text-left text-foreground/85"
+                  style={{ paddingLeft: 8 + depth * INDENT }}
+                >
+                  <ChevronRightIcon
+                    className={cn(
+                      "size-3 shrink-0 text-muted-foreground transition-transform duration-150 ease-[var(--ease-maple)]",
+                      expanded && "rotate-90",
+                    )}
+                    aria-hidden
+                  />
+                  {expanded ? (
+                    <FolderOpenIcon
+                      className="size-3.5 shrink-0 text-muted-foreground"
+                      aria-hidden
+                    />
+                  ) : (
+                    <FolderIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                  )}
+                  <span className="truncate font-mono">{child.name}</span>
+                </button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  className="opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
+                  disabled={disabled || creatingIn !== null}
+                  title={`在 ${child.path} 中新建文件`}
+                  onClick={() => startCreate(child.path)}
+                >
+                  <PlusIcon aria-hidden />
+                  <span className="sr-only">在 {child.path} 中新建文件</span>
+                </Button>
+              </div>
+              {expanded ? (
+                <ul role="group" aria-label={child.path}>
+                  {renderChildren(child, depth + 1)}
+                  {creatingIn === child.path ? renderCreateForm(depth + 1) : null}
+                </ul>
+              ) : null}
+            </li>
+          );
+        })}
+
+        {folder.files.map((file) => {
+          const active = selected === file.path;
+          return (
+            <li
+              key={`file:${file.path}`}
+              className={cn(
+                "group flex items-center gap-1 rounded-[var(--radius-md)] pr-1 text-xs transition-colors",
+                active ? "bg-accent text-accent-foreground" : "hover:bg-muted/60",
+              )}
+            >
+              <button
+                type="button"
+                onClick={() => onSelect(file.path)}
+                aria-current={active ? "true" : undefined}
+                title={file.path}
+                className="flex min-w-0 flex-1 items-center gap-2 py-1.5 pr-2 text-left"
+                style={{ paddingLeft: 8 + depth * INDENT }}
+              >
+                {file.isExecutable ? (
+                  <TerminalIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                ) : (
+                  <FileIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                )}
+                <span className="truncate font-mono">{file.path.split("/").pop()}</span>
+              </button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                className="opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
+                disabled={disabled}
+                title={`删除 ${file.path}`}
+                onClick={() => setDeleteTarget(file.path)}
+              >
+                <TrashIcon className="text-muted-foreground" aria-hidden />
+                <span className="sr-only">删除 {file.path}</span>
+              </Button>
+            </li>
+          );
+        })}
+      </>
+    );
   }
 
   return (
@@ -100,8 +366,8 @@ export function FileTree({
           variant="ghost"
           size="icon-xs"
           title="新建附属文件"
-          disabled={disabled || creating}
-          onClick={() => setCreating(true)}
+          disabled={disabled || creatingIn !== null}
+          onClick={() => startCreate("")}
         >
           <PlusIcon aria-hidden />
           <span className="sr-only">新建附属文件</span>
@@ -128,103 +394,15 @@ export function FileTree({
           </span>
         </button>
 
-        {/* 新建文件：内联输入 + 校验提示 */}
-        {creating ? (
-          <div className="space-y-1 px-1 py-1.5">
-            <Input
-              value={newPath}
-              autoFocus
-              onChange={(event) => {
-                setNewPath(event.target.value);
-                setNewPathError(null);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  handleConfirmCreate();
-                }
-                if (event.key === "Escape") cancelCreate();
-              }}
-              placeholder="如 scripts/build.sh"
-              maxLength={500}
-              aria-label="新文件路径"
-              className="h-7 font-mono text-xs"
-            />
-            {newPathError ? (
-              <p role="alert" className="px-1 text-[0.65rem] text-destructive">
-                {newPathError}
-              </p>
-            ) : null}
-            <div className="flex items-center gap-1 pt-0.5">
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                className="h-6 flex-1 rounded-full text-xs"
-                disabled={!newPath.trim()}
-                onClick={handleConfirmCreate}
-              >
-                创建
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                className="h-6 rounded-full text-xs"
-                onClick={cancelCreate}
-              >
-                取消
-              </Button>
-            </div>
-          </div>
-        ) : null}
-
-        {/* 附属文件：平铺展示（路径即语义），悬停出现删除 */}
-        {files.length === 0 && !creating ? (
+        {/* 附属文件目录树 */}
+        {files.length === 0 && creatingIn === null ? (
           <p className="px-2 py-3 text-xs leading-relaxed text-muted-foreground">
-            暂无附属文件。可新建脚本、模板等随技能一起同步。
+            暂无附属文件。可新建脚本、模板等随技能一起同步，路径中的 / 会显示为目录。
           </p>
         ) : null}
         <ul>
-          {files.map((file) => {
-            const active = selected === file.path;
-            return (
-              <li
-                key={file.path}
-                className={cn(
-                  "group flex items-center gap-1 rounded-[var(--radius-md)] px-2 py-1.5 text-xs transition-colors",
-                  active ? "bg-accent text-accent-foreground" : "hover:bg-muted/60",
-                )}
-              >
-                <button
-                  type="button"
-                  onClick={() => onSelect(file.path)}
-                  aria-current={active ? "true" : undefined}
-                  title={file.path}
-                  className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                >
-                  {file.isExecutable ? (
-                    <TerminalIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-                  ) : (
-                    <FileIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-                  )}
-                  <span className="truncate font-mono">{file.path}</span>
-                </button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  className="opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
-                  disabled={disabled}
-                  title={`删除 ${file.path}`}
-                  onClick={() => setDeleteTarget(file.path)}
-                >
-                  <TrashIcon className="text-muted-foreground" aria-hidden />
-                  <span className="sr-only">删除 {file.path}</span>
-                </Button>
-              </li>
-            );
-          })}
+          {creatingIn === "" ? renderCreateForm(0) : null}
+          {renderChildren(tree, 0)}
         </ul>
       </div>
 

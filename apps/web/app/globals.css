@@ -2494,6 +2494,32 @@ select[aria-hidden="true"] {
   }
 }
 
+/* 8.3 技能编辑器代码高亮（shiki 双主题，React span + CSS 变量接管） -------- */
+.skill-code-highlight {
+  background: transparent;
+  margin: 0;
+  white-space: pre;
+}
+
+.skill-code-highlight code {
+  display: block;
+  font-family: inherit;
+  background: none;
+}
+
+/* token 只写 --shiki-light / --shiki-dark 变量，颜色由这里按 light / dark 选择 */
+.skill-code-highlight span {
+  color: var(--shiki-light, inherit);
+  font-weight: var(--shiki-light-font-weight, inherit);
+  font-style: var(--shiki-light-font-style, inherit);
+}
+
+html.dark .skill-code-highlight span {
+  color: var(--shiki-dark, inherit);
+  font-weight: var(--shiki-dark-font-weight, inherit);
+  font-style: var(--shiki-dark-font-style, inherit);
+}
+
 /* 8.5 轻量入场与交互反馈 ------------------------------------------- */
 @keyframes motion-page-in {
   from {
@@ -2636,6 +2662,22 @@ select[aria-hidden="true"] {
 /* 勾选完成：圆点轻弹一下（复用 check-in 的缩放曲线） */
 .motion-check {
   animation: motion-check-in var(--motion-standard) var(--ease-maple) backwards;
+}
+
+/* 资产弹窗查看 / 编辑面板切换：小幅上浮淡入（backwards，结束后不锁 transform） */
+@keyframes motion-panel-swap-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.asset-panel-in {
+  animation: motion-panel-swap-in var(--motion-standard) var(--ease-maple) backwards;
 }
 
 /* 8.6 品牌角标：首屏逐块拼合，一次性不循环（backwards 填充，结束后回普通样式，不锁 hover 位移） */
