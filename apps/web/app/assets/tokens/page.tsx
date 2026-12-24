@@ -2,16 +2,18 @@ import type { Metadata } from "next";
 
 import { AssetsHeader } from "@/components/assets/assets-header";
 import { AssetsNav } from "@/components/assets/assets-nav";
+import { CliDownloadCard } from "@/components/assets/cli-download-card";
 import { PatManager } from "@/components/assets/pat-manager";
 import { PageError } from "@/components/layout/page-error";
 import { requireUser } from "@/lib/api/admin";
 import { attempt } from "@/lib/api/public";
 import { apiGet } from "@/lib/api/server";
+import { getCliRelease } from "@/lib/cli-release";
 import type { PatDto } from "@maple/shared";
 
 export const metadata: Metadata = {
   title: "令牌 · 资产",
-  description: "管理 mosaic CLI 使用的个人访问令牌（PAT）：创建、查看与吊销。",
+  description: "下载 mosaic CLI 离线包，并管理 mosaic CLI 使用的个人访问令牌（PAT）：创建、查看与吊销。",
   robots: { index: false, follow: false },
 };
 
@@ -40,18 +42,23 @@ export default async function AssetsTokensPage() {
     );
   }
 
+  const release = await getCliRelease();
+
   return (
     <>
       <AssetsHeader
         title="访问令牌"
-        description="个人访问令牌（msc_ 前缀）供 mosaic CLI 调用你的资产接口。明文仅在创建时展示一次，请妥善保管。"
+        description="下载 mosaic CLI 离线安装包，并管理供 CLI 调用资产接口的个人访问令牌（msc_ 前缀）。令牌明文仅在创建时展示一次，请妥善保管。"
       />
 
       <div className="mb-6">
         <AssetsNav />
       </div>
 
-      <PatManager initialTokens={result.data} />
+      <div className="space-y-6">
+        <CliDownloadCard release={release} />
+        <PatManager initialTokens={result.data} />
+      </div>
     </>
   );
 }

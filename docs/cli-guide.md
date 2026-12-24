@@ -70,12 +70,19 @@ node packages/cli/dist/index.js <命令>
 # 在仓库根目录执行：打包 @maple/shared + commander 等到单个 JS 并生成零依赖 .tgz
 pnpm build:cli:offline
 # 产物：packages/cli/release/mosaic-cli-0.1.0.tgz（对外包名 mosaic-cli）
+# 同时同步到 apps/web/public/downloads/（.tgz + cli-release.json 清单），
+# Web 端 /assets/tokens 页面顶部即可直接下载离线包
 
 # 把 .tgz 拷到目标机器（只需 Node >= 22，无需联网），任选一种安装：
 npm install -g ./mosaic-cli-0.1.0.tgz       # 全局安装，直接使用 mosaic 命令
 # 或安装到当前项目：
 npm install -D ./mosaic-cli-0.1.0.tgz       # 用 npx mosaic ... 或 ./node_modules/.bin/mosaic 运行
+
+# 目标机器能访问 Mosaic 站点时，也可以跳过“先下载再拷贝”，直接用 URL 安装：
+npm install -g https://<你的 Mosaic 站点>/downloads/mosaic-cli-0.1.0.tgz
 ```
+
+> Web 下载入口读取的是 `apps/web/public/downloads/cli-release.json` 清单，随 Web 镜像打包；CLI 版本升级后需重新执行 `pnpm build:cli:offline` 并提交更新后的公开产物，站点才会分发新版本。
 
 验证安装：
 
