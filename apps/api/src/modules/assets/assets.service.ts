@@ -1,4 +1,5 @@
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { BadRequestException, Injectable, Logger, NotFoundException, type OnApplicationBootstrap } from '@nestjs/common';
 import {
   DEFAULT_MEMORY_SEARCH_LIMIT,
   ErrorCode,
@@ -26,6 +27,7 @@ import { RefinementService } from './refinement.service.js';
 import { DedupService } from './dedup.service.js';
 import { containsSecret } from './secret-detector.js';
 import { RevisionService, type RevisionChangedBy } from './revision.service.js';
+import { SkillStorageService, mapWithConcurrency } from './skill-storage.service.js';
 
 /** 记忆向量列的目标 scope（与 knowledge-index 同一口径） */
 const SCOPE_PERSONAL = 'personal';
@@ -83,7 +85,7 @@ function escapeLikePattern(value: string): string {
  * 查不到就 404（不泄露存在性）。
  */
 @Injectable()
-export class AssetsService {
+export class AssetsService implements OnApplicationBootstrap {
   private readonly logger = new Logger(AssetsService.name);
 
   constructor(
@@ -94,11 +96,17 @@ export class AssetsService {
     private readonly refinement: RefinementService,
     private readonly dedup: DedupService,
     private readonly revisions: RevisionService,
+    private readonly skillStorage: SkillStorageService,
   ) {}
 
+  /** 应用启动完成后后台迁移存量技能文件到 S3（内部全捕获，不阻塞启动） */
+  onApplicationBootstrap(): void {
+    void this.skillStorage.migrateLegacyToS3();
+  }
+
   /**
-   * 创建资产。创建成功后写「初始版本」快照（version=1）并推进 currentVersion，
-   * 返回的 DTO 会对齐推进后的 currentVersion。changedBy 参数化记录快照触发来源。
+   * 创建资产。创建成功后写「初始版本」v1 快照，currentVersion 保持 1（即当前内容的版本号）。
+   * changedBy 参数化记录快照触发来源。
    *
    * 状态口径：记忆是「捕获 → 待审」，统一落 pending 进收件箱；
    * 规则 / 技能是用户或 CLI 主动编写的产物（不是 agent 捕获），创建即 active，
@@ -172,25 +180,43 @@ export class AssetsService {
     if (input.authorName) data.authorName = input.authorName;
     if (input.authorUrl) data.authorUrl = input.authorUrl;
 
-    const record =
-      files.length > 0
-        ? await this.prisma.$transaction(async (tx) => {
-            const created = await tx.agentAsset.create({ data, select: ASSET_SELECT });
+    let record: AssetRecord;
+    if (input.type === 'skill') {
+      // 技能：SKILL.md + 附属文件先上传 S3 新 head 目录，再落库（DB 只存指针 + 主文件摘要缓存）
+      const skillId = randomUUID();
+      const head = await this.skillStorage.writeHeadTree(skillId, input.content, files);
+      try {
+        record = await this.prisma.$transaction(async (tx) => {
+          const created = await tx.agentAsset.create({
+            data: { ...data, id: skillId, mainObjectKey: head.mainObjectKey },
+            select: ASSET_SELECT,
+          });
+          if (files.length > 0) {
             await tx.agentAssetFile.createMany({
-              data: files.map((file) => ({
+              data: head.files.map((file) => ({
                 assetId: created.id,
                 path: file.path,
-                content: file.content,
+                content: '', // 正文存 S3，不留 DB 副本
+                objectKey: file.objectKey,
                 isExecutable: file.isExecutable,
               })),
             });
-            return created;
-          })
-        : await this.prisma.agentAsset.create({ data, select: ASSET_SELECT });
+          }
+          return created;
+        });
+      } catch (error) {
+        await this.skillStorage.deleteKeysBestEffort(head.keys);
+        throw error;
+      }
+    } else {
+      record = await this.prisma.agentAsset.create({ data, select: ASSET_SELECT });
+    }
 
-    // 初始版本快照：version=1 记录创建时的内容（含附属文件），currentVersion 推进到 2
-    const snapshotVersion = await this.revisions.createSnapshot(record.id, changedBy, '初始版本');
-    record.currentVersion = snapshotVersion + 1;
+    // 初始版本快照：version=1 记录创建时的内容（含附属文件），currentVersion 保持为 1
+    const snapshotVersion = await this.revisions.createSnapshot(record.id, changedBy, '初始版本', {
+      advanceVersion: false,
+    });
+    record.currentVersion = snapshotVersion;
 
     return toAssetDto(record);
   }
@@ -361,7 +387,7 @@ export class AssetsService {
     }
 
     const anchorName = await this.getAnchorName(record.projectAnchorId);
-    return toAssetWithFilesDto(record, anchorName);
+    return this.skillStorage.hydrateAssetDto(record, anchorName);
   }
 
   /** 更新来源追踪字段（PATCH 语义，null 表示清空）；只动来源列，不触发内容快照、不改 currentVersion */
@@ -408,8 +434,9 @@ export class AssetsService {
   }
 
   /**
-   * 更新资产。更新前先快照保留旧版（版本号 = 更新前的 currentVersion），
-   * changeNote 优先用调用方备注，否则记「更新前快照」。
+   * 更新资产。在同一事务内先写入新字段、再把 currentVersion +1 并落新版本快照
+   * （快照记录变更后的新状态，version = 新 currentVersion）。
+   * changeNote 优先用调用方备注，否则记「更新内容」。
    */
   async update(
     userId: string,
@@ -417,13 +444,11 @@ export class AssetsService {
     input: UpdateAssetInput,
     changedBy: RevisionChangedBy = 'web',
   ): Promise<AssetDto> {
-    await this.requireOwn(userId, id);
+    const existing = await this.requireOwn(userId, id);
 
     const patch = selectProvidedFields(input);
     // 密钥检测：仅当 patch 携带 content 字段时把关
     this.assertNoSecret(patch.content, userId, 'asset.update');
-
-    await this.revisions.createSnapshot(id, changedBy, input.changeNote ?? '更新前快照');
 
     const data: Prisma.AgentAssetUncheckedUpdateInput = {};
     if (patch.title !== undefined) data.title = patch.title;
@@ -434,11 +459,36 @@ export class AssetsService {
     if (patch.status !== undefined) data.status = patch.status;
     if (patch.projectAnchorId !== undefined) data.projectAnchorId = patch.projectAnchorId;
 
-    const record = await this.prisma.agentAsset.update({
+    // skill 且正文变更：先把新 SKILL.md 传到 S3 新 head 目录（事务外 IO），事务内换 mainObjectKey 指针
+    const skillMainUpload =
+      existing.type === 'skill' && patch.content !== undefined
+        ? await this.skillStorage.writeHeadMain(id, patch.content)
+        : null;
+    if (skillMainUpload) {
+      data.mainObjectKey = skillMainUpload.mainObjectKey;
+    }
+
+    let snapshotVersion: number;
+    try {
+      snapshotVersion = await this.revisions.createSnapshot(id, changedBy, input.changeNote ?? '更新内容', {
+        applyInTx: async (tx) => {
+          await tx.agentAsset.update({ where: { id }, data });
+        },
+      });
+    } catch (error) {
+      if (skillMainUpload) await this.skillStorage.deleteKeysBestEffort(skillMainUpload.keys);
+      throw error;
+    }
+
+    if (skillMainUpload && existing.mainObjectKey) {
+      await this.skillStorage.deleteKeysBestEffort([existing.mainObjectKey]);
+    }
+
+    const record = await this.prisma.agentAsset.findUniqueOrThrow({
       where: { id },
-      data,
       select: ASSET_SELECT,
     });
+    record.currentVersion = snapshotVersion;
 
     const anchorName = await this.getAnchorName(record.projectAnchorId);
     return toAssetDto(record, anchorName);
@@ -538,6 +588,11 @@ export class AssetsService {
 
     await this.prisma.agentAsset.delete({ where: { id } });
 
+    // 技能删除后清理 S3 上的所有版本目录对象
+    if (record.type === 'skill') {
+      await this.skillStorage.deleteAssetObjects(id);
+    }
+
     // 清理向量索引
     if (record.type === 'memory') {
       await this.knowledgeIndex.removeSource('memory', record.id);
@@ -618,7 +673,7 @@ export class AssetsService {
     return {
       memories: memories.map((m) => toAssetDto(m)),
       rules: rules.map((r) => toAssetDto(r)),
-      skills: skills.map((s) => toAssetWithFilesDto(s)),
+      skills: await mapWithConcurrency(skills, 5, (s) => this.skillStorage.hydrateAssetDto(s)),
       anchors: anchors.map(toAnchorDto),
     };
   }

@@ -1035,6 +1035,14 @@ system prompt 与工具集**故意不落库**：可版本控制、可 review，�
 | `20261213141036_add_sticky_notes` | 建 `sticky_notes` 表，`(user_id, pinned, updated_at)` 索引支撑用户级排序 |
 | `20261215120000_agent_conversation_model_config` | `agent_conversations` 增加 `model_config_id`（会话级模型记忆，不建外键） |
 | `20261215130000_post_view_counts` | `posts` 增加 `view_count`（默认 0）；建 `post_views` 明细表 + `(post_id, viewer_key, day)` UK + `(post_id, day)` 索引，CASCADE 到 `posts` |
+| `20261224120000_skill_s3_storage` | 技能文件迁移对象存储：`agent_assets` / `asset_revisions` 增加 `main_object_key`，`agent_asset_files` 增加 `object_key`（均默认 `''`） |
+
+### 技能文件的对象存储约定（`type = 'skill'`）
+
+- **正文存私有 S3（RustFS）**：`SKILL.md` 与全部附属文件正文写入对象存储，key 形如 `skills/{assetId}/head-{uuid}/...`（当前生效文件）与 `skills/{assetId}/revisions/v{version}-{uuid}/...`（历史快照独立副本，与当前态绝不共享 key）。
+- **DB 只存指针与摘要**：`agent_assets.main_object_key` 指向当前 `SKILL.md`（`agent_assets.content` 同步保留一份文本作列表摘要/搜索缓存，详情与 `sync` 以 S3 读取为准）；`agent_asset_files.object_key` 指向各附件（`content` 列恒写 `''`，不存附件正文）；`asset_revisions.main_object_key` + `files_snapshot`（`[{path, objectKey, isExecutable}]`）记录快照指针（`asset_revisions.content` 对技能新快照写 `''`）。
+- **兼容与迁移**：指针列为空时回退读取 DB 旧正文列；API 启动后（`onApplicationBootstrap`）后台异步把存量技能和旧格式快照上传到 S3 并回填指针。
+- **删除与裁剪**：更新/回滚/替换文件后删除旧 head 对象，裁剪超过 100 条的历史版本（`pruneOld`）时同步删除对应 S3 快照副本，删除技能时按 `skills/{assetId}/` 前缀清理全部对象；均放在 DB 事务提交成功后执行。S3 未就绪时技能文件读写返回 503 明确报错。
 
 迁移约定：
 

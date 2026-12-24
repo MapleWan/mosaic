@@ -320,7 +320,7 @@ export function MetadataPanel({
 
         {revisions.length === 0 ? (
           <p className="text-xs leading-relaxed text-muted-foreground">
-            还没有版本记录。首次保存或回滚后这里会出现时间线。
+            还没有版本记录。保存内容变更后会在这里记录时间线。
           </p>
         ) : (
           <>

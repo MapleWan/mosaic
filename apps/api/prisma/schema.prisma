@@ -869,8 +869,10 @@ model AgentAsset {
   tags            String          @default("")
 
   // --- 通用 ---
-  /// 正文：记忆的完整结论 / 规则的 Markdown / 技能的 SKILL.md 内容
+  /// 正文：记忆的完整结论 / 规则的 Markdown / 技能的 SKILL.md 内容（技能仅作列表摘要缓存，详情以 S3 为准）
   content         String          @default("")
+  /// 技能 SKILL.md 在对象存储的 key；空字符串 = 尚未迁移到 S3（读取回退 content）
+  mainObjectKey   String          @default("") @map("main_object_key")
   /// 原始素材（提炼前文本，供策展对照）
   rawInput        String?         @map("raw_input")
   /// 来源 harness 标识（claude-code / qoder / cursor 等）
@@ -948,8 +950,10 @@ model AgentAssetFile {
   assetId      String   @map("asset_id")
   /// 相对于技能根目录的路径（如 scripts/build.sh、references/api.md）
   path         String
-  /// 文件内容（文本）
+  /// 文件内容（文本；迁移到 S3 后新数据恒为空字符串，正文存 objectKey 指向的对象）
   content      String   @default("")
+  /// 附属文件在对象存储的 key；空字符串 = 存量未迁移（读取回退 content）
+  objectKey    String   @default("") @map("object_key")
   /// 是否保留可执行权限（渲染后 chmod +x）
   isExecutable Boolean  @default(false) @map("is_executable")
   createdAt    DateTime @default(now()) @map("created_at")
@@ -969,11 +973,14 @@ model AssetRevision {
   /// 单调递增版本号，从 1 开始
   version       Int
   title         String           @default("")
-  content       String           @default("")
+  /// 版本快照正文（技能迁移 S3 后新快照写空字符串，正文存 mainObjectKey 指向的对象）
+  content         String           @default("")
+  /// 该快照对应的 SKILL.md 对象存储 key；空 = 旧快照（正文在 content 列）
+  mainObjectKey   String           @default("") @map("main_object_key")
   tags          String           @default("")
   category      MemoryCategory?
   scope         AssetScope       @default(user)
-  /// 附属文件快照：[{path, content, isExecutable}] 的 JSON 数组
+  /// 附属文件快照：[{path, objectKey, isExecutable}] 的 JSON 数组（兼容旧格式 {path, content, isExecutable}）
   filesSnapshot Json             @default("[]") @map("files_snapshot")
   /// 变更备注（CLI 可传 --change-note，Web 可选填）
   changeNote    String?          @map("change_note")

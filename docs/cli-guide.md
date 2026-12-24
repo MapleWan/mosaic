@@ -233,7 +233,7 @@ mosaic rule pull <id> ./rules/
 | `mosaic skill pull <id> [dir]` | 下载为本地技能目录（缺省 `./<slug>/`），还原文件树与可执行权限 | — |
 | `mosaic skill versions <id>` | 版本历史分页（每页 50 条，version 倒序） | `--page <n>`、`--json` |
 | `mosaic skill diff <id> <v1> [v2]` | 两版本正文行级对比（`v2` 缺省为当前版本） | — |
-| `mosaic skill rollback <id> <version>` | 回滚到指定版本（回滚前自动快照，始终可撤销；交互预览确认） | `--change-note <text>`、`--yes` |
+| `mosaic skill rollback <id> <version>` | 回滚到指定版本（生成新版本、内容取目标版本，始终可撤销；交互预览确认） | `--change-note <text>`、`--yes` |
 
 ```bash
 # 从本地目录创建技能（scripts/references 等附属文件一并上传）
@@ -369,11 +369,14 @@ my-skill/
 
 云端为每条资产维护快照式版本历史（见 `packages/shared/src/assets.ts` 的 `MAX_REVISION_HISTORY = 100`）：
 
-- **创建即快照**：`create` 成功即写入 v1 初始版本；
-- **变更即快照**：内容或附属文件每次变更（update / push 更新路径 / 附属文件整体替换）自动推进版本号 +1，无需手动提交；
-- **回滚即快照**：rollback 前先把当前状态存为新版本——回滚永远可撤销（再回滚回去即可）；
+- **版本号语义**：`currentVersion` 就是「当前内容的版本号」——新建后当前版本是 v1，第一次内容变更后是 v2，以此类推；
+- **创建即快照**：`create` 成功即写入 v1 初始版本（`currentVersion = 1`）；
+- **变更即快照**：内容或附属文件每次变更（update / push 更新路径 / 附属文件整体替换）自动推进版本号 +1，并把变更后的状态写入该版本的快照；
+- **回滚即新版本**：rollback 生成一个新版本（版本号 +1，内容取目标版本），回滚前状态保留在原版本快照里——再回滚到原版本即可撤销；
 - **上限裁剪**：每个资产最多保留 **100 个版本**，超出后自动裁剪最旧快照；
 - 每条快照记录版本号、标题、变更备注（`--change-note`）、操作者（`cli` / `web`）与时间。
+
+> 存储位置：技能的 `SKILL.md` 与附属文件正文存放在服务端私有对象存储（RustFS/S3，按 `skills/{assetId}/` 分目录隔离），数据库只保存 S3 指针、主文件列表摘要缓存和版本元数据；版本快照在 S3 独立目录存副本，裁剪或删除资产时同步清理 S3 对象。对 CLI 与 Web 而言接口返回内容不变（详情、`diff`、`sync` 由服务端从 S3 读回组装）。
 
 ### 5.2 versions / diff / rollback 用法
 

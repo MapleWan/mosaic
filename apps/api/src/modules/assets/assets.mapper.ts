@@ -17,6 +17,7 @@ export const ASSET_SELECT = {
   title: true,
   tags: true,
   content: true,
+  mainObjectKey: true,
   rawInput: true,
   sourceHarness: true,
   projectAnchorId: true,
@@ -34,11 +35,12 @@ export const ASSET_SELECT = {
 
 export type AssetRecord = Prisma.AgentAssetGetPayload<{ select: typeof ASSET_SELECT }>;
 
-/** 技能附属文件字段选择 */
+/** 技能附属文件字段选择（objectKey 仅服务端内部使用，不对外输出） */
 export const ASSET_FILE_SELECT = {
   path: true,
   content: true,
   isExecutable: true,
+  objectKey: true,
 } as const;
 
 /** 带附属文件的资产选择（sync 时对 skill 使用，还原完整目录树） */

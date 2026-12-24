@@ -3,6 +3,7 @@ import {
   DeleteObjectCommand,
   GetObjectCommand,
   HeadBucketCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
   type GetObjectCommandOutput,
@@ -21,7 +22,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** S3 / 兼容实现（RustFS、MinIO）的「不存在」错误形态不统一，这里统一识别 */
-function isNotFoundError(error: unknown): boolean {
+export function isNotFoundError(error: unknown): boolean {
   if (!isRecord(error)) {
     return false;
   }
@@ -127,6 +128,41 @@ export class S3Service implements OnModuleInit {
         Key: key,
       }),
     );
+  }
+
+  /** 读取对象全量字节（用于技能文本文件等小对象） */
+  async getObjectBuffer(key: string): Promise<Buffer> {
+    const output = await this.getObject(key);
+    if (!output.Body) {
+      return Buffer.alloc(0);
+    }
+    return Buffer.from(await output.Body.transformToByteArray());
+  }
+
+  /** 列出指定前缀下的全部 objectKey（处理分页） */
+  async listObjectKeys(prefix: string): Promise<string[]> {
+    const keys: string[] = [];
+    let continuationToken: string | undefined;
+    do {
+      const page = await this.client.send(
+        new ListObjectsV2Command({
+          Bucket: this.bucket,
+          Prefix: prefix,
+          ...(continuationToken ? { ContinuationToken: continuationToken } : {}),
+        }),
+      );
+      for (const item of page.Contents ?? []) {
+        if (item.Key) keys.push(item.Key);
+      }
+      continuationToken = page.IsTruncated ? page.NextContinuationToken : undefined;
+    } while (continuationToken);
+    return keys;
+  }
+
+  /** 删除指定前缀下的全部对象（分页列举 + 幂等删除） */
+  async deletePrefix(prefix: string): Promise<void> {
+    const keys = await this.listObjectKeys(prefix);
+    await Promise.all(keys.map((key) => this.deleteObject(key)));
   }
 
   /** 删除对象；对象本就不存在视为成功（幂等） */
