@@ -35,7 +35,8 @@
     "deploy:logs": "bash scripts/deploy.sh logs",
     "deploy:backup": "bash scripts/deploy.sh backup",
     "verify:api": "bash scripts/verify-api.sh",
-    "build:cli:offline": "pnpm --filter @maple/cli build:offline"
+    "build:cli:offline": "pnpm --filter @maple/cli build:offline",
+    "build:cli:skill": "pnpm --filter @maple/cli build:skill:offline"
   },
   "devDependencies": {
     "typescript": "6.0.3",

@@ -84,6 +84,24 @@ npm install -g https://<你的 Mosaic 站点>/downloads/mosaic-cli-0.1.0.tgz
 
 > Web 下载入口读取的是 `apps/web/public/downloads/cli-release.json` 清单，随 Web 镜像打包；CLI 版本升级后需重新执行 `pnpm build:cli:offline` 并提交更新后的公开产物，站点才会分发新版本。
 
+**CLI 使用技能包（mosaic-asset-hub）**：
+
+教编码助手（Claude Code / Codex / Cursor / Qoder / Trae）使用 mosaic CLI 管理记忆、规则、技能与知识检索的 Agent Skill，与离线安装包一起在 `/assets/tokens` 页面提供下载：
+
+```bash
+# 在仓库根目录执行：重新打包技能并同步到 Web 下载目录
+pnpm build:cli:skill
+# 产物：apps/web/public/downloads/mosaic-asset-hub-<version>.zip（+ skill-release.json 清单）
+# 版本取自 skills/mosaic-asset-hub/SKILL.md 的 version，并同步覆盖仓库内 skills/mosaic-asset-hub.zip
+
+# 下载后导入云端（也可在 Web「技能」页点击「导入技能」上传该 zip）
+mosaic skill create --zip ./mosaic-asset-hub-1.0.0.zip --title "资产中枢管理"
+# 下发到本机编码助手（渲染到已检测 harness 的技能目录）
+mosaic sync
+```
+
+> Web 端技能包下载卡片同样读取 `apps/web/public/downloads/skill-release.json` 清单；技能内容升级后需重新执行 `pnpm build:cli:skill` 并提交更新后的产物。
+
 验证安装：
 
 ```bash

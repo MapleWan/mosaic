@@ -6,6 +6,7 @@ import {
   CheckCheckIcon,
   InboxIcon,
   Loader2Icon,
+  XIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -24,7 +25,7 @@ type AssetInboxProps = {
 /**
  * 收件箱：待确认资产的分页列表。
  *
- * - 顶部全选 + 批量确认（POST /assets/batch-confirm）；
+ * - 顶部凹槽分段控件（全选本页 / 清除选择）+ 待确认计数 + 批量确认（POST /assets/batch-confirm）；
  * - 每条复用 MemoryCard：标题 / 「查看全文」打开查看弹窗（原始素材 vs 提炼结果对照、元信息、确认 / 丢弃 / 编辑），
  *   卡片上保留确认 / 丢弃快操作；
  * - 写操作成功后本地移除该条并 router.refresh() 刷新统计，对应弹窗一并关闭；
@@ -91,6 +92,10 @@ export function AssetInbox({ initialData }: AssetInboxProps) {
     });
   }
 
+  function clearSelection() {
+    setSelected(new Set());
+  }
+
   function patchItem(updated: AssetDto) {
     setData((prev) => ({
       ...prev,
@@ -155,23 +160,37 @@ export function AssetInbox({ initialData }: AssetInboxProps) {
 
   return (
     <div className="space-y-4">
-      {/* 批量操作栏 */}
+      {/* 批量操作栏：凹槽分段控件贴内容，右侧待确认计数 + 批量确认 */}
       {items.length > 0 ? (
-        <div className="glass-panel flex flex-wrap items-center gap-3 p-3">
-          <label className="flex cursor-pointer items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={allSelected}
-              onChange={toggleAll}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <div className="glass-bar-inline flex items-center gap-1 p-1">
+            <button
+              type="button"
+              onClick={toggleAll}
               disabled={batching}
-              aria-label="全选本页"
-              className="size-4 cursor-pointer rounded border-border accent-[var(--primary)]"
-            />
-            全选本页
-          </label>
-          <span className="text-xs text-muted-foreground tabular-nums">
-            已选 {selected.size} 条
-          </span>
+              aria-pressed={allSelected}
+              data-active={allSelected}
+              className="bar-pill cursor-pointer px-3 text-xs disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
+            >
+              <CheckCheckIcon className="size-3.5" aria-hidden />
+              {allSelected ? "取消全选" : "全选本页"}
+            </button>
+            {selected.size > 0 ? (
+              <button
+                type="button"
+                onClick={clearSelection}
+                disabled={batching}
+                className="bar-pill cursor-pointer px-3 text-xs disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
+              >
+                <XIcon className="size-3.5" aria-hidden />
+                清除选择
+              </button>
+            ) : null}
+          </div>
+          <p className="text-xs text-muted-foreground tabular-nums">
+            共 {data.total} 条待确认
+            {selected.size > 0 ? ` · 已选 ${selected.size}` : ""}
+          </p>
           <div className="ml-auto">
             <Button
               type="button"
@@ -222,6 +241,7 @@ export function AssetInbox({ initialData }: AssetInboxProps) {
                 onEdit={(a) => setDialog({ asset: a, mode: "edit" })}
                 onConfirm={handleConfirm}
                 onDiscard={handleDiscard}
+                showStatus={false}
               />
             ))}
           </ul>
@@ -232,7 +252,7 @@ export function AssetInbox({ initialData }: AssetInboxProps) {
       {data.total > pageSize ? (
         <div className="flex items-center justify-between gap-3">
           <p className="text-xs text-muted-foreground tabular-nums">
-            共 {data.total} 条 · 第 {data.page} / {totalPages} 页
+            第 {data.page} / {totalPages} 页
           </p>
           <div className="flex items-center gap-1.5">
             <Button

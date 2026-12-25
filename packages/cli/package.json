@@ -11,7 +11,8 @@
     "dev": "tsx src/index.ts",
     "build": "tsc",
     "typecheck": "tsc --noEmit",
-    "build:offline": "node scripts/build-offline.mjs"
+    "build:offline": "node scripts/build-offline.mjs",
+    "build:skill:offline": "node scripts/build-skill-offline.mjs"
   },
   "dependencies": {
     "@maple/shared": "workspace:*",

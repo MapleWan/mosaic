@@ -47,10 +47,11 @@ function StatCell({
 }
 
 /**
- * 资产统计摘要：确认率 + 各类生效资产计数 + 待审数。
+ * 资产统计摘要：确认率独占一行 + 各类生效资产计数 + 待审数。
  *
- * 确认率用一条进度条把「已确认 / 总捕获」的比例可视化，其余为计数格。
- * 数据由服务端页面传入（getStats），本组件只负责展示，不自行取数。
+ * 确认率用一条通栏进度条把「已确认 / 总捕获」的比例可视化（自占一整行，
+ * 避免与 4 个计数格挤在同一栅格里导致最后一个计数格孤行）；
+ * 其余为等宽计数格。数据由服务端页面传入（getStats），本组件只负责展示，不自行取数。
  */
 export function AssetStats({ stats }: AssetStatsProps) {
   const rate = Number.isFinite(stats.confirmRate)
@@ -60,35 +61,38 @@ export function AssetStats({ stats }: AssetStatsProps) {
 
   return (
     <section aria-label="资产统计" className="glass-panel p-5 sm:p-6">
-      <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-        {/* 确认率：占比条 */}
-        <div className="sm:col-span-2 lg:col-span-1">
-          <div className="flex items-baseline justify-between gap-2">
+      {/* 确认率：独占一行 ——— 标题 + 大号百分比 + 计数明细 + 通栏进度条 */}
+      <div>
+        <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+          <div className="min-w-0">
             <p className="text-xs font-medium text-muted-foreground">收件箱确认率</p>
-            <p className="font-serif text-2xl leading-none font-semibold tracking-tight tabular-nums">
+            <p className="mt-1.5 font-serif text-[2rem] leading-none font-semibold tracking-tight tabular-nums">
               {percent}
-              <span className="text-sm text-muted-foreground">%</span>
+              <span className="ml-0.5 font-sans text-base font-medium text-muted-foreground">%</span>
             </p>
           </div>
-          <div
-            className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-foreground/8"
-            role="progressbar"
-            aria-valuenow={percent}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-label="收件箱确认率"
-          >
-            <div
-              className="h-full rounded-full bg-primary transition-[width] duration-500 ease-out"
-              style={{ width: `${percent}%` }}
-            />
-          </div>
-          <p className="mt-2 text-[0.7rem] text-muted-foreground tabular-nums">
+          <p className="text-xs text-muted-foreground tabular-nums">
             已确认 {formatNumber(stats.totalConfirmed)} · 丢弃 {formatNumber(stats.totalDiscarded)} ·
             共捕获 {formatNumber(stats.totalCaptured)}
           </p>
         </div>
+        <div
+          className="mt-4 h-2 w-full overflow-hidden rounded-full bg-foreground/8"
+          role="progressbar"
+          aria-valuenow={percent}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-label="收件箱确认率"
+        >
+          <div
+            className="h-full rounded-full bg-primary transition-[width] duration-500 ease-out"
+            style={{ width: `${percent}%` }}
+          />
+        </div>
+      </div>
 
+      {/* 计数格：待审 + 三类生效资产，等宽四格（窄屏两格一行） */}
+      <div className="mt-5 grid grid-cols-2 gap-x-6 gap-y-5 border-t border-border/60 pt-5 sm:grid-cols-4">
         <StatCell
           icon={<InboxIcon className="size-4" />}
           label="待审记忆"
