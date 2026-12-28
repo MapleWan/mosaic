@@ -241,7 +241,7 @@ export function AssetEditor({
     >
       <DialogContent
         className={cn(
-          "duration-200 ease-[var(--ease-maple)] sm:max-w-lg",
+          "max-h-[85vh] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden duration-200 ease-[var(--ease-maple)] sm:max-w-lg",
           showView && "sm:max-w-xl",
         )}
       >
@@ -262,7 +262,7 @@ export function AssetEditor({
               </DialogDescription>
             </DialogHeader>
 
-            <div key="view" className="asset-panel-in space-y-3">
+            <div key="view" className="asset-panel-in min-h-0 space-y-3 overflow-y-auto">
               <div className="flex flex-wrap items-center gap-2">
                 <CategoryBadge category={activeAsset.category} />
                 <StatusBadge status={activeAsset.status} />
@@ -358,7 +358,7 @@ export function AssetEditor({
             <form
               key="edit"
               onSubmit={handleSave}
-              className="asset-panel-in space-y-4"
+              className="asset-panel-in min-h-0 space-y-4 overflow-y-auto"
               noValidate
             >
               <div className="space-y-1.5">
@@ -506,7 +506,7 @@ function AssetViewBody({ asset }: { asset: AssetDto }) {
           <h4 className="mb-1.5 text-[0.65rem] font-medium tracking-wide text-muted-foreground uppercase">
             原始素材
           </h4>
-          <p className="max-h-40 overflow-y-auto text-xs leading-relaxed whitespace-pre-wrap break-words text-muted-foreground text-pretty">
+          <p className="text-xs leading-relaxed whitespace-pre-wrap break-words text-muted-foreground text-pretty">
             {rawInput}
           </p>
         </section>
@@ -528,7 +528,7 @@ function AssetViewBody({ asset }: { asset: AssetDto }) {
         >
           {hasRaw ? "提炼结果" : "内容"}
         </h4>
-        <p className="max-h-[46vh] overflow-y-auto text-sm leading-relaxed whitespace-pre-wrap break-words text-foreground/90 text-pretty">
+        <p className="text-sm leading-relaxed whitespace-pre-wrap break-words text-foreground/90 text-pretty">
           {asset.content}
         </p>
       </section>
