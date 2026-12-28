@@ -123,13 +123,13 @@ export function MemoryCard({
         <div className="min-w-0 flex-1">
           {/* 标题行 + badges */}
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-            <h3 className="min-w-0 flex-1 text-[0.95rem] font-semibold leading-snug tracking-[-0.005em] text-balance">
+            <h3 className="min-w-0 flex-1 text-[0.95rem] font-semibold leading-snug tracking-[-0.005em] text-balance break-words">
               {onOpen ? (
                 <button
                   type="button"
                   onClick={() => onOpen(asset)}
                   title={openTitle}
-                  className="rounded-sm text-left underline-offset-4 transition-colors hover:text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  className="rounded-sm text-left break-words underline-offset-4 transition-colors hover:text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 >
                   {asset.title || <span className="text-muted-foreground">未命名记忆</span>}
                 </button>
@@ -144,7 +144,7 @@ export function MemoryCard({
           {/* 正文：列表里只留 3 行预览，完整内容（含原始素材对照）进查看弹窗 */}
           <p
             className={cn(
-              "mt-1.5 text-sm leading-relaxed whitespace-pre-wrap text-foreground/80 text-pretty",
+              "mt-1.5 text-sm leading-relaxed whitespace-pre-wrap break-words text-foreground/80 text-pretty",
               isLong && onOpen && "line-clamp-3",
             )}
           >

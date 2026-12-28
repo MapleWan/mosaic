@@ -350,7 +350,7 @@ export function MetadataPanel({
                         {formatRelative(rev.createdAt)}
                       </span>
                     </div>
-                    <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-foreground/85">
+                    <p className="mt-0.5 line-clamp-2 break-words text-xs leading-relaxed text-foreground/85">
                       {rev.changeNote || rev.title || "（无变更说明）"}
                     </p>
                     <p className="mt-0.5 truncate text-[0.65rem] text-muted-foreground" title={rev.changedBy}>

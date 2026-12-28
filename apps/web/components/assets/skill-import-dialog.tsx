@@ -423,7 +423,7 @@ export function SkillImportDialog({ open, onClose, onImported }: SkillImportDial
               {parseError ? (
                 <p
                   role="alert"
-                  className="rounded-[var(--radius-md)] border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs leading-relaxed text-destructive"
+                  className="rounded-[var(--radius-md)] border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs leading-relaxed break-words text-destructive"
                 >
                   {parseError}
                 </p>
@@ -434,7 +434,7 @@ export function SkillImportDialog({ open, onClose, onImported }: SkillImportDial
           {submitError ? (
             <p
               role="alert"
-              className="rounded-[var(--radius-md)] border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs leading-relaxed text-destructive"
+              className="rounded-[var(--radius-md)] border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs leading-relaxed break-words text-destructive"
             >
               {submitError}
             </p>

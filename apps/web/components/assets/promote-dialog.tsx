@@ -55,7 +55,7 @@ export function PromoteDialog({ asset, busy = false, onConfirm, onClose }: Promo
               <p className="min-w-0 flex-1 text-sm font-medium">{asset.title || "未命名规则"}</p>
               <CategoryBadge category={asset.category} />
             </div>
-            <p className="mt-2 max-h-40 overflow-y-auto text-xs leading-relaxed whitespace-pre-wrap text-muted-foreground">
+            <p className="mt-2 max-h-40 overflow-y-auto text-xs leading-relaxed whitespace-pre-wrap break-words text-muted-foreground">
               {asset.content}
             </p>
           </div>

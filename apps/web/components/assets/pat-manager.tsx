@@ -266,7 +266,7 @@ export function PatManager({ initialTokens }: PatManagerProps) {
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium">{pat.name}</span>
+                      <span className="break-words font-medium">{pat.name}</span>
                       <Badge
                         variant="outline"
                         className={

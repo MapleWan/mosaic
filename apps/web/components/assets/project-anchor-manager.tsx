@@ -250,7 +250,7 @@ export function ProjectAnchorManager({ initialAnchors }: ProjectAnchorManagerPro
                       </div>
                     ) : (
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-medium">{anchor.displayName}</span>
+                        <span className="break-words font-medium">{anchor.displayName}</span>
                         <Button
                           type="button"
                           size="icon-xs"

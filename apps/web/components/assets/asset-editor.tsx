@@ -248,7 +248,7 @@ export function AssetEditor({
         {showView && activeAsset ? (
           <>
             <DialogHeader>
-              <DialogTitle className="pr-8 text-pretty">
+              <DialogTitle className="pr-8 text-pretty break-words">
                 {activeAsset.title || (
                   <span className="text-muted-foreground">未命名{typeLabel}</span>
                 )}
@@ -453,7 +453,7 @@ export function AssetEditor({
               {error ? (
                 <p
                   role="alert"
-                  className="rounded-[var(--radius-md)] border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs leading-relaxed text-destructive"
+                  className="rounded-[var(--radius-md)] border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs leading-relaxed break-words text-destructive"
                 >
                   {error}
                 </p>
@@ -506,7 +506,7 @@ function AssetViewBody({ asset }: { asset: AssetDto }) {
           <h4 className="mb-1.5 text-[0.65rem] font-medium tracking-wide text-muted-foreground uppercase">
             原始素材
           </h4>
-          <p className="max-h-40 overflow-y-auto text-xs leading-relaxed whitespace-pre-wrap text-muted-foreground text-pretty">
+          <p className="max-h-40 overflow-y-auto text-xs leading-relaxed whitespace-pre-wrap break-words text-muted-foreground text-pretty">
             {rawInput}
           </p>
         </section>
@@ -528,7 +528,7 @@ function AssetViewBody({ asset }: { asset: AssetDto }) {
         >
           {hasRaw ? "提炼结果" : "内容"}
         </h4>
-        <p className="max-h-[46vh] overflow-y-auto text-sm leading-relaxed whitespace-pre-wrap text-foreground/90 text-pretty">
+        <p className="max-h-[46vh] overflow-y-auto text-sm leading-relaxed whitespace-pre-wrap break-words text-foreground/90 text-pretty">
           {asset.content}
         </p>
       </section>
