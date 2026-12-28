@@ -120,6 +120,7 @@ model User {
   stickyNotes    StickyNote[]
   llmModelConfigs LlmModelConfig[]
   embeddingModelConfigs EmbeddingModelConfig[]
+  imageGenModelConfigs ImageGenModelConfig[]
   knowledgeChunks KnowledgeChunk[]
   agentSettings   AgentSetting[]
   agentConversations AgentConversation[]
@@ -570,6 +571,34 @@ model EmbeddingModelConfig {
 
   @@index([userId])
   @@map("embedding_model_configs")
+}
+
+/// 用户级文生图模型配置：一条 = 供应商 + 端点 + 凭据 + 模型
+///
+/// - API Key 只存 AES-256-GCM 密文（api_key_cipher），明文永不落库、不回显；
+/// - api_key_hint 只存末 4 位，供界面提示「已保存」；
+/// - base_url 只存基地址（…/v1，不含 /image_generation 等请求路径），
+///   端点按 Model ID 选择：H3 系列走 /images/generations，其余走 /image_generation；
+/// - is_default 每用户至多一条（partial unique index 只在迁移 SQL 里维护）。
+model ImageGenModelConfig {
+  id           String      @id @default(cuid())
+  userId       String      @map("user_id")
+  provider     LlmProvider
+  baseUrl      String      @map("base_url")
+  /// AES-256-GCM 密文：v1:<iv_b64>:<tag_b64>:<cipher_b64>；无 Key 时为 null
+  apiKeyCipher String?     @map("api_key_cipher")
+  /// 末 4 位，仅用于界面提示；明文长度 < 8 时不存
+  apiKeyHint   String?     @map("api_key_hint")
+  modelId      String      @map("model_id")
+  displayName  String      @map("display_name")
+  isDefault    Boolean     @default(false) @map("is_default")
+  createdAt    DateTime    @default(now()) @map("created_at")
+  updatedAt    DateTime    @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("image_gen_model_configs")
 }
 
 // ---------------------------------------------------------------------------

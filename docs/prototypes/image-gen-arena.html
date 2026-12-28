@@ -1,0 +1,515 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>生图效果对比台 · 千问 / 智谱 / MiniMax</title>
+<style>
+  :root {
+    --bg: oklch(0.97 0.01 90);
+    --card: oklch(0.995 0.005 90);
+    --border: oklch(0.88 0.015 90);
+    --text: oklch(0.28 0.02 60);
+    --muted: oklch(0.55 0.02 60);
+    --primary: oklch(0.55 0.12 160);
+    --primary-soft: color-mix(in srgb, oklch(0.55 0.12 160) 12%, transparent);
+    --danger: oklch(0.55 0.18 25);
+    --danger-soft: color-mix(in srgb, oklch(0.55 0.18 25) 10%, transparent);
+    --radius: 14px;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 28px 20px 60px;
+    background: var(--bg); color: var(--text);
+    font: 14px/1.65 -apple-system, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  }
+  .wrap { max-width: 1280px; margin: 0 auto; }
+  h1 { font-family: Georgia, "Noto Serif SC", serif; font-size: 26px; margin: 0 0 6px; }
+  .sub { color: var(--muted); margin: 0 0 22px; }
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 18px;
+    box-shadow: 0 10px 30px -24px rgba(60, 50, 30, 0.35);
+  }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 16px; }
+  @media (max-width: 980px) { .grid { grid-template-columns: 1fr; } }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 12px 0 4px; }
+  input, select, textarea {
+    width: 100%; padding: 8px 10px; font: inherit; color: inherit;
+    background: var(--bg); border: 1px solid var(--border); border-radius: 9px;
+  }
+  input:focus, select:focus, textarea:focus {
+    outline: none; border-color: var(--primary);
+    box-shadow: 0 0 0 3px var(--primary-soft);
+  }
+  textarea { resize: vertical; }
+  .mono { font-family: var(--mono); font-size: 12.5px; }
+  button {
+    font: inherit; cursor: pointer; border-radius: 9px; padding: 8px 14px;
+    border: 1px solid var(--border); background: var(--card); color: var(--text);
+    transition: border-color 0.15s, background 0.15s;
+  }
+  button:hover { border-color: var(--primary); }
+  button:disabled { opacity: 0.55; cursor: not-allowed; }
+  .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 600; }
+  .btn-primary:hover { filter: brightness(1.06); }
+  .btn-block { width: 100%; margin-top: 14px; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .row > :first-child { flex: 1; }
+  .provider-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .provider-head h2 { font-size: 17px; margin: 0; font-family: Georgia, "Noto Serif SC", serif; }
+  .price { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+  .hint { font-size: 11.5px; color: var(--muted); margin: 4px 0 0; }
+  details.adv { margin-top: 12px; }
+  details.adv summary { cursor: pointer; font-size: 12px; color: var(--muted); user-select: none; }
+  .status { margin-top: 12px; font-size: 12.5px; color: var(--muted); min-height: 20px; display: flex; align-items: center; gap: 8px; }
+  .spinner {
+    width: 14px; height: 14px; border-radius: 50%; flex: none;
+    border: 2px solid var(--border); border-top-color: var(--primary);
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .error {
+    margin-top: 10px; padding: 10px 12px; border-radius: 9px; display: none;
+    background: var(--danger-soft); border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+    color: var(--danger); font-family: var(--mono); font-size: 12px;
+    white-space: pre-wrap; word-break: break-all; max-height: 180px; overflow: auto;
+  }
+  .result { margin-top: 12px; display: none; }
+  .result img { width: 100%; border-radius: 10px; border: 1px solid var(--border); display: block; background: var(--bg); }
+  .result .meta { font-size: 11.5px; color: var(--muted); margin: 6px 0 8px; }
+  .result .actions { display: flex; gap: 8px; }
+  .result .actions button { font-size: 12px; padding: 5px 10px; }
+  .global-actions { display: flex; gap: 12px; align-items: center; margin-top: 14px; flex-wrap: wrap; }
+  #global-status { font-size: 12.5px; color: var(--muted); }
+  footer { margin-top: 22px; }
+  footer details summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+  pre.code {
+    background: oklch(0.25 0.02 60); color: oklch(0.9 0.02 90);
+    padding: 14px; border-radius: 10px; overflow: auto;
+    font-family: var(--mono); font-size: 12px; line-height: 1.6;
+  }
+  .notice { font-size: 12px; color: var(--muted); margin-top: 10px; }
+  kbd { font-family: var(--mono); background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; font-size: 11.5px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>生图效果对比台</h1>
+    <p class="sub">同一条 Prompt 并行发给 千问（百炼）/ 智谱 / MiniMax，横向对比出图质量、耗时与风格。只需填各家 API Key，其余参数已预填官方默认值。</p>
+  </header>
+
+  <section class="card">
+    <label for="prompt">公共 Prompt（三家共用）</label>
+    <textarea id="prompt" rows="3">为技术博客文章《用 Rust 重写我的博客后端》绘制一张封面插画：极简扁平风格，暖色纸张质感背景，画面主体是一片枫叶与一枚齿轮，柔和晨光，16:9 横版构图，画面中不要出现任何文字</textarea>
+
+    <label for="proxy">CORS 代理地址（可选，直连被浏览器拦截时再填，见页底说明）</label>
+    <input id="proxy" class="mono" placeholder="留空 = 浏览器直连；例如 http://127.0.0.1:8787" />
+
+    <div class="global-actions">
+      <button id="run-all" class="btn-primary">三家并行生成</button>
+      <span id="global-status"></span>
+    </div>
+    <p class="notice">API Key 只保存在你浏览器本地的 localStorage，请求直连各厂商（或你自建的本地代理），不经过任何第三方。生成的图片 URL 是厂商临时地址（约 24h 有效），满意的图请及时下载。</p>
+  </section>
+
+  <main id="grid" class="grid"></main>
+
+  <footer>
+    <details>
+      <summary>直连报 CORS / Failed to fetch？展开查看 30 秒本地代理方案</summary>
+      <p class="hint">部分厂商 API 不返回浏览器跨域头。把下面脚本存为 <kbd>proxy.mjs</kbd>，用 <kbd>node proxy.mjs</kbd> 启动（Node 18+，无需装依赖），然后在上方「CORS 代理地址」填 <kbd>http://127.0.0.1:8787</kbd> 即可。代理只在你本机运行，Key 不出本机。</p>
+      <pre class="code" id="proxy-code">// proxy.mjs — 本地 CORS 转发代理（仅本机使用）
+import http from 'node:http';
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': '*',
+  'Access-Control-Allow-Methods': '*',
+};
+http.createServer(async (req, res) => {
+  if (req.method === 'OPTIONS') { res.writeHead(204, CORS); return res.end(); }
+  const base = req.headers['x-target-base'];
+  if (!base) { res.writeHead(400, CORS); return res.end('missing x-target-base header'); }
+  const chunks = [];
+  for await (const c of req) chunks.push(c);
+  try {
+    const r = await fetch(base + req.url, {
+      method: req.method,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(req.headers.authorization ? { Authorization: req.headers.authorization } : {}),
+      },
+      body: chunks.length ? Buffer.concat(chunks) : undefined,
+    });
+    const buf = Buffer.from(await r.arrayBuffer());
+    res.writeHead(r.status, { ...CORS, 'Content-Type': r.headers.get('content-type') || 'application/json' });
+    res.end(buf);
+  } catch (e) { res.writeHead(502, CORS); res.end(String(e)); }
+}).listen(8787, '127.0.0.1', () => console.log('CORS proxy: http://127.0.0.1:8787'));</pre>
+      <button id="copy-proxy">复制代理脚本</button>
+    </details>
+  </footer>
+</div>
+
+<script>
+'use strict';
+
+/* ---------- 厂商预设（官方默认值，2026-12 时点，可在「高级参数」里改） ---------- */
+const PROVIDERS = {
+  qwen: {
+    name: '千问 AI',
+    price: 'qwen-image-3.0 约 0.18 元/张',
+    hint: '默认走千问 AI 平台（与本项目 LLM 配置同源，现有 Key 可直接用）。若用阿里云百炼 Key，把 Base URL 改为 https://dashscope.aliyuncs.com/compatible-mode/v1。同步接口，出图约 10~60s；wan 万相系列是异步任务制，本页面不支持。',
+    base: 'https://maas.qianwenaiapi.com/compatible-mode/v1',
+    path: '/images/generations',
+    models: ['qwen-image-3.0', 'qwen-image-3.0-pro', 'qwen-image-2.1-pro', 'qwen-image-2.1-turbo'],
+    sizeLabel: '尺寸（宽*高）',
+    sizeDefault: '1664*928',
+    sizes: ['1664*928', '1472*1104', '1328*1328', '1104*1472', '928*1664'],
+    extraDefault: '{}',
+    extraHint: '可加 {"negative_prompt":"文字, 水印","watermark":false}；negative_prompt 仅 3.0 系列支持；2.1-turbo 若平台未上架请换百炼端点',
+    shape: 'openai',
+    keyUrl: 'https://platform.qianwenai.com/ → API Keys',
+  },
+  zhipu: {
+    name: '智谱 · BigModel',
+    price: 'CogView-4 0.06 元/张 · Flash 免费',
+    hint: 'glm-image 图中文字（含汉字）准确率是招牌；cogview-3-flash 免费但画质是老一代。',
+    base: 'https://open.bigmodel.cn/api/paas/v4',
+    path: '/images/generations',
+    models: ['cogview-4', 'glm-image', 'cogview-3-flash'],
+    sizeLabel: '尺寸（宽x高）',
+    sizeDefault: '1440x720',
+    sizes: ['1440x720', '1344x768', '1152x864', '1024x1024', '864x1152', '768x1344', '720x1440'],
+    extraDefault: '{}',
+    extraHint: 'cogview-4 可加 {"quality":"hd"}（更慢更细）；不同模型支持的尺寸集不同',
+    shape: 'openai',
+    keyUrl: 'https://open.bigmodel.cn/ → API Keys',
+  },
+  minimax: {
+    name: 'MiniMax',
+    price: 'image-01 0.025 元/张',
+    hint: '国内站 api.minimaxi.com（国际站改 api.minimax.io）。选 H3 系列会自动切到 OpenAI 兼容端点，并自动移除 image-01 专用的 prompt_optimizer 参数。',
+    base: 'https://api.minimaxi.com',
+    path: '/v1/image_generation',
+    models: ['image-01', 'image-01-live', 'MiniMax-H3-Image', 'MiniMax-H3-Image-Highspeed'],
+    sizeLabel: '宽高比',
+    sizeDefault: '16:9',
+    sizes: ['16:9', '21:9', '4:3', '3:2', '1:1', '2:3', '3:4', '9:16'],
+    extraDefault: '{"prompt_optimizer":true}',
+    extraHint: 'prompt_optimizer 为官方提示词自动优化；H3 按 token 计费，价格随 prompt 长度浮动',
+    shape: 'minimax',
+    keyUrl: 'https://platform.minimaxi.com/ → 账户管理 → API Keys',
+  },
+};
+const IDS = Object.keys(PROVIDERS);
+const LS_PREFIX = 'iga:';
+
+/* ---------- 状态持久化 ---------- */
+function loadState(id) {
+  const p = PROVIDERS[id];
+  const saved = JSON.parse(localStorage.getItem(LS_PREFIX + id) || '{}');
+  return {
+    key: saved.key || '',
+    model: saved.model || p.models[0],
+    size: saved.size || p.sizeDefault,
+    base: saved.base || p.base,
+    path: saved.path || p.path,
+    extra: saved.extra ?? p.extraDefault,
+  };
+}
+function saveState(id) {
+  const s = state[id];
+  localStorage.setItem(LS_PREFIX + id, JSON.stringify(s));
+}
+const state = Object.fromEntries(IDS.map((id) => [id, loadState(id)]));
+const globalSaved = JSON.parse(localStorage.getItem(LS_PREFIX + 'global') || '{}');
+
+/* ---------- 渲染卡片 ---------- */
+const grid = document.getElementById('grid');
+grid.innerHTML = IDS.map((id) => {
+  const p = PROVIDERS[id];
+  const s = state[id];
+  return `
+  <section class="card" data-id="${id}">
+    <div class="provider-head">
+      <h2>${p.name}</h2>
+      <span class="price">${p.price}</span>
+    </div>
+    <p class="hint">${p.hint}</p>
+
+    <label>API Key（${p.keyUrl}）</label>
+    <div class="row">
+      <input data-f="key" type="password" class="mono" placeholder="粘贴 API Key，仅存本机" value="${escapeAttr(s.key)}" />
+      <button data-act="toggle-key" type="button">显示</button>
+    </div>
+
+    <label>模型（选预设，或直接输入任意 Model ID）</label>
+    <input data-f="model" class="mono" list="models-${id}" value="${escapeAttr(s.model)}" />
+    <datalist id="models-${id}">${p.models.map((m) => `<option value="${m}">`).join('')}</datalist>
+
+    <label data-role="size-label">${p.sizeLabel}</label>
+    <input data-f="size" class="mono" list="sizes-${id}" value="${escapeAttr(s.size)}" />
+    <datalist id="sizes-${id}">${p.sizes.map((z) => `<option value="${z}">`).join('')}</datalist>
+
+    <details class="adv">
+      <summary>高级参数（Base URL / 端点 / 附加 JSON）</summary>
+      <label>Base URL</label>
+      <input data-f="base" class="mono" value="${escapeAttr(s.base)}" />
+      <label>端点路径</label>
+      <input data-f="path" class="mono" value="${escapeAttr(s.path)}" />
+      <label>附加请求参数（JSON，合并进请求体）</label>
+      <textarea data-f="extra" rows="2" class="mono">${escapeHtml(s.extra)}</textarea>
+      <p class="hint">${p.extraHint}</p>
+    </details>
+
+    <button data-act="run" class="btn-primary btn-block" type="button">生成</button>
+    <div class="status" data-role="status"></div>
+    <pre class="error" data-role="error"></pre>
+    <div class="result" data-role="result">
+      <img data-role="img" alt="生成结果" />
+      <div class="meta" data-role="meta"></div>
+      <div class="actions">
+        <button data-act="open" type="button">打开原图</button>
+        <button data-act="download" type="button">下载图片</button>
+        <button data-act="run" type="button">再生成一张</button>
+      </div>
+    </div>
+  </section>`;
+}).join('');
+
+function escapeAttr(v) { return String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); }
+function escapeHtml(v) { return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+
+/* ---------- 全局字段 ---------- */
+const promptEl = document.getElementById('prompt');
+const proxyEl = document.getElementById('proxy');
+const runAllBtn = document.getElementById('run-all');
+const globalStatus = document.getElementById('global-status');
+if (globalSaved.prompt) promptEl.value = globalSaved.prompt;
+if (globalSaved.proxy) proxyEl.value = globalSaved.proxy;
+function saveGlobal() {
+  localStorage.setItem(LS_PREFIX + 'global', JSON.stringify({ prompt: promptEl.value, proxy: proxyEl.value }));
+}
+promptEl.addEventListener('input', saveGlobal);
+proxyEl.addEventListener('input', saveGlobal);
+
+/* ---------- 卡片事件绑定 ---------- */
+const cards = {};
+grid.querySelectorAll('section[data-id]').forEach((card) => {
+  const id = card.dataset.id;
+  cards[id] = card;
+  const q = (role) => card.querySelector(`[data-role="${role}"]`);
+
+  card.querySelectorAll('[data-f]').forEach((el) => {
+    el.addEventListener('input', () => {
+      state[id][el.dataset.f] = el.value;
+      saveState(id);
+      if (id === 'minimax' && el.dataset.f === 'model') syncMinimaxMode(card);
+    });
+  });
+
+  card.querySelector('[data-act="toggle-key"]').addEventListener('click', (e) => {
+    const input = card.querySelector('[data-f="key"]');
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    e.currentTarget.textContent = show ? '隐藏' : '显示';
+  });
+
+  card.querySelectorAll('[data-act="run"]').forEach((b) => b.addEventListener('click', () => generate(id)));
+  q('result').querySelector('[data-act="open"]').addEventListener('click', () => {
+    const url = q('img').dataset.original;
+    if (url) window.open(url, '_blank', 'noopener');
+  });
+  q('result').querySelector('[data-act="download"]').addEventListener('click', () => downloadImage(q('img')));
+
+  if (id === 'minimax') syncMinimaxMode(card);
+});
+
+/* MiniMax：image-01 走原生端点（aspect_ratio），H3 系列走 OpenAI 兼容端点（size） */
+function syncMinimaxMode(card) {
+  const s = state.minimax;
+  const isH3 = /^MiniMax-H3/i.test(s.model);
+  const label = card.querySelector('[data-role="size-label"]');
+  const dl = card.querySelector('#sizes-minimax');
+  const sizeInput = card.querySelector('[data-f="size"]');
+  const extraEl = card.querySelector('[data-f="extra"]');
+  if (isH3) {
+    s.path = '/v1/images/generations';
+    label.textContent = '尺寸（宽x高）';
+    dl.innerHTML = ['2048x2048', '1024x1024', '4096x4096'].map((z) => `<option value="${z}">`).join('');
+    if (/^\d+:\d+$/.test(s.size)) { s.size = '2048x2048'; sizeInput.value = s.size; }
+    // H3 的 OpenAI 兼容端点不认识 prompt_optimizer，带着会 400，自动剔除
+    try {
+      const obj = JSON.parse(s.extra || '{}');
+      if (obj && typeof obj === 'object' && 'prompt_optimizer' in obj) {
+        delete obj.prompt_optimizer;
+        s.extra = JSON.stringify(obj);
+        extraEl.value = s.extra;
+      }
+    } catch { /* 用户自定义 JSON 不合法时不动，留给生成时报错 */ }
+  } else {
+    s.path = '/v1/image_generation';
+    label.textContent = '宽高比';
+    dl.innerHTML = PROVIDERS.minimax.sizes.map((z) => `<option value="${z}">`).join('');
+    if (/^\d+x\d+$/.test(s.size)) { s.size = '16:9'; sizeInput.value = s.size; }
+    // 切回 image-01 且附加参数为空时，补回默认的提示词优化开关
+    if (s.extra.trim() === '{}') { s.extra = '{"prompt_optimizer":true}'; extraEl.value = s.extra; }
+  }
+  card.querySelector('[data-f="path"]').value = s.path;
+  saveState('minimax');
+}
+
+/* ---------- 请求构造 ---------- */
+function buildRequest(id) {
+  const p = PROVIDERS[id];
+  const s = state[id];
+  let extra = {};
+  try { extra = s.extra.trim() ? JSON.parse(s.extra) : {}; }
+  catch { throw new Error('「附加请求参数」不是合法 JSON，请检查'); }
+
+  let body;
+  if (p.shape === 'minimax' && !/^MiniMax-H3/i.test(s.model)) {
+    body = { model: s.model, prompt: promptEl.value.trim(), aspect_ratio: s.size, n: 1, response_format: 'url', ...extra };
+  } else {
+    body = { model: s.model, prompt: promptEl.value.trim(), size: s.size, n: 1, ...extra };
+  }
+
+  const proxy = proxyEl.value.trim().replace(/\/+$/, '');
+  const url = proxy ? proxy + s.path : s.base.replace(/\/+$/, '') + s.path;
+  const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + s.key.trim() };
+  if (proxy) headers['X-Target-Base'] = s.base.replace(/\/+$/, '');
+  return { url, headers, body };
+}
+
+/* ---------- 响应解析（统一抽取图片 URL / base64） ---------- */
+function extractImages(json) {
+  const urls = [];
+  if (Array.isArray(json?.data?.image_urls)) urls.push(...json.data.image_urls);           // MiniMax 原生
+  if (Array.isArray(json?.data)) {                                                          // OpenAI 兼容
+    for (const d of json.data) {
+      if (d?.url) urls.push(d.url);
+      else if (d?.b64_json) urls.push('data:image/png;base64,' + d.b64_json);
+    }
+  }
+  if (Array.isArray(json?.output?.results)) {                                               // DashScope 原生兜底
+    for (const r of json.output.results) if (r?.url) urls.push(r.url);
+  }
+  return urls;
+}
+function extractError(json, httpStatus) {
+  if (json?.base_resp && json.base_resp.status_code !== 0) {                                // MiniMax
+    return `MiniMax 业务错误 ${json.base_resp.status_code}: ${json.base_resp.status_msg || ''}`;
+  }
+  const msg = json?.error?.message || json?.error?.msg || json?.message || json?.msg;
+  const code = json?.error?.code || json?.code;
+  if (msg && (httpStatus >= 400 || code)) return `HTTP ${httpStatus}${code ? ' / ' + code : ''}: ${msg}`;
+  if (httpStatus >= 400) return `HTTP ${httpStatus}: ${JSON.stringify(json).slice(0, 600)}`;
+  return null;
+}
+
+/* ---------- 生成流程 ---------- */
+const busy = {};
+async function generate(id) {
+  if (busy[id]) return;
+  const card = cards[id];
+  const q = (role) => card.querySelector(`[data-role="${role}"]`);
+  const statusEl = q('status');
+  const errorEl = q('error');
+  const resultEl = q('result');
+  const runBtns = card.querySelectorAll('[data-act="run"]');
+
+  errorEl.style.display = 'none';
+  if (!state[id].key.trim()) return showError('请先填写该厂商的 API Key');
+  if (!promptEl.value.trim()) return showError('请先填写公共 Prompt');
+
+  let req;
+  try { req = buildRequest(id); } catch (e) { return showError(e.message); }
+
+  busy[id] = true;
+  runBtns.forEach((b) => (b.disabled = true));
+  resultEl.style.display = 'none';
+  const t0 = performance.now();
+  statusEl.innerHTML = '<span class="spinner"></span><span data-role="tick">请求中… 0.0s</span>';
+  const tick = setInterval(() => {
+    const el = statusEl.querySelector('[data-role="tick"]');
+    if (el) el.textContent = `请求中… ${((performance.now() - t0) / 1000).toFixed(1)}s`;
+  }, 100);
+
+  try {
+    const res = await fetch(req.url, { method: 'POST', headers: req.headers, body: JSON.stringify(req.body) });
+    const text = await res.text();
+    let json;
+    try { json = JSON.parse(text); } catch { throw new Error(`HTTP ${res.status}，响应不是 JSON：${text.slice(0, 400)}`); }
+    const bizError = extractError(json, res.status);
+    if (bizError) throw new Error(bizError);
+    const images = extractImages(json);
+    if (!images.length) throw new Error('响应里没有图片：' + JSON.stringify(json).slice(0, 600));
+
+    const secs = ((performance.now() - t0) / 1000).toFixed(1);
+    const img = q('img');
+    img.src = images[0];
+    img.dataset.original = images[0];
+    q('meta').textContent = `${state[id].model} · ${state[id].size} · 耗时 ${secs}s` +
+      (images.length > 1 ? ` · 共 ${images.length} 张（仅展示第 1 张）` : '');
+    resultEl.style.display = 'block';
+    statusEl.textContent = `完成，耗时 ${secs}s`;
+  } catch (e) {
+    const hint = /Failed to fetch|NetworkError|Load failed/i.test(String(e))
+      ? '\n\n可能是浏览器 CORS 拦截：请按页底说明启动本地代理，并在上方填代理地址。'
+      : '';
+    showError(String(e.message || e) + hint);
+    statusEl.textContent = '';
+  } finally {
+    clearInterval(tick);
+    busy[id] = false;
+    runBtns.forEach((b) => (b.disabled = false));
+  }
+
+  function showError(msg) {
+    errorEl.textContent = msg;
+    errorEl.style.display = 'block';
+    statusEl.textContent = '';
+  }
+}
+
+runAllBtn.addEventListener('click', async () => {
+  runAllBtn.disabled = true;
+  globalStatus.textContent = '三家并行请求中…';
+  const t0 = performance.now();
+  await Promise.allSettled(IDS.map((id) => generate(id)));
+  globalStatus.textContent = `全部结束，总耗时 ${((performance.now() - t0) / 1000).toFixed(1)}s`;
+  runAllBtn.disabled = false;
+});
+
+/* ---------- 下载（跨域 URL 直接 download 属性无效，先转 blob） ---------- */
+async function downloadImage(img) {
+  const url = img.dataset.original || img.src;
+  const name = `cover-test-${Date.now()}.png`;
+  try {
+    if (url.startsWith('data:')) { triggerDownload(url, name); return; }
+    const r = await fetch(url);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    triggerDownload(URL.createObjectURL(await r.blob()), name);
+  } catch {
+    window.open(url, '_blank', 'noopener'); // 图片域无 CORS 时退回新标签打开，手动另存
+  }
+}
+function triggerDownload(href, name) {
+  const a = document.createElement('a');
+  a.href = href; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
+/* ---------- 复制代理脚本 ---------- */
+document.getElementById('copy-proxy').addEventListener('click', async (e) => {
+  const code = document.getElementById('proxy-code').textContent;
+  try { await navigator.clipboard.writeText(code); e.currentTarget.textContent = '已复制'; }
+  catch { e.currentTarget.textContent = '复制失败，请手动全选复制'; }
+  setTimeout(() => (e.currentTarget.textContent = '复制代理脚本'), 2000);
+});
+</script>
+</body>
+</html>

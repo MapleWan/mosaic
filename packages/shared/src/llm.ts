@@ -115,6 +115,8 @@ const FORBIDDEN_BASE_URL_SUFFIXES = [
   '/completions',
   '/messages',
   '/embeddings',
+  '/image_generation',
+  '/images/generations',
 ];
 
 /** http(s) + 主机 + 可选端口 + 可选路径；不允许 userinfo / query / hash / 空白 */

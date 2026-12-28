@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { ProviderLogo } from "@/components/brand/provider-logo";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -757,6 +758,7 @@ export function EmbeddingModelConfigManager({ items }: EmbeddingModelConfigManag
                 className="rounded-[var(--radius-md)] border border-border/70 bg-card/40 p-3 sm:p-4"
               >
                 <div className="flex flex-wrap items-center gap-2">
+                  <ProviderLogo provider={group.provider} className="size-4" />
                   <span className="font-medium">
                     {EMBEDDING_PROVIDER_PRESETS[group.provider].label}
                   </span>
@@ -883,7 +885,10 @@ export function EmbeddingModelConfigManager({ items }: EmbeddingModelConfigManag
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-1.5">
               <Label>供应商</Label>
-              <p className="text-sm">{preset.label}</p>
+              <p className="flex items-center gap-2 text-sm">
+                <ProviderLogo provider={PROVIDER} className="size-4" />
+                {preset.label}
+              </p>
               <p className="text-xs text-muted-foreground">{preset.hint}</p>
             </div>
 
