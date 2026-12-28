@@ -31,6 +31,13 @@ import {
 import { selectProvidedFields } from '../../common/patch/provided-fields.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import type { Prisma } from '../../generated/prisma/client.js';
+import {
+  extractGeneratedImage,
+  isRecord,
+  pickString,
+  summarizeUpstreamError,
+  truncate,
+} from './image-gen-upstream.util.js';
 
 /**
  * 允许指向本机 / 内网地址的环境变量（本地自建端点场景，默认关闭）。
@@ -70,12 +77,14 @@ type ImageGenModelConfigRecord = Prisma.ImageGenModelConfigGetPayload<{
 }>;
 
 /**
- * 服务端真实调用生图端点所需的最小凭据集（供未来的封面生成服务消费）。
+ * 服务端真实调用生图端点所需的最小凭据集（供封面生成客户端消费）。
  *
  * apiKey 是解密后的明文：绝不允许写日志、进响应体或传递给其它模块，
- * 因此本类型只在 llm 模块内部导出。
+ * 因此本类型只在 llm 模块内部导出。configId / displayName 仅供展示「by xxx」。
  */
 export type ImageGenCredential = {
+  configId: string;
+  displayName: string;
   baseUrl: string;
   modelId: string;
   apiKey: string;
@@ -372,7 +381,10 @@ export class ImageGenModelConfigService {
       return fail(response.status, '服务返回的响应过大');
     }
     if (!response.ok) {
-      return fail(response.status, `服务返回 ${response.status}：${summarizeUpstreamError(text)}`);
+      return fail(
+        response.status,
+        `服务返回 ${response.status}：${summarizeUpstreamError(text, MAX_TEST_MESSAGE_CHARS)}`,
+      );
     }
 
     let parsed: unknown;
@@ -393,14 +405,8 @@ export class ImageGenModelConfigService {
     }
 
     // 两种形态：原生 { data: { image_urls: [...] } }；OpenAI 兼容 { data: [{ url | b64_json }] }
-    const data = parsed.data;
-    const nativeUrls = isRecord(data) && Array.isArray(data.image_urls) ? data.image_urls : null;
-    const firstItem =
-      Array.isArray(data) && data.length > 0 && isRecord(data[0]) ? data[0] : null;
-    const imageUrl =
-      pickString(nativeUrls?.[0]) ?? pickString(firstItem?.url);
-    const hasB64 = typeof firstItem?.b64_json === 'string' && firstItem.b64_json.length > 0;
-    if (!imageUrl && !hasB64) {
+    const generated = extractGeneratedImage(parsed);
+    if (!generated) {
       return fail(response.status, '服务返回的响应里没有图片数据');
     }
 
@@ -411,12 +417,12 @@ export class ImageGenModelConfigService {
       message: null,
       model: pickString(parsed.model),
       // 只回 base64 时没有可预览链接，但「能出图」这个结论已经成立
-      imageUrl,
+      imageUrl: generated.imageUrl,
     };
   }
 
   /**
-   * 解析「服务端真实调用」要用的凭据（供未来的封面生成服务使用）：
+   * 解析「服务端真实调用」要用的凭据（供封面生成客户端使用）：
    * isDefault 优先，无默认取最近更新的一条。
    *
    * 与 list / toDto 不同，这里会解密出明文 Key，所以只对内（llm 模块导出）不对外。
@@ -432,6 +438,8 @@ export class ImageGenModelConfigService {
     if (!row?.apiKeyCipher) return null;
     try {
       return {
+        configId: row.id,
+        displayName: row.displayName,
         baseUrl: row.baseUrl,
         modelId: row.modelId,
         apiKey: this.decryptApiKey(row.apiKeyCipher),
@@ -540,42 +548,4 @@ export class ImageGenModelConfigService {
       updatedAt: row.updatedAt.toISOString(),
     };
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
-}
-
-function pickString(value: unknown): string | null {
-  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
-}
-
-function truncate(value: string, max: number): string {
-  return value.length > max ? `${value.slice(0, max)}…` : value;
-}
-
-/**
- * 从上游错误体里抽一句人能看懂的原因。
- *
- * 各家格式不一：OpenAI 系是 { error: { message } }，MiniMax 原生是 { base_resp: { status_msg } }，
- * 也有直接 { message } 的；都不匹配就退回首段文本，绝不把整份响应体甩给前端。
- */
-function summarizeUpstreamError(text: string): string {
-  try {
-    const parsed: unknown = JSON.parse(text);
-    if (isRecord(parsed)) {
-      const error = isRecord(parsed.error) ? parsed.error : null;
-      const baseResp = isRecord(parsed.base_resp) ? parsed.base_resp : null;
-      const message =
-        pickString(error?.message) ??
-        pickString(baseResp?.status_msg) ??
-        pickString(parsed.message) ??
-        pickString(error?.code);
-      if (message) return truncate(message, MAX_TEST_MESSAGE_CHARS);
-    }
-  } catch {
-    // 不是 JSON：走下面的纯文本降级
-  }
-  const flattened = text.replace(/\s+/g, ' ').trim();
-  return flattened ? truncate(flattened, MAX_TEST_MESSAGE_CHARS) : '未知错误';
 }

@@ -81,7 +81,8 @@ import {
   updatePost,
 } from "@/lib/api/editor";
 import { listLlmModelConfigs } from "@/lib/api/llm-model-configs";
-import { summarizePost, suggestPostMetadata } from "@/lib/api/ai-writing";
+import { listImageGenModelConfigs } from "@/lib/api/image-gen-model-configs";
+import { generatePostCover, summarizePost, suggestPostMetadata } from "@/lib/api/ai-writing";
 import { formatDateTime } from "@/lib/format";
 import { slugCandidateFromTitle } from "@/lib/slug";
 import { cn } from "@/lib/utils";
@@ -89,6 +90,7 @@ import { cn } from "@/lib/utils";
 import { MarkdownPreview } from "./markdown-preview";
 import { MetaPanel } from "./meta-panel";
 import type {
+  AiCoverState,
   AiMetadataCandidate,
   AiMetadataState,
   AiSummaryState,
@@ -322,6 +324,8 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
   const [leaveIntent, setLeaveIntent] = React.useState<LeaveIntent | null>(null);
   /** AI 摘要建议卡状态；提升到 host 因为面板有桌面 + Sheet 双实例 */
   const [aiSummary, setAiSummary] = React.useState<AiSummaryState>({ phase: "idle" });
+  /** AI 封面建议卡状态，同样提升到 host（面板双实例共享一份） */
+  const [aiCover, setAiCover] = React.useState<AiCoverState>({ phase: "idle" });
   /** AI 别名/标签建议卡状态；同样提升到 host（面板双实例共享一份） */
   const [aiMetadata, setAiMetadata] = React.useState<AiMetadataState>({
     result: null,
@@ -330,8 +334,12 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
   });
   /** 当前用户至少配了一个可用模型（内置供应商需 hasApiKey，自建可无 Key），否则不渲染 AI 按钮 */
   const [aiSummaryEnabled, setAiSummaryEnabled] = React.useState(false);
+  /** 当前用户配了带 Key 的文生图模型才渲染「AI 生成封面」按钮 */
+  const [aiCoverEnabled, setAiCoverEnabled] = React.useState(false);
   /** 并发护栏：上一次 invoke 没回时屏蔽后面点击，避免建议卡中间被改写 */
   const aiSummaryInFlightRef = React.useRef(false);
+  /** AI 封面请求的并发护栏：生图有真实成本，重复点击就是重复扣费 */
+  const aiCoverInFlightRef = React.useRef(false);
   /** AI 元信息请求的并发护栏，同上 */
   const aiMetadataInFlightRef = React.useRef(false);
   /** 上一版候选的 ref：异步回调里读 state 会拿到发起时的快照，用 ref 避免丢失 */
@@ -791,6 +799,62 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
 
   function dismissAiSummary() {
     updateAiSummary({ phase: "idle" });
+  }
+
+  /* ---------------------------- AI 封面建议卡 ---------------------------- */
+
+  /**
+   * 调一次封面生成端点（标题 + 摘要 → 生图 → 转存图片库）。
+   *
+   * - 标题必填；摘要取当前表单值（可为空，只依标题构图）；
+   * - mode === "another" 时用 hint 要求换构图与配色（每次都是真实扣费，
+   *   并发护栏 + 按钮 disabled 双重拦截重复点击）；
+   * - 生成的图已进图片库，采纳只是写 meta.cover，不产生新请求。
+   */
+  async function runAiCover(mode: "first" | "another") {
+    if (aiCoverInFlightRef.current) return;
+    const draft = syncEditorContent();
+    const title = draft.title.trim();
+    if (!title) {
+      setAiCover({ phase: "error", message: "先写个标题，AI 才能知道该画什么" });
+      return;
+    }
+
+    aiCoverInFlightRef.current = true;
+    setAiCover({ phase: "loading" });
+    try {
+      const dto = await generatePostCover({
+        title,
+        summary: metaRef.current.summary.trim() || undefined,
+        hint: mode === "another" ? "换一个构图与配色，与上一版明显不同" : undefined,
+        spaceId: activeSpace.id,
+      });
+      setAiCover({ phase: "ready", image: dto.image, model: dto.model });
+    } catch (error) {
+      if (error instanceof ApiClientError && error.status === 503) {
+        setAiCover({
+          phase: "error",
+          message: "还没有配文生图模型，去「设置 → AI 模型 → 文生图」添加 MiniMax 模型就能用",
+        });
+      } else if (error instanceof ApiClientError && error.status === 429) {
+        setAiCover({ phase: "error", message: "生成太频繁，稍后再试" });
+      } else {
+        setAiCover({ phase: "error", message: toErrorMessage(error, "生成失败，稍后重试") });
+      }
+    } finally {
+      aiCoverInFlightRef.current = false;
+    }
+  }
+
+  /** 采纳：写 meta.cover（不自动落库，随自动保存生效）；同时清建议卡 */
+  function acceptAiCover(image: { id: string; url: string }) {
+    handleMetaChange({ cover: { id: image.id, url: image.url } });
+    setAiCover({ phase: "idle" });
+    toast.success("已设为封面，保存后生效");
+  }
+
+  function dismissAiCover() {
+    setAiCover({ phase: "idle" });
   }
 
   /* ------------------------- AI 别名 / 标签建议卡 ------------------------- */
@@ -1634,6 +1698,23 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
     };
   }, []);
 
+  // 文生图配置同样拉一次：MiniMax 必须带 Key，没有可用配置就不渲染封面 AI 按钮。
+  // 与 LLM 探测分开降级：对话模型没配不影响封面生成，反之亦然。
+  React.useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const list = await listImageGenModelConfigs();
+        if (!cancelled) setAiCoverEnabled(list.items.some((item) => item.hasApiKey));
+      } catch {
+        if (!cancelled) setAiCoverEnabled(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const saveHandlerRef = React.useRef({ save: () => undefined as void });
   saveHandlerRef.current = { save: () => void saveNow() };
 
@@ -1730,6 +1811,12 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
     onRunAiSummary: (mode: "first" | "another") => void runAiSummary(mode),
     onAcceptAiSummary: acceptAiSummary,
     onDismissAiSummary: dismissAiSummary,
+    // AI 封面
+    aiCoverEnabled,
+    aiCover,
+    onRunAiCover: (mode: "first" | "another") => void runAiCover(mode),
+    onAcceptAiCover: acceptAiCover,
+    onDismissAiCover: dismissAiCover,
     // AI 别名 / 标签
     aiMetadata,
     onRunAiMetadata: (mode: "first" | "another", origin: "slug" | "tags") =>

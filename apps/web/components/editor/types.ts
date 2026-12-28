@@ -1,7 +1,7 @@
 /**
  * 写作页内部共享类型（client 组件之间传递，不进入 RSC 边界）。
  */
-import type { AiMetadataResultDto, SummarizePostResultDto, Visibility } from "@maple/shared";
+import type { AiCoverResultDto, AiMetadataResultDto, SummarizePostResultDto, Visibility } from "@maple/shared";
 
 export type EditorMode = "create" | "edit";
 
@@ -99,6 +99,18 @@ export type AiSummaryState =
   | { phase: "idle" }
   | { phase: "loading" }
   | { phase: "ready"; candidate: string; model: SummarizePostResultDto["model"] }
+  | { phase: "error"; message: string };
+
+/**
+ * AI 封面建议卡的本地状态，与 AiSummaryState 同构（同样提升到 editor-host）。
+ *
+ * ready 里的 image 已转存图片库：采纳只是写 meta.cover，不产生新请求；
+ * 忽略也不会删图，用户可在图片库里自行清理未采纳的生成结果。
+ */
+export type AiCoverState =
+  | { phase: "idle" }
+  | { phase: "loading" }
+  | { phase: "ready"; image: AiCoverResultDto["image"]; model: AiCoverResultDto["model"] }
   | { phase: "error"; message: string };
 
 /**

@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import {
+  AiCoverInputSchema,
   AiMetadataInputSchema,
   AssignSeriesInputSchema,
   AutosaveInputSchema,
@@ -24,6 +25,8 @@ import {
   SummarizePostInputSchema,
   UpdatePostInputSchema,
   VisibilityInputSchema,
+  type AiCoverInput,
+  type AiCoverResultDto,
   type AiMetadataInput,
   type AiMetadataResultDto,
   type AssignSeriesInput,
@@ -47,6 +50,7 @@ import { SessionGuard } from '../../common/auth/session.guard.js';
 import { CurrentViewer } from '../../common/auth/current-viewer.decorator.js';
 import { parseCookies, type ViewerRequest } from '../../common/http/request-context.js';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe.js';
+import { AiCoverService } from './ai-cover.service.js';
 import { AiWritingService } from './ai-writing.service.js';
 import { PostsService } from './posts.service.js';
 
@@ -127,6 +131,7 @@ export class PostsController {
   constructor(
     private readonly posts: PostsService,
     private readonly aiWriting: AiWritingService,
+    private readonly aiCover: AiCoverService,
   ) {}
 
   @Patch(':id')
@@ -240,5 +245,23 @@ export class PostsController {
     @CurrentViewer() viewer: Viewer,
   ): Promise<AiMetadataResultDto> {
     return this.aiWriting.suggestMetadata(viewer, input);
+  }
+
+  /**
+   * AI 生成封面：标题 + 摘要 → 文生图 → 转存图片库，回 ImageDto 供采纳。
+   *
+   * 与 summarize / ai-metadata 同构：不写 posts 表，采纳由编辑器写 meta.cover。
+   * 区别是生图有真实成本且慢（10~60s），限流收紧到 4 次/分钟；
+   * 未配文生图模型时 ImageGenClientService 抛 503，上游失败抛 502。
+   */
+  @Post('ai-cover')
+  @UseGuards(SessionGuard)
+  @HttpCode(200)
+  @Throttle({ default: { limit: 4, ttl: 60_000 } })
+  aiCoverGenerate(
+    @Body(new ZodValidationPipe(AiCoverInputSchema)) input: AiCoverInput,
+    @CurrentViewer() viewer: Viewer,
+  ): Promise<AiCoverResultDto> {
+    return this.aiCover.generateCover(viewer, input);
   }
 }

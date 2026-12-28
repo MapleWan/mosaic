@@ -51,6 +51,7 @@ import { cn } from "@/lib/utils";
 import { CoverPicker } from "./cover-picker";
 import { TagInput } from "./tag-input";
 import type {
+  AiCoverState,
   AiMetadataCandidate,
   AiMetadataState,
   AiSummaryState,
@@ -152,6 +153,108 @@ function SummarySuggestionCard(options: {
           className="h-6"
           onClick={onRegenerate}
         >
+          换一个
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="xs"
+          className="h-6 text-muted-foreground hover:text-foreground"
+          onClick={onDismiss}
+        >
+          忽略
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * AI 封面建议卡（只在 phase !== idle 时渲染）。
+ *
+ * 与摘要建议卡同构，但候选是一张图：loading 给 16:9 骨架屏（生图要 10~60s，
+ * 比摘要慢得多，文案要把等待预期讲清楚）；ready 展示预览 + 采纳/换一个/忽略，
+ * 并说明图已存进图片库、每次生成消耗额度；error 一行红字 + 重试。
+ */
+function CoverSuggestionCard(options: {
+  state: Exclude<AiCoverState, { phase: "idle" }>;
+  onAccept: (image: { id: string; url: string }) => void;
+  onRegenerate: () => void;
+  onRetry: () => void;
+  onDismiss: () => void;
+}) {
+  const { state, onAccept, onRegenerate, onRetry, onDismiss } = options;
+
+  if (state.phase === "loading") {
+    return (
+      <div
+        className="editor-surface space-y-2 p-2.5 text-xs text-muted-foreground"
+        role="status"
+        aria-live="polite"
+      >
+        <div className="aspect-video w-full animate-pulse rounded-md bg-muted" />
+        <p>AI 正在绘制封面，约需 10~60 秒，可以先继续写正文…</p>
+      </div>
+    );
+  }
+
+  if (state.phase === "error") {
+    return (
+      <div
+        className="flex flex-wrap items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 px-2.5 py-2 text-xs"
+        role="alert"
+      >
+        <CircleAlertIcon className="mt-0.5 size-3.5 shrink-0 text-destructive" aria-hidden />
+        <p className="min-w-0 flex-1 leading-relaxed text-destructive">{state.message}</p>
+        <div className="flex items-center gap-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            className="h-6 px-1.5 text-xs"
+            onClick={onRetry}
+          >
+            重试
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            className="h-6 px-1.5 text-xs text-muted-foreground"
+            onClick={onDismiss}
+          >
+            关闭
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  // ready
+  return (
+    <div className="editor-surface space-y-2 rounded-md border-primary/30 bg-primary/5 p-2.5">
+      <p className="text-[0.65rem] tracking-wide text-muted-foreground uppercase">
+        AI 封面 · by {state.model.displayName}
+      </p>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={state.image.url}
+        alt="AI 生成的封面候选"
+        className="aspect-video w-full rounded-md border border-border object-cover"
+      />
+      <p className="text-[0.65rem] leading-relaxed text-muted-foreground">
+        已存入图片库；采纳后随保存生效，不采纳可在图片库里删除。
+      </p>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Button
+          type="button"
+          size="xs"
+          className="h-6"
+          onClick={() => onAccept({ id: state.image.id, url: state.image.url })}
+        >
+          采纳
+        </Button>
+        <Button type="button" variant="outline" size="xs" className="h-6" onClick={onRegenerate}>
           换一个
         </Button>
         <Button
@@ -306,6 +409,12 @@ export type MetaPanelProps = {
   onRunAiSummary: (mode: "first" | "another") => void;
   onAcceptAiSummary: (candidate: string) => void;
   onDismissAiSummary: () => void;
+  /** 当前用户配了带 Key 的文生图模型，否则不渲染封面 AI 按钮 */
+  aiCoverEnabled: boolean;
+  aiCover: AiCoverState;
+  onRunAiCover: (mode: "first" | "another") => void;
+  onAcceptAiCover: (image: { id: string; url: string }) => void;
+  onDismissAiCover: () => void;
   /** AI 别名 / 标签建议卡状态 */
   aiMetadata: AiMetadataState;
   /** 发起一次别名 / 标签生成；mode 为 another 时要求换角度重出，origin 决定提示显示位置 */
@@ -371,6 +480,11 @@ export function MetaPanel(props: MetaPanelProps) {
     onRunAiSummary,
     onAcceptAiSummary,
     onDismissAiSummary,
+    aiCoverEnabled,
+    aiCover,
+    onRunAiCover,
+    onAcceptAiCover,
+    onDismissAiCover,
     aiMetadata,
     onRunAiMetadata,
     onAcceptAiSlug,
@@ -735,7 +849,27 @@ export function MetaPanel(props: MetaPanelProps) {
         </div>
 
         <div className="space-y-1.5">
-          <Label id={coverId}>封面</Label>
+          <div className="flex items-center justify-between gap-2">
+            <Label id={coverId}>封面</Label>
+            {aiCoverEnabled && (
+              <Button
+                type="button"
+                variant="link"
+                size="xs"
+                className="h-auto px-0 text-xs"
+                disabled={busy || aiCover.phase === "loading"}
+                title="根据标题与摘要生成封面插画，每次消耗一次生图额度（约 0.03 元起）"
+                onClick={() => onRunAiCover(aiCover.phase === "ready" ? "another" : "first")}
+              >
+                {aiCover.phase === "loading" ? (
+                  <Loader2Icon className="size-3 animate-spin" aria-hidden />
+                ) : (
+                  <SparklesIcon className="size-3" aria-hidden />
+                )}
+                用 AI 生成
+              </Button>
+            )}
+          </div>
           <CoverPicker
             spaceId={spaceId}
             value={meta.cover}
@@ -743,6 +877,15 @@ export function MetaPanel(props: MetaPanelProps) {
             disabled={busy}
             labelId={coverId}
           />
+          {aiCoverEnabled && aiCover.phase !== "idle" && (
+            <CoverSuggestionCard
+              state={aiCover}
+              onAccept={onAcceptAiCover}
+              onRegenerate={() => onRunAiCover("another")}
+              onRetry={() => onRunAiCover("first")}
+              onDismiss={onDismissAiCover}
+            />
+          )}
         </div>
       </section>
 

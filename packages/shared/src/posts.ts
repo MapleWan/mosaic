@@ -6,6 +6,7 @@ import {
   SlugSchema,
   VisibilitySchema,
 } from './common.js';
+import { ImageDtoSchema } from './images.js';
 
 /** 文章列表项里的系列引用 */
 export const PostSeriesRefSchema = z.object({
@@ -422,3 +423,43 @@ export const AiMetadataResultDtoSchema = z.object({
   }),
 });
 export type AiMetadataResultDto = z.infer<typeof AiMetadataResultDtoSchema>;
+
+// ---------------------------------------------------------------------------
+// AI 辅助写作 · 文生图封面
+// ---------------------------------------------------------------------------
+
+/** 封面提示词里「风格要求」的长度上限：只是补充说明，不是完整 prompt */
+export const MAX_AI_COVER_HINT_CHARS = 200;
+
+/**
+ * 编辑器「AI 生成封面」提交的载荷。
+ *
+ * 与摘要 / 元信息同构：直接用当前编辑器内容，不要求先保存。
+ * 差别在于生图有真实成本（约 0.03 元起/张），且结果会转存进图片库
+ * （MiniMax 回的是约 24h 失效的临时链接，不能直接当封面存）；
+ * 是否采纳为封面仍由用户决定，服务端不写 posts 表。
+ */
+export const AiCoverInputSchema = z.object({
+  title: z.string().min(1).max(200),
+  /** 当前编辑器摘要；为空时只依据标题构图 */
+  summary: z.string().max(MAX_AI_SUMMARY_OUTPUT_CHARS).optional(),
+  /** 风格补充说明（如「水彩风」「换个构图」），拼接进生图提示词 */
+  hint: z.string().max(MAX_AI_COVER_HINT_CHARS).optional(),
+  /** 生成的封面归到哪个空间（图片库按空间筛选）；省略 = 未归类 */
+  spaceId: z.string().min(1).optional(),
+});
+export type AiCoverInput = z.infer<typeof AiCoverInputSchema>;
+
+/**
+ * 封面生成结果：已转存图片库的图片 + 用于展示「by xxx」的模型元信息。
+ * image.url 是同源 API 代理路径，可直接写进 meta.cover。
+ */
+export const AiCoverResultDtoSchema = z.object({
+  image: ImageDtoSchema,
+  model: z.object({
+    id: z.string(),
+    displayName: z.string(),
+    provider: z.string(),
+  }),
+});
+export type AiCoverResultDto = z.infer<typeof AiCoverResultDtoSchema>;
