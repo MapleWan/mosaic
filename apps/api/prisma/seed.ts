@@ -53,7 +53,7 @@ async function main(): Promise<void> {
       create: {
         id: SITE_SETTING_ID,
         siteTitle: 'Mosaic',
-        siteDescription: '把零散的思考，拼成自己的风景。',
+        siteDescription: '记录你的工作，沉淀你的知识，让 AI 延续你的经验。',
         aboutMd: '',
         socialLinks: [],
       },

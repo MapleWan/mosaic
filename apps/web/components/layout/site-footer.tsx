@@ -15,7 +15,7 @@ export function SiteFooter({ siteName = "Mosaic", tagline, viewer }: SiteFooterP
       <div className="mx-auto flex w-full max-w-page flex-col gap-6 px-4 py-10 sm:px-6 md:flex-row md:items-start md:justify-between">
         <div className="flex flex-col gap-2">
           <p className="font-serif text-sm font-medium">
-            © {year} {siteName} · 把零散的思考，拼成自己的风景。
+            © {year} {siteName} · 记录你的工作，沉淀你的知识，让 AI 延续你的经验。
           </p>
           <p className="max-w-md text-xs leading-relaxed text-muted-foreground">
             {tagline?.trim() || "按空间收纳的笔记与长文，公开与私密共用同一套页面。"}
