@@ -245,7 +245,7 @@ export function ImportWizard({ spaces }: ImportWizardProps) {
 
   return (
     <div className="space-y-6">
-      {/* 步骤条：与设置导航共用 .glass-bar-inline + .bar-pill，两处条子看起来是同一件东西 */}
+      {/* 导入步骤条 */}
       <ol
         className="glass-bar-inline flex items-center gap-1 overflow-x-auto p-1.5"
         aria-label="导入步骤"

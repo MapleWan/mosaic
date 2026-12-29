@@ -2,12 +2,7 @@
 
 import * as React from "react";
 
-import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "@/components/ui/tabs";
+import { Tabs } from "radix-ui";
 import { cn } from "@/lib/utils";
 import type { AssetFileDto, AssetRevisionDetailDto } from "@maple/shared";
 
@@ -192,19 +187,19 @@ export function VersionDiff({ revision, currentContent, currentFiles }: VersionD
   }, [revision, currentContent, currentFiles]);
 
   return (
-    <Tabs defaultValue={DIFF_MAIN_FILE} className="gap-4">
-      <TabsList className="h-auto w-full flex-wrap justify-start">
+    <Tabs.Root defaultValue={DIFF_MAIN_FILE} className="flex flex-col gap-4">
+      <Tabs.List aria-label="对比文件" className="section-tabs flex flex-wrap gap-x-4">
         {tabs.map((tab) => (
-          <TabsTrigger key={tab.value} value={tab.value} className="font-mono text-xs">
+          <Tabs.Trigger key={tab.value} value={tab.value} className="section-tab max-w-full font-mono text-xs whitespace-normal [overflow-wrap:anywhere]">
             {tab.label}
-          </TabsTrigger>
+          </Tabs.Trigger>
         ))}
-      </TabsList>
+      </Tabs.List>
       {tabs.map((tab) => (
-        <TabsContent key={tab.value} value={tab.value} className="mt-0">
+        <Tabs.Content key={tab.value} value={tab.value} className="text-sm">
           <DiffRows rows={diffLines(tab.old ?? "", tab.current ?? "")} />
-        </TabsContent>
+        </Tabs.Content>
       ))}
-    </Tabs>
+    </Tabs.Root>
   );
 }

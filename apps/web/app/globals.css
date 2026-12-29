@@ -1372,7 +1372,20 @@ html[data-theme="kraft"] body::after {
     }
   }
 
-  /* 页面内的条状容器（设置导航 / 导入步骤条 / 图片库工具条）。
+  /* 路由导航和页内切换共用页签样式，选中态由各自的 ARIA 属性决定。 */
+  .section-tabs {
+    @apply grid auto-cols-fr grid-flow-col border-b border-border sm:flex sm:gap-4 md:gap-6;
+  }
+
+  .section-tab {
+    @apply relative flex min-h-11 flex-col items-center justify-center gap-1 rounded-t-md py-2.5 text-xs font-medium whitespace-nowrap text-muted-foreground transition-colors hover:bg-primary/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:flex-row sm:gap-2 sm:px-2.5 sm:text-sm;
+  }
+
+  .section-tab:is([aria-current="page"], [aria-selected="true"]) {
+    @apply font-semibold text-primary after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:rounded-full after:bg-primary;
+  }
+
+  /* 页面内的条状容器（导入步骤条 / 图片库工具条）。
      .glass-bar 只画下边框、底色取 --background，是给通栏顶栏用的；
      这种悬浮在正文里的条子该自成一件「分段控件」：底色比页面深一档当凹槽，
      里面的 pill 再浮起来——靠明度分层，而不是靠一圈描边硬划边界。
@@ -1392,8 +1405,7 @@ html[data-theme="kraft"] body::after {
     box-shadow: inset 0 1px 0 0 rgb(255 255 255 / 0.06);
   }
 
-  /* 条子里的页签 / 步骤胶囊。尺寸、圆角、激活态都收在这里：
-     设置导航和导入步骤条是同一件东西，各写一遍 Tailwind 迟早漂移。 */
+  /* 工具栏按钮和导入步骤胶囊。 */
   .bar-pill {
     display: inline-flex;
     flex-shrink: 0;

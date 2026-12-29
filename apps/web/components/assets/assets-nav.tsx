@@ -28,7 +28,7 @@ export function AssetsNav() {
   return (
     <nav
       aria-label="资产导航"
-      className="mt-4 grid grid-cols-6 border-b border-border sm:mt-5 sm:flex sm:gap-4 md:gap-6"
+      className="section-tabs mt-4 sm:mt-5"
     >
       {ITEMS.map(({ href, label, icon: Icon }) => {
         const active = pathname === href || (href !== "/assets" && pathname.startsWith(href + "/"));
@@ -37,13 +37,7 @@ export function AssetsNav() {
             key={href}
             href={href}
             aria-current={active ? "page" : undefined}
-            className={cn(
-              "relative flex min-h-11 flex-col items-center justify-center gap-1 rounded-t-md py-2.5 text-xs whitespace-nowrap transition-colors hover:bg-primary/5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:flex-row sm:gap-2 sm:px-2.5 sm:text-sm",
-              href === "/assets/tokens" && "sm:ml-auto",
-              active
-                ? "font-semibold text-primary after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:rounded-full after:bg-primary"
-                : "font-medium text-muted-foreground hover:text-foreground",
-            )}
+            className={cn("section-tab", href === "/assets/tokens" && "sm:ml-auto")}
           >
             <Icon className="size-4" aria-hidden />
             {label}

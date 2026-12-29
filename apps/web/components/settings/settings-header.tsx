@@ -20,7 +20,7 @@ type SettingsHeaderProps = {
 export function SettingsHeader({ eyebrow, title, description, action }: SettingsHeaderProps) {
   return (
     <>
-      <header className="mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+      <header className="mb-4 flex sm:mb-5 flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <div className="min-w-0">
           <p className="font-mono text-[0.65rem] tracking-[0.24em] text-muted-foreground uppercase">
             {eyebrow}
@@ -36,7 +36,7 @@ export function SettingsHeader({ eyebrow, title, description, action }: Settings
         {action ? <div className="shrink-0">{action}</div> : null}
       </header>
 
-      <div className="mb-6">
+      <div className="mb-5 sm:mb-6">
         <SettingsNav />
       </div>
     </>

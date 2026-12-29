@@ -205,7 +205,7 @@ export function SkillEditorPage({ initialAsset, initialRevisions }: SkillEditorP
 
       {/* 窄屏：三栏退化为分段控件切换 */}
       {!isWide ? (
-        <div className="glass-bar-inline grid grid-cols-3 gap-1 p-1.5" role="tablist" aria-label="编辑器区域切换">
+        <div className="section-tabs" role="tablist" aria-label="编辑器区域切换">
           {MOBILE_PANES.map((pane) => {
             const active = mobilePane === pane.value;
             const Icon = pane.icon;
@@ -215,9 +215,8 @@ export function SkillEditorPage({ initialAsset, initialRevisions }: SkillEditorP
                 type="button"
                 role="tab"
                 aria-selected={active}
-                data-active={active || undefined}
                 onClick={() => setMobilePane(pane.value)}
-                className="bar-pill justify-center px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                className="section-tab"
               >
                 <Icon className="size-4" aria-hidden />
                 {pane.label}

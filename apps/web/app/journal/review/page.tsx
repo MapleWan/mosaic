@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import type { GrowthList, Trends } from "@maple/shared";
+import { BrainIcon, CalendarDaysIcon, ChartLineIcon, GitBranchIcon, TargetIcon } from "lucide-react";
 import Link from "next/link";
 import { isRealDay } from "@/components/journal/journal-day";
 import { JournalHeader } from "@/components/journal/journal-header";
@@ -14,8 +15,12 @@ import { apiGet } from "@/lib/api/server";
 export const metadata: Metadata = { title: "个人复盘", robots: { index: false, follow: false } };
 const path = "/journal/review";
 const tabs = [
-  ["week", "每周复盘"], ["trends", "跨周洞察"], ["goal", "目标"], ["decision", "决策"], ["memory", "成长记忆"],
-];
+  ["week", "每周复盘", CalendarDaysIcon],
+  ["trends", "跨周洞察", ChartLineIcon],
+  ["goal", "目标", TargetIcon],
+  ["decision", "决策", GitBranchIcon],
+  ["memory", "成长记忆", BrainIcon],
+] as const;
 
 async function content(params: Record<string, string | string[] | undefined>, view: string) {
   const fallback = (error: Parameters<typeof PageError>[0]["error"]) => (
@@ -58,11 +63,12 @@ export default async function ReviewPage({ searchParams }: {
     <>
       <JournalHeader eyebrow="Journal / Reflection" title="个人复盘"
         description="看看哪些事在反复发生，哪些改变真的有用。这里的记录仅自己可见。" />
-      <nav aria-label="复盘视图" className="mb-5 flex flex-wrap gap-x-4 gap-y-1 border-b text-sm sm:gap-7">
-        {tabs.map(([key, label]) => (
+      <nav aria-label="复盘视图" className="section-tabs mb-5">
+        {tabs.map(([key, label, Icon]) => (
           <Link key={key} href={key === "week" ? path : path + "?view=" + key} prefetch={false}
             aria-current={view === key ? "page" : undefined}
-            className={"border-b-2 pb-2 text-xs sm:text-sm " + (view === key ? "border-primary font-semibold text-primary" : "border-transparent text-muted-foreground hover:text-foreground")}>
+            className="section-tab">
+            <Icon className="size-4" aria-hidden />
             {label}
           </Link>
         ))}

@@ -38,8 +38,6 @@ type TabKey = (typeof TABS)[number]["key"];
  *
  * 前三个管理面板各自维护列表状态，切换时按需挂载——重新挂载会吃到 router.refresh()
  * 之后的最新服务端数据，避免「改了却看到旧值」。
- *
- * sm 以下页签只留图标（aria-label + title 兼顾读屏与悬停），与设置页 / 每日记录的页签同口径。
  */
 export function AiSettingsTabs({ llmItems, embedding, imageGen, budget }: AiSettingsTabsProps) {
   const [tab, setTab] = React.useState<TabKey>("llm");
@@ -47,7 +45,7 @@ export function AiSettingsTabs({ llmItems, embedding, imageGen, budget }: AiSett
 
   return (
     <div className="space-y-4">
-      <div role="tablist" aria-label="AI 模型类型" className="glass-bar-inline flex gap-1 p-1.5">
+      <div role="tablist" aria-label="AI 模型类型" className="section-tabs">
         {TABS.map((item) => {
           const Icon = item.icon;
           const active = tab === item.key;
@@ -61,12 +59,11 @@ export function AiSettingsTabs({ llmItems, embedding, imageGen, budget }: AiSett
               aria-controls={`${id}-panel-${item.key}`}
               aria-label={item.label}
               title={item.label}
-              data-active={active || undefined}
-              className="bar-pill px-2.5 sm:px-3.5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              className="section-tab"
               onClick={() => setTab(item.key)}
             >
               <Icon className="size-4" aria-hidden />
-              <span className="hidden sm:inline">{item.label}</span>
+              {item.label}
             </button>
           );
         })}
