@@ -422,11 +422,12 @@ function NoteCard({
 
   return (
     <article
+      id={`note-${note.id}`}
       data-note-color={note.color}
       data-pinned={note.pinned || undefined}
       style={scatterFor(note.id)}
       className={cn(
-        "note-paper group relative break-inside-avoid rounded-[calc(var(--radius-lg)-2px)] p-3.5",
+        "note-paper group relative scroll-mt-28 break-inside-avoid target:ring-2 target:ring-primary rounded-[calc(var(--radius-lg)-2px)] p-3.5",
         "rotate-[var(--tilt)] hover:rotate-0 group-focus-within:rotate-0",
         "hover:z-10 hover:-translate-y-0.5",
       )}

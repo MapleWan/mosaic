@@ -57,8 +57,8 @@ function createHarness(buffer: Buffer, mime = 'image/jpeg') {
     thumbUrl: '/uploads/img-1-thumb.jpg',
     createdAt: '2026-12-28T00:00:00.000Z',
   };
-  const imageGen = { generate: vi.fn(async () => generated) };
-  const images = { upload: vi.fn(async () => [image]) };
+  const imageGen = { generate: vi.fn<ImageGenClientService['generate']>(async () => generated) };
+  const images = { upload: vi.fn<ImagesService['upload']>(async () => [image]) };
   const service = new AiCoverService(
     imageGen as unknown as ImageGenClientService,
     images as unknown as ImagesService,

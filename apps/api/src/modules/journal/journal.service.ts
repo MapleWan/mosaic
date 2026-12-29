@@ -465,63 +465,71 @@ export class JournalService {
     date: Date,
     items: readonly CreateTodosItem[],
   ): Promise<CreateTodosResultDto> {
-    return this.prisma.$transaction(async (tx) => {
-      const dailySelect = {
-        id: true,
-        todos: {
-          select: { text: true, done: true, sortOrder: true, startTime: true, endTime: true },
-        },
-      } as const;
+    return this.prisma.$transaction((tx) => this.appendTodosInTransaction(tx, userId, date, items));
+  }
 
-      // 先读、不存在再 upsert：已有记录时不因空 update 白白刷新 updatedAt
-      const existing = await tx.dailyEntry.findUnique({
-        where: { userId_day: { userId, day: date } },
-        select: dailySelect,
-      });
-      const daily =
-        existing ??
-        (await tx.dailyEntry.upsert({
-          where: { userId_day: { userId, day: date } },
-          create: { userId, day: date },
-          update: {},
-          select: dailySelect,
-        }));
+  /** 复盘采纳时，创建待办和建立回访关联必须同时成功。 */
+  async appendTodosInTransaction(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    date: Date,
+    items: readonly CreateTodosItem[],
+  ): Promise<CreateTodosResultDto> {
+    const dailySelect = {
+      id: true,
+      todos: {
+        select: { text: true, done: true, sortOrder: true, startTime: true, endTime: true },
+      },
+    } as const;
 
-      const plan = planTemplateTodos(items, daily.todos);
-      if (daily.todos.length + plan.toCreate.length > MAX_TODOS_PER_DAY) {
-        throw this.badRequest(`单日待办最多 ${MAX_TODOS_PER_DAY} 条`);
-      }
-
-      if (plan.toCreate.length > 0) {
-        // 新条目接在当天最后一条之后，不打乱已有顺序
-        const base = daily.todos.reduce((max, todo) => Math.max(max, todo.sortOrder + 1), 0);
-        await tx.todoItem.createMany({
-          data: plan.toCreate.map((item, index) => {
-            const done = item.done === true;
-            return {
-              userId,
-              entryId: daily.id,
-              text: item.text,
-              startTime: item.startTime ?? null,
-              endTime: item.endTime ?? null,
-              done,
-              doneAt: done ? new Date() : null,
-              sortOrder: base + index,
-            };
-          }),
-        });
-      }
-
-      const entry = await tx.dailyEntry.findUniqueOrThrow({
-        where: { id: daily.id },
-        select: ENTRY_SELECT,
-      });
-      return {
-        entry: toEntryDto(entry),
-        added: plan.toCreate.length,
-        skipped: plan.skipped,
-      };
+    // 先读、不存在再 upsert：已有记录时不因空 update 白白刷新 updatedAt
+    const existing = await tx.dailyEntry.findUnique({
+      where: { userId_day: { userId, day: date } },
+      select: dailySelect,
     });
+    const daily =
+      existing ??
+      (await tx.dailyEntry.upsert({
+        where: { userId_day: { userId, day: date } },
+        create: { userId, day: date },
+        update: {},
+        select: dailySelect,
+      }));
+
+    const plan = planTemplateTodos(items, daily.todos);
+    if (daily.todos.length + plan.toCreate.length > MAX_TODOS_PER_DAY) {
+      throw this.badRequest(`单日待办最多 ${MAX_TODOS_PER_DAY} 条`);
+    }
+
+    if (plan.toCreate.length > 0) {
+      // 新条目接在当天最后一条之后，不打乱已有顺序
+      const base = daily.todos.reduce((max, todo) => Math.max(max, todo.sortOrder + 1), 0);
+      await tx.todoItem.createMany({
+        data: plan.toCreate.map((item, index) => {
+          const done = item.done === true;
+          return {
+            userId,
+            entryId: daily.id,
+            text: item.text,
+            startTime: item.startTime ?? null,
+            endTime: item.endTime ?? null,
+            done,
+            doneAt: done ? new Date() : null,
+            sortOrder: base + index,
+          };
+        }),
+      });
+    }
+
+    const entry = await tx.dailyEntry.findUniqueOrThrow({
+      where: { id: daily.id },
+      select: ENTRY_SELECT,
+    });
+    return {
+      entry: toEntryDto(entry),
+      added: plan.toCreate.length,
+      skipped: plan.skipped,
+    };
   }
 
   /* ------------------------------ 内部工具 ------------------------------ */

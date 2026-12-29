@@ -20,6 +20,8 @@
  * 与 series.ts / settings.ts 一致。
  */
 import type {
+  AdoptReviewAction,
+  WeeklyReviewDto,
   ApplyTemplateInput,
   ApplyTodoTemplateInput,
   ApplyTodoTemplateResultDto,
@@ -138,4 +140,16 @@ export async function applyTodoTemplate(
   return api.post<ApplyTodoTemplateResultDto>("/journal/todo-templates/apply", input, {
     headers,
   });
+}
+
+export function generateReview(weekStart: string) {
+  return api.post<WeeklyReviewDto>("/journal/reviews/generate", { weekStart });
+}
+
+export function adoptReviewAction(input: AdoptReviewAction) {
+  return api.post<WeeklyReviewDto>("/journal/reviews/actions", input);
+}
+
+export function deleteReview(weekStart: string) {
+  return api.delete<WeeklyReviewDto>(`/journal/reviews/${encodeURIComponent(weekStart)}`);
 }

@@ -15,6 +15,7 @@ import type {
   DailyTodoTemplateDto,
   JournalDayDto,
   JournalTodayDto,
+  WeeklyReviewDto,
   Paginated,
   PostDetailDto,
   PostListItemDto,
@@ -260,6 +261,10 @@ export function getInviteInfo(token: string): Promise<InviteInfoDto> {
 }
 
 /* ------------------------------- 每日记录 ------------------------------- */
+
+export function getWeeklyReview(day?: string): Promise<WeeklyReviewDto> {
+  return apiGet<WeeklyReviewDto>("/journal/reviews" + (day ? "?day=" + encodeURIComponent(day) : ""));
+}
 
 /** 工作台首屏：今天 + 统计（today 由服务端按 Asia/Shanghai 给出，前端不自算时区） */
 export function getJournalToday(): Promise<JournalTodayDto> {

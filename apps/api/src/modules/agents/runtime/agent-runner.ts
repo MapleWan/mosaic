@@ -17,6 +17,7 @@ import { ImagesService } from '../../images/images.service.js';
 import { ChatModelFactory } from '../../llm/chat-model.factory.js';
 import { SettingsService } from '../../settings/settings.service.js';
 import { DIRECT_AGENT } from '../registry/index.js';
+import { readMessageUsage } from '../graph/usage.js';
 import { buildSupervisorGraph } from '../graph/supervisor.graph.js';
 import type { SupervisorStateType } from '../graph/supervisor.state.js';
 import type { ProposalRecorder, SupervisorRunDeps } from '../graph/deps.js';
@@ -105,16 +106,7 @@ export class AgentRunner {
     return true;
   }
 
-  async stream(request: AgentRunRequest): Promise<void> {
-    const viewerUser = request.viewer.user;
-    if (!request.viewer.authenticated || !viewerUser) {
-      throw new HttpException(
-        { statusCode: 401, code: ErrorCode.UNAUTHORIZED, message: '需要登录后才能使用智能体' },
-        401,
-      );
-    }
-    const userId = viewerUser.id;
-
+  private async acquire(userId: string) {
     // 并发闸门阈值已入库（管理后台可改），每次开跑前读当前生效值，改完下一个请求就生效
     const site = await this.settings.getAgentRuntimeLimits();
     const acquired = this.limiter.tryAcquire(userId, {
@@ -125,32 +117,10 @@ export class AgentRunner {
     if (!acquired.acquired) {
       throw new AgentBusyError(acquired.reason, acquired.retryAfterSeconds);
     }
-
-    // 客户端断开与用户点「停止」汇成同一个 signal：图里只有一处判断 aborted，
-    // 不必在每个节点问「这次 abort 是谁发起的」。
-    const controller = new AbortController();
-    const relayAbort = () => controller.abort(request.signal.reason);
-    if (request.signal.aborted) {
-      relayAbort();
-    } else {
-      request.signal.addEventListener('abort', relayAbort, { once: true });
-    }
-
-    try {
-      await this.runGuarded(request, userId, controller, site);
-    } finally {
-      request.signal.removeEventListener('abort', relayAbort);
-      acquired.lease.release();
-    }
+    return { lease: acquired.lease, site };
   }
 
-  private async runGuarded(
-    request: AgentRunRequest,
-    userId: string,
-    controller: AbortController,
-    site: AgentSiteLimits,
-  ): Promise<void> {
-    const signal = controller.signal;
+  private async startBudget(userId: string, site: AgentSiteLimits) {
     const [daily, budgetConfig] = await Promise.all([
       this.audit.sumDailyUsage(userId),
       this.budgetFor(userId, site),
@@ -166,6 +136,99 @@ export class AgentRunner {
         429,
       );
     }
+    return budget;
+  }
+
+  /** 单轮只读分析与对话共用并发、额度及审计，不创建会话，不向审计表复制私人素材。 */
+  async analyze<T>(userId: string, task: {
+    name: string;
+    system: string;
+    input: string;
+    parse: (text: string) => T;
+  }): Promise<T> {
+    const { lease, site } = await this.acquire(userId);
+    try {
+      const budget = await this.startBudget(userId, site);
+      const { model, meta } = await this.models.create({ userId, streaming: false });
+      const limits = budget.limitsSnapshot;
+      const available = Math.min(meta.contextWindow, limits.tokenBudget,
+        limits.dailyTokenLimit - budget.dailyUsedBeforeRun);
+      // 中文摘要按字符预留输入空间，限制单次输出，真实消耗以上游 usage 为准。
+      const room = available - task.system.length - task.input.length - 128;
+      if (room < 512 || !budget.reserveStep()) {
+        throw new HttpException({
+          code: ErrorCode.AGENT_BUDGET_EXCEEDED,
+          message: '模型的上下文或可用额度不足，请检查模型和用量设置。',
+        }, 429);
+      }
+      model.maxTokens = Math.min(room, 4096);
+      const { recorder } = await this.audit.openRun({
+        userId, conversationId: null, message: task.name,
+      });
+      let status: AgentRunStatus = 'failed';
+      const signal = AbortSignal.timeout(limits.wallClockMs);
+      try {
+        const result = await model.invoke([
+          { role: 'system', content: task.system },
+          { role: 'user', content: task.input },
+        ], { signal });
+        const usage = readMessageUsage(result);
+        budget.addUsage(usage.input, usage.output);
+        const value = task.parse(result.text);
+        status = 'succeeded';
+        return value;
+      } catch (error) {
+        if (error instanceof HttpException) throw error;
+        throw new HttpException({
+          code: ErrorCode.AGENT_MODEL_UNAVAILABLE,
+          message: signal.aborted ? '模型响应超时，请稍后重试' : userFacingFailure(error),
+        }, 502);
+      } finally {
+        await recorder.finish({ status, usage: toUsage(budget.snapshot(), status) });
+      }
+    } finally {
+      lease.release();
+    }
+  }
+
+  async stream(request: AgentRunRequest): Promise<void> {
+    const viewerUser = request.viewer.user;
+    if (!request.viewer.authenticated || !viewerUser) {
+      throw new HttpException(
+        { statusCode: 401, code: ErrorCode.UNAUTHORIZED, message: '需要登录后才能使用智能体' },
+        401,
+      );
+    }
+    const userId = viewerUser.id;
+
+    const { lease, site } = await this.acquire(userId);
+
+    // 客户端断开与用户点「停止」汇成同一个 signal：图里只有一处判断 aborted，
+    // 不必在每个节点问「这次 abort 是谁发起的」。
+    const controller = new AbortController();
+    const relayAbort = () => controller.abort(request.signal.reason);
+    if (request.signal.aborted) {
+      relayAbort();
+    } else {
+      request.signal.addEventListener('abort', relayAbort, { once: true });
+    }
+
+    try {
+      await this.runGuarded(request, userId, controller, site);
+    } finally {
+      request.signal.removeEventListener('abort', relayAbort);
+      lease.release();
+    }
+  }
+
+  private async runGuarded(
+    request: AgentRunRequest,
+    userId: string,
+    controller: AbortController,
+    site: AgentSiteLimits,
+  ): Promise<void> {
+    const signal = controller.signal;
+    const budget = await this.startBudget(userId, site);
 
     // 模型解析失败会让整个 run 无从开始，让它按原样抛（配置服务已给出 503 / AGENT_MODEL_UNAVAILABLE）
     const handle = await this.models.create({

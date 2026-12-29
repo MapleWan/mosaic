@@ -12,6 +12,8 @@ import { AgentBudgetController } from './agent-budget.controller.js';
 import { AgentsEnabledGuard } from './agents-enabled.guard.js';
 import { AgentsService } from './agents.service.js';
 import { MentionSuggestService } from './mention-suggest.service.js';
+import { ReviewsController } from './reviews/reviews.controller.js';
+import { ReviewsService } from './reviews/reviews.service.js';
 import { AgentContextFactory } from './runtime/agent-context.js';
 import { AgentRunner } from './runtime/agent-runner.js';
 import { AuditService } from './runtime/audit.service.js';
@@ -44,9 +46,10 @@ import { ProposalExecutor } from './runtime/proposal-executor.js';
  */
 @Module({
   imports: [LlmModule, JournalModule, PostsModule, NotesModule, SeriesModule, KnowledgeModule, SettingsModule, ImagesModule],
-  controllers: [AgentsController, AgentBudgetController],
+  controllers: [AgentsController, AgentBudgetController, ReviewsController],
   providers: [
     AgentsService,
+    ReviewsService,
     AgentsEnabledGuard,
     AgentRunner,
     AuditService,

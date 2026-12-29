@@ -114,6 +114,8 @@ model User {
   images        Image[]
   usedInvitations Invitation[]
   dailyEntries   DailyEntry[]
+  weeklyReviews  WeeklyReview[]
+  reviewActions  ReviewAction[]
   todoItems      TodoItem[]
   dailyTemplates DailyTemplate[]
   dailyTodoTemplates DailyTodoTemplate[]
@@ -452,11 +454,40 @@ model TodoItem {
   updatedAt DateTime  @updatedAt @map("updated_at")
 
   user  User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reviewActions ReviewAction[]
   entry DailyEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
 
   @@index([userId, done])
   @@index([entryId])
   @@map("todo_items")
+}
+
+/// 只保存用户主动生成的 AI 复盘，本地概览实时计算
+model WeeklyReview {
+  userId        String   @map("user_id")
+  weekStart     DateTime @map("week_start") @db.Date
+  report        Json
+  sourceVersion String   @map("source_version")
+  generatedAt   DateTime @default(now()) @map("generated_at")
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, weekStart])
+  @@map("weekly_reviews")
+}
+
+/// 采纳的建议独立于报告，待办删除后仍能区分已移除和已完成
+model ReviewAction {
+  userId     String    @map("user_id")
+  weekStart  DateTime  @map("week_start") @db.Date
+  suggestion String
+  day        DateTime  @db.Date
+  todoId     String?   @map("todo_id")
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  todo       TodoItem? @relation(fields: [todoId], references: [id], onDelete: SetNull)
+
+  @@id([userId, weekStart, suggestion])
+  @@index([todoId])
+  @@map("review_actions")
 }
 
 /// 便笺：按用户隔离的速记内容；不挂自然日、不进时间轴，只做念头收集
