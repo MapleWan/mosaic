@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { ArrowLeftIcon, FilesIcon, InfoIcon, PencilIcon } from "lucide-react";
 import { toast } from "sonner";
 
@@ -47,6 +48,7 @@ type SkillEditorPageProps = {
 };
 
 export function SkillEditorPage({ initialAsset, initialRevisions }: SkillEditorPageProps) {
+  const searchParams = useSearchParams();
   const [asset, setAsset] = React.useState<AssetDto>(initialAsset);
   const [content, setContent] = React.useState(initialAsset.content ?? "");
   const [files, setFiles] = React.useState<AssetFileDto[]>(initialAsset.files ?? []);
@@ -183,7 +185,7 @@ export function SkillEditorPage({ initialAsset, initialRevisions }: SkillEditorP
           size="sm"
           className="-ml-2 rounded-full text-muted-foreground"
         >
-          <Link href="/assets/skills">
+          <Link href={searchParams.size ? `/assets/skills?${searchParams}` : "/assets/skills"}>
             <ArrowLeftIcon aria-hidden />
             技能列表
           </Link>

@@ -1,81 +1,63 @@
 "use client";
 
-import * as React from "react";
 import {
   ArchiveIcon,
   ArrowUpCircleIcon,
   CheckIcon,
+  EllipsisIcon,
   FolderGit2Icon,
   PencilIcon,
   TerminalIcon,
   Trash2Icon,
-  UserIcon,
-  XIcon,
+  UserRoundIcon,
 } from "lucide-react";
+import type { AssetDto } from "@maple/shared";
 
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { formatRelative } from "@/lib/format";
+import { extractSkillDescription } from "@/lib/skill-archive";
+import { cn } from "@/lib/utils";
 import {
   CategoryBadge,
   GENERATION_METHOD_ICON,
   GENERATION_METHOD_LABEL,
   SCOPE_LABEL,
+  SECTION_LABEL,
   StatusBadge,
   VersionBadge,
   parseTags,
 } from "./asset-meta";
-import { formatRelative } from "@/lib/format";
-import { extractSkillDescription } from "@/lib/skill-archive";
-import { cn } from "@/lib/utils";
-import type { AssetDto } from "@maple/shared";
+import { AssetCheckbox } from "./asset-toolbar";
 
 type MemoryCardProps = {
   asset: AssetDto;
-  /** 是否处于操作中（禁用按钮） */
-  busy?: boolean;
-  /** 收件箱左侧多选框；由父级管理选中态 */
-  selectable?: boolean;
-  selected?: boolean;
-  onToggleSelect?: (id: string, next: boolean) => void;
-  /** 打开资产详情（点击标题 / 「查看全文」进入查看弹窗；skill 列表则进入全页编辑器）；提供后标题可点击 */
-  onOpen?: (asset: AssetDto) => void;
-  /** 标题按钮的 title 提示，默认「查看详情」（skill 列表传「打开编辑器」） */
-  openTitle?: string;
-  /** 长正文预览下的入口文案，默认「查看全文」（skill 列表传「打开编辑器」） */
-  moreLabel?: string;
-  /** 是否展示状态徽标（默认展示；收件箱里全是待确认，传 false 去掉冗余徽标） */
-  showStatus?: boolean;
-  onConfirm?: (asset: AssetDto) => void;
-  onDiscard?: (asset: AssetDto) => void;
-  onPromote?: (asset: AssetDto) => void;
-  onEdit?: (asset: AssetDto) => void;
-  onDelete?: (asset: AssetDto) => void;
-  onArchive?: (asset: AssetDto) => void;
+  busy: boolean;
+  selectable: boolean;
+  selected: boolean;
+  onToggleSelect: (id: string, checked: boolean) => void;
+  onOpen: () => void;
+  onEdit: () => void;
+  onConfirm: () => void;
+  onDiscard: () => void;
+  onPromote: () => void;
+  onDelete: () => void;
+  onArchive: () => void;
 };
 
-/** 正文预览的字符阈值：超过或换行较多时按 3 行截断，引导进查看弹窗读全文 */
-const PREVIEW_LENGTH = 160;
-
-/**
- * 单条记忆 / 资产卡片。
- *
- * - 标题行 + 类别 badge（可选状态 badge）；generationMethod 有值时展示来源图标；
- * - 正文 3 行预览（超长时给出「查看全文」，正文完整内容与原始素材对照收进查看弹窗）；
- * - 轻量 #tag 文字标签；
- * - 底栏左侧元信息（scope 标记 / 来源 harness / 相对时间 / 版本号），右侧操作按钮；
- * - 操作按回调按需渲染：pending 显示确认 / 丢弃，active 记忆显示晋升，其余显示编辑 / 归档 / 删除。
- *
- * 纯展示组件，所有写操作通过回调交给父级（asset-list / asset-inbox）统一处理。
- */
 export function MemoryCard({
   asset,
-  busy = false,
-  selectable = false,
-  selected = false,
+  busy,
+  selectable,
+  selected,
   onToggleSelect,
   onOpen,
-  openTitle = "查看详情",
-  moreLabel = "查看全文",
-  showStatus = true,
   onConfirm,
   onDiscard,
   onPromote,
@@ -83,210 +65,173 @@ export function MemoryCard({
   onDelete,
   onArchive,
 }: MemoryCardProps) {
-  const tags = React.useMemo(() => parseTags(asset.tags), [asset.tags]);
-  // 技能卡片的正文预览只展示 SKILL.md frontmatter 的 description，缺失时回退到主内容
-  const preview =
-    asset.type === "skill"
-      ? (extractSkillDescription(asset.content) ?? asset.content)
-      : asset.content;
-  const isLong = preview.length > PREVIEW_LENGTH || (preview.match(/\n/g)?.length ?? 0) >= 3;
-
+  const tags = parseTags(asset.tags);
+  const title = asset.title || `未命名${SECTION_LABEL[asset.type]}`;
+  const skill = asset.type === "skill";
+  const preview = skill ? (extractSkillDescription(asset.content) ?? asset.content) : asset.content;
+  const longPreview = preview.length > 160 || preview.split("\n", 4).length > 3;
   const isProject = asset.scope === "project";
-  const MethodIcon = asset.generationMethod
-    ? GENERATION_METHOD_ICON[asset.generationMethod]
-    : null;
+  const ScopeIcon = isProject ? FolderGit2Icon : UserRoundIcon;
+  const scope = isProject && asset.projectAnchorName ? asset.projectAnchorName : SCOPE_LABEL[asset.scope];
+  const MethodIcon = asset.generationMethod && GENERATION_METHOD_ICON[asset.generationMethod];
+  const pending = asset.status === "pending";
+  const active = asset.status === "active";
+  const promotable = active && asset.type === "memory" && !asset.promotedToId;
 
   return (
-    <li
-      className={cn(
-        "group rounded-[var(--radius-lg)] border p-4 transition-[background-color,border-color,box-shadow] duration-[var(--motion-standard)] ease-[var(--ease-maple)]",
-        selected
-          ? "border-primary/50 bg-primary/[0.04] ring-1 ring-primary/25"
-          : "border-border/70 bg-card/40 hover:border-border hover:bg-card/70",
+    <li className={cn(
+      "group flex min-w-0 items-start gap-3 px-4 py-4 transition-colors last:rounded-b-xl sm:px-5 sm:py-5",
+      selected ? "bg-primary/6" : "hover:bg-card",
+    )}>
+      {selectable && (
+        <div className="pt-1">
+          <AssetCheckbox
+            checked={selected}
+            disabled={busy}
+            label={`选择「${title}」`}
+            onChange={(next) => onToggleSelect(asset.id, next)}
+          />
+        </div>
       )}
-    >
-      <div className="flex items-start gap-3">
-        {selectable ? (
-          // label 包一层放大点击热区，负外边距把 28px 热区中心对齐到标题中线
-          <label className="-m-1 grid size-7 shrink-0 cursor-pointer place-items-center rounded-full transition-colors hover:bg-muted has-[:disabled]:cursor-not-allowed">
-            <input
-              type="checkbox"
-              checked={selected}
-              disabled={busy}
-              onChange={(event) => onToggleSelect?.(asset.id, event.target.checked)}
-              aria-label={`选择「${asset.title || "未命名记忆"}」`}
-              className="size-4 cursor-pointer rounded border-border accent-[var(--primary)] disabled:cursor-not-allowed"
-            />
-          </label>
-        ) : null}
-
-        <div className="min-w-0 flex-1">
-          {/* 标题行 + badges */}
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-            <h3 className="min-w-0 flex-1 text-[0.95rem] font-semibold leading-snug tracking-[-0.005em] text-balance break-words">
-              {onOpen ? (
-                <button
-                  type="button"
-                  onClick={() => onOpen(asset)}
-                  title={openTitle}
-                  className="rounded-sm text-left break-words underline-offset-4 transition-colors hover:text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                >
-                  {asset.title || <span className="text-muted-foreground">未命名记忆</span>}
-                </button>
-              ) : (
-                asset.title || <span className="text-muted-foreground">未命名记忆</span>
-              )}
-            </h3>
-            <CategoryBadge category={asset.category} />
-            {showStatus ? <StatusBadge status={asset.status} /> : null}
-          </div>
-
-          {/* 正文：列表里只留 3 行预览，完整内容（含原始素材对照）进查看弹窗 */}
-          <p
-            className={cn(
-              "mt-1.5 text-sm leading-relaxed whitespace-pre-wrap break-words text-foreground/80 text-pretty",
-              isLong && onOpen && "line-clamp-3",
-            )}
-          >
-            {preview}
-          </p>
-          {isLong && onOpen ? (
+      <div className="min-w-0 flex-1">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
+          <h3 className="min-w-0 text-base leading-6 font-semibold">
             <button
               type="button"
-              onClick={() => onOpen(asset)}
-              aria-label={`${moreLabel}：${asset.title || "未命名记忆"}`}
-              className="mt-1 inline-flex items-center gap-0.5 rounded-sm text-xs font-medium text-primary underline-offset-4 transition-colors hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              disabled={busy}
+              onClick={onOpen}
+              title={skill ? "打开编辑器" : "查看详情"}
+              className="block max-w-full cursor-pointer rounded-sm text-left wrap-anywhere underline-offset-4 transition-colors outline-none hover:text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring"
             >
-              {moreLabel}
+              {title}
             </button>
-          ) : null}
-
-          {/* 标签：轻量 #tag 文字，不用灰底胶囊，避免和徽标抢注意力 */}
-          {tags.length > 0 ? (
-            <div className="mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1">
-              {tags.map((tag) => (
-                <span key={tag} className="text-xs text-muted-foreground">
-                  <span className="mr-px text-primary/50 transition-colors group-hover:text-primary/70">#</span>
-                  {tag}
-                </span>
-              ))}
-            </div>
-          ) : null}
+          </h3>
+          <div className="flex items-center gap-1.5">
+            <CategoryBadge category={asset.category} />
+            {!selectable && <StatusBadge status={asset.status} />}
+            {asset.promotedToId && <span className="text-xs text-muted-foreground">已晋升</span>}
+          </div>
         </div>
-      </div>
 
-      {/* 底栏：左侧元信息、右侧操作，合并成一行减少纵向堆叠 */}
-      <div className="mt-3 flex flex-col gap-2 border-t border-border/50 pt-3 sm:flex-row sm:items-center sm:gap-3">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-          {MethodIcon ? (
-            <span
-              className="inline-flex items-center gap-1"
-              title={asset.generationMethod ? GENERATION_METHOD_LABEL[asset.generationMethod] : undefined}
-            >
-              <MethodIcon className="size-3.5 shrink-0" aria-hidden />
-              {asset.generationMethod ? GENERATION_METHOD_LABEL[asset.generationMethod] : null}
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onOpen}
+          aria-label={`${skill ? "打开编辑器" : "查看全文"}：${title}`}
+          className="mt-1.5 block w-full cursor-pointer rounded-sm text-left text-sm leading-relaxed text-foreground/80 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <span className="line-clamp-3 wrap-anywhere whitespace-pre-wrap">{preview}</span>
+          {longPreview && (
+            <span className="text-xs font-medium text-primary underline-offset-4 hover:underline">
+              {skill ? "打开编辑器" : "查看全文"}
             </span>
-          ) : null}
-          <span className="inline-flex items-center gap-1">
-            {isProject ? (
-              <FolderGit2Icon className="size-3.5 shrink-0" aria-hidden />
-            ) : (
-              <UserIcon className="size-3.5 shrink-0" aria-hidden />
+          )}
+        </button>
+
+        {tags.length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+            {tags.map((tag) => (
+              <span key={tag} className="wrap-anywhere">
+                <span className="mr-px text-primary/70">#</span>{tag}
+              </span>
+            ))}
+          </div>
+        )}
+
+        <div className="mt-3 flex flex-col gap-x-3 gap-y-2 sm:flex-row sm:items-center">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
+            {MethodIcon && asset.generationMethod && (
+              <span className="hidden items-center gap-1 sm:inline-flex">
+                <MethodIcon className="size-3.5" aria-hidden />
+                {GENERATION_METHOD_LABEL[asset.generationMethod]}
+              </span>
             )}
-            {SCOPE_LABEL[asset.scope]}
-            {isProject && asset.projectAnchorName ? ` · ${asset.projectAnchorName}` : ""}
-          </span>
-          {asset.sourceHarness ? (
-            <span className="inline-flex items-center gap-1">
-              <TerminalIcon className="size-3.5 shrink-0" aria-hidden />
-              {asset.sourceHarness}
+            <span
+              className="inline-flex min-w-0 items-center gap-1"
+              title={isProject && asset.projectAnchorName ? `项目级 · ${scope}` : scope}
+            >
+              <ScopeIcon className="size-3.5 shrink-0" aria-hidden />
+              <span className="max-w-40 truncate">{scope}</span>
             </span>
-          ) : null}
-          <span title={asset.updatedAt}>更新于 {formatRelative(asset.updatedAt)}</span>
-          <VersionBadge version={asset.currentVersion} />
-        </div>
+            {asset.sourceHarness && (
+              <span className="inline-flex min-w-0 items-center gap-1">
+                <TerminalIcon className="size-3.5 shrink-0" aria-hidden />
+                <span className="max-w-36 truncate">{asset.sourceHarness}</span>
+              </span>
+            )}
+            <span className="inline-flex items-center gap-1.5">
+              <time dateTime={asset.updatedAt} title={asset.updatedAt} suppressHydrationWarning>
+                {formatRelative(asset.updatedAt)}
+              </time>
+              <VersionBadge version={asset.currentVersion} />
+            </span>
+          </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-1.5">
-          {asset.status === "pending" && onConfirm ? (
+          <div className="flex shrink-0 items-center justify-end gap-1">
             <Button
-              type="button"
-              size="sm"
-              variant="default"
-              className="rounded-full"
-              disabled={busy}
-              onClick={() => onConfirm(asset)}
-            >
-              <CheckIcon aria-hidden />
-              确认
-            </Button>
-          ) : null}
-          {asset.status === "pending" && onDiscard ? (
-            <Button
-              type="button"
-              size="sm"
               variant="ghost"
-              className="rounded-full"
-              disabled={busy}
-              onClick={() => onDiscard(asset)}
-            >
-              <XIcon aria-hidden />
-              丢弃
-            </Button>
-          ) : null}
-          {asset.status === "active" && asset.type === "memory" && onPromote ? (
-            <Button
-              type="button"
               size="sm"
-              variant="outline"
-              className="rounded-full"
+              className="h-9 cursor-pointer text-muted-foreground sm:h-8"
               disabled={busy}
-              onClick={() => onPromote(asset)}
-            >
-              <ArrowUpCircleIcon aria-hidden />
-              晋升为规则
-            </Button>
-          ) : null}
-          {onArchive && asset.status === "active" ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="rounded-full"
-              disabled={busy}
-              onClick={() => onArchive(asset)}
-            >
-              <ArchiveIcon aria-hidden />
-              归档
-            </Button>
-          ) : null}
-          {onEdit ? (
-            <Button
-              type="button"
-              size="icon-sm"
-              variant="ghost"
-              className="rounded-full"
-              disabled={busy}
-              onClick={() => onEdit(asset)}
-              title="编辑"
+              onClick={onEdit}
             >
               <PencilIcon aria-hidden />
-              <span className="sr-only">编辑 {asset.title || "记忆"}</span>
+              编辑
             </Button>
-          ) : null}
-          {onDelete ? (
-            <Button
-              type="button"
-              size="icon-sm"
-              variant="ghost"
-              className="rounded-full text-destructive hover:text-destructive"
-              disabled={busy}
-              onClick={() => onDelete(asset)}
-              title="删除"
-            >
-              <Trash2Icon aria-hidden />
-              <span className="sr-only">删除 {asset.title || "记忆"}</span>
-            </Button>
-          ) : null}
+            {pending && (
+              <>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-9 cursor-pointer text-muted-foreground hover:bg-destructive/10 hover:text-destructive sm:h-8"
+                  disabled={busy}
+                  onClick={onDiscard}
+                >
+                  丢弃
+                </Button>
+                <Button size="sm" className="ml-1 h-9 cursor-pointer px-3 sm:h-8" disabled={busy} onClick={onConfirm}>
+                  <CheckIcon aria-hidden />
+                  确认
+                </Button>
+              </>
+            )}
+            {!selectable && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`更多操作：${title}`}
+                    disabled={busy}
+                    className="cursor-pointer text-muted-foreground"
+                  >
+                    <EllipsisIcon aria-hidden />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="min-w-36">
+                  {promotable && (
+                    <DropdownMenuItem onSelect={onPromote}>
+                      <ArrowUpCircleIcon aria-hidden />
+                      晋升为规则
+                    </DropdownMenuItem>
+                  )}
+                  {active && (
+                    <>
+                      <DropdownMenuItem onSelect={onArchive}>
+                        <ArchiveIcon aria-hidden />
+                        归档
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                    </>
+                  )}
+                  <DropdownMenuItem variant="destructive" onSelect={onDelete}>
+                    <Trash2Icon aria-hidden />
+                    删除
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+          </div>
         </div>
       </div>
     </li>

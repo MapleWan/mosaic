@@ -24,6 +24,8 @@ import type {
  * Badge 组件本身只有语义 variant，这里用 Tailwind 着色类覆盖，保持全站一致的柔和底 + 描边风格。
  */
 
+export const SECTION_LABEL = { inbox: "待确认", memory: "记忆", rule: "规则", skill: "技能" };
+
 export const CATEGORY_LABEL: Record<MemoryCategory, string> = {
   preference: "偏好",
   fact: "事实",
@@ -102,8 +104,5 @@ export function VersionBadge({ version }: { version: number }) {
 /** 把逗号分隔的 tags 字符串拆成数组（去空白、去空项） */
 export function parseTags(tags: string): string[] {
   if (!tags) return [];
-  return tags
-    .split(",")
-    .map((tag) => tag.trim())
-    .filter(Boolean);
+  return Array.from(new Set(tags.split(",").map((tag) => tag.trim()).filter(Boolean)));
 }

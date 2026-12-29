@@ -8,7 +8,6 @@ import {
   PencilIcon,
   TerminalIcon,
   UserIcon,
-  XIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -241,19 +240,19 @@ export function AssetEditor({
     >
       <DialogContent
         className={cn(
-          "max-h-[85vh] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden duration-200 ease-[var(--ease-maple)] sm:max-w-lg",
-          showView && "sm:max-w-xl",
+          "max-h-[90dvh] grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden duration-200 ease-[var(--ease-maple)] sm:max-w-xl",
+          showView && "sm:max-w-2xl",
         )}
       >
         {showView && activeAsset ? (
           <>
             <DialogHeader>
-              <DialogTitle className="pr-8 text-pretty break-words">
+              <DialogTitle className="max-h-[18dvh] overflow-y-auto pr-8 leading-snug font-semibold wrap-anywhere">
                 {activeAsset.title || (
                   <span className="text-muted-foreground">未命名{typeLabel}</span>
                 )}
               </DialogTitle>
-              <DialogDescription>
+              <DialogDescription className="truncate">
                 {typeLabel} · {SCOPE_LABEL[activeAsset.scope]}
                 {activeAsset.scope === "project" && activeAsset.projectAnchorName
                   ? ` · ${activeAsset.projectAnchorName}`
@@ -276,7 +275,7 @@ export function AssetEditor({
                   {parseTags(activeAsset.tags).map((tag) => (
                     <span
                       key={tag}
-                      className="rounded-full bg-muted px-2 py-0.5 text-[0.7rem] text-muted-foreground"
+                      className="rounded-full bg-muted px-2 py-0.5 text-xs wrap-anywhere text-muted-foreground"
                     >
                       #{tag}
                     </span>
@@ -287,59 +286,44 @@ export function AssetEditor({
               <AssetViewMeta asset={activeAsset} />
             </div>
 
-            <DialogFooter>
-              {activeAsset.status === "pending" && onDiscard ? (
+            <DialogFooter className="flex-row flex-wrap justify-end">
+              {activeAsset.status === "pending" && onDiscard && (
                 <Button
                   type="button"
                   variant="ghost"
-                  size="sm"
-                  className="rounded-full text-muted-foreground sm:mr-auto"
+                  className="mr-auto h-9 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                   disabled={busy}
                   onClick={() => onDiscard(activeAsset)}
                 >
-                  <XIcon aria-hidden />
                   丢弃
                 </Button>
-              ) : null}
-              {activeAsset.status === "pending" ? (
-                onConfirm ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    className="rounded-full"
-                    disabled={busy}
-                    onClick={() => onConfirm(activeAsset)}
-                  >
-                    {busy ? (
-                      <Loader2Icon className="animate-spin" aria-hidden />
-                    ) : (
-                      <CheckIcon aria-hidden />
-                    )}
-                    确认
-                  </Button>
-                ) : null
-              ) : (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="rounded-full"
-                  onClick={onClose}
-                >
+              )}
+              {activeAsset.status !== "pending" && (
+                <Button type="button" variant="outline" className="h-9" onClick={onClose}>
                   关闭
                 </Button>
               )}
               <Button
                 type="button"
                 variant={activeAsset.status === "pending" ? "outline" : "default"}
-                size="sm"
-                className="rounded-full"
+                className="h-9"
                 disabled={busy}
                 onClick={beginEdit}
               >
                 <PencilIcon aria-hidden />
                 编辑
               </Button>
+              {activeAsset.status === "pending" && onConfirm && (
+                <Button
+                  type="button"
+                  disabled={busy}
+                  className="h-9"
+                  onClick={() => onConfirm(activeAsset)}
+                >
+                  {busy ? <Loader2Icon className="animate-spin" aria-hidden /> : <CheckIcon aria-hidden />}
+                  确认
+                </Button>
+              )}
             </DialogFooter>
           </>
         ) : (
@@ -350,15 +334,16 @@ export function AssetEditor({
               </DialogTitle>
               <DialogDescription>
                 {isCreate
-                  ? "正文支持 Markdown；创建即生效，下次 mosaic sync 会拉取。"
-                  : "正文支持 Markdown。修改会立即体现在下次 mosaic sync 拉取。"}
+                  ? "支持 Markdown。创建后立即生效，下次运行 mosaic sync 时同步。"
+                  : "支持 Markdown。仅生效的资产会通过 mosaic sync 同步。"}
               </DialogDescription>
             </DialogHeader>
 
             <form
               key="edit"
+              id={id}
               onSubmit={handleSave}
-              className="asset-panel-in min-h-0 space-y-4 overflow-y-auto"
+              className="asset-panel-in -mx-1 min-h-0 space-y-4 overflow-y-auto p-1"
               noValidate
             >
               <div className="space-y-1.5">
@@ -380,7 +365,7 @@ export function AssetEditor({
                   id={`${id}-content`}
                   value={form.content}
                   rows={8}
-                  className="min-h-40 font-mono text-xs leading-relaxed"
+                  className="max-h-[40dvh] min-h-40 font-mono leading-relaxed"
                   placeholder={
                     isCreate ? "用 Markdown 编写规则内容" : "用 Markdown 记录具体内容"
                   }
@@ -458,35 +443,33 @@ export function AssetEditor({
                   {error}
                 </p>
               ) : null}
-
-              <DialogFooter>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="rounded-full"
-                  onClick={cancelEdit}
-                  disabled={saving}
-                >
-                  取消
-                </Button>
-                <Button
-                  type="submit"
-                  size="sm"
-                  className="rounded-full"
-                  disabled={saving || contentInvalid || contentTooLong}
-                >
-                  {saving ? <Loader2Icon className="animate-spin" aria-hidden /> : null}
-                  {saving
-                    ? isCreate
-                      ? "创建中…"
-                      : "保存中…"
-                    : isCreate
-                      ? `创建${typeLabel}`
-                      : "保存修改"}
-                </Button>
-              </DialogFooter>
             </form>
+            <DialogFooter className="flex-row justify-end">
+              <Button
+                type="button"
+                variant="outline"
+                className="h-9"
+                onClick={cancelEdit}
+                disabled={saving}
+              >
+                取消
+              </Button>
+              <Button
+                type="submit"
+                form={id}
+                className="h-9"
+                disabled={saving || contentInvalid || contentTooLong}
+              >
+                {saving ? <Loader2Icon className="animate-spin" aria-hidden /> : null}
+                {saving
+                  ? isCreate
+                    ? "创建中…"
+                    : "保存中…"
+                  : isCreate
+                    ? `创建${typeLabel}`
+                    : "保存修改"}
+              </Button>
+            </DialogFooter>
           </>
         )}
       </DialogContent>
@@ -506,7 +489,7 @@ function AssetViewBody({ asset }: { asset: AssetDto }) {
           <h4 className="mb-1.5 text-[0.65rem] font-medium tracking-wide text-muted-foreground uppercase">
             原始素材
           </h4>
-          <p className="text-xs leading-relaxed whitespace-pre-wrap break-words text-muted-foreground text-pretty">
+          <p className="text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere text-muted-foreground text-pretty">
             {rawInput}
           </p>
         </section>
@@ -528,7 +511,7 @@ function AssetViewBody({ asset }: { asset: AssetDto }) {
         >
           {hasRaw ? "提炼结果" : "内容"}
         </h4>
-        <p className="text-sm leading-relaxed whitespace-pre-wrap break-words text-foreground/90 text-pretty">
+        <p className="text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere text-foreground/90 text-pretty">
           {asset.content}
         </p>
       </section>

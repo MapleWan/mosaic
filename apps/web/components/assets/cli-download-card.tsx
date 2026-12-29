@@ -21,7 +21,7 @@ function formatBytes(bytes: number): string {
 }
 
 /**
- * CLI 离线安装包下载卡片（/assets/tokens 页顶部）。
+ * CLI 离线安装包下载卡片（/assets/tokens 页）。
  *
  * 离线包由 `pnpm build:cli:offline` 同步到 apps/web/public/downloads/，
  * 清单 cli-release.json 决定是否展示下载入口；未生成时给出禁用态提示。
@@ -118,7 +118,7 @@ export function CliDownloadCard({ release }: CliDownloadCardProps) {
             </li>
             <li className="space-y-1.5">
               <p className="text-xs text-muted-foreground">
-                3. 录入访问令牌登录（先在下方创建 PAT）：
+                3. 录入访问令牌登录（先在上方创建令牌）：
               </p>
               <div className="flex flex-wrap items-center gap-2 rounded-[var(--radius-md)] border border-border/60 bg-background/70 px-3 py-2">
                 <code className="min-w-0 flex-1 overflow-x-auto font-mono text-xs whitespace-nowrap">

@@ -1,126 +1,135 @@
 "use client";
 
-import type { ReactNode } from "react";
-import { BrainIcon, CheckCircle2Icon, InboxIcon, ScrollTextIcon, WrenchIcon } from "lucide-react";
+import * as React from "react";
+import Link from "next/link";
+import {
+  BrainIcon,
+  ChartPieIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  ScrollTextIcon,
+  WrenchIcon,
+} from "lucide-react";
+import type { AssetStatsDto } from "@maple/shared";
 
 import { formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import type { AssetStatsDto } from "@maple/shared";
+import { assetListHref } from "./asset-query";
 
-type AssetStatsProps = {
-  stats: AssetStatsDto;
-};
+const ACTIVE_LINKS = [
+  { section: "memory", label: "记忆", key: "activeMemories", icon: BrainIcon, color: "bg-primary/10 text-primary" },
+  { section: "rule", label: "规则", key: "activeRules", icon: ScrollTextIcon, color: "bg-chart-3/12 text-chart-3" },
+  { section: "skill", label: "技能", key: "activeSkills", icon: WrenchIcon, color: "bg-chart-4/12 text-chart-4" },
+] as const;
 
-function StatCell({
-  icon,
-  label,
-  value,
-  hint,
-  tone = "default",
-}: {
-  icon: ReactNode;
-  label: string;
-  value: string;
-  hint?: string;
-  tone?: "default" | "accent";
-}) {
-  return (
-    <div className="flex items-start gap-3">
-      <span
-        aria-hidden
-        className={cn(
-          "grid size-9 shrink-0 place-items-center rounded-[var(--radius-md)]",
-          tone === "accent" ? "bg-primary/12 text-primary" : "bg-accent text-accent-foreground",
-        )}
-      >
-        {icon}
-      </span>
-      <div className="min-w-0">
-        <p className="font-serif text-xl leading-none font-semibold tracking-tight tabular-nums">
-          {value}
-        </p>
-        <p className="mt-1 text-xs font-medium text-foreground/80">{label}</p>
-        {hint ? <p className="mt-0.5 text-[0.7rem] text-muted-foreground">{hint}</p> : null}
-      </div>
-    </div>
-  );
-}
-
-/**
- * 资产统计摘要：确认率独占一行 + 各类生效资产计数 + 待审数。
- *
- * 确认率用一条通栏进度条把「已确认 / 总捕获」的比例可视化（自占一整行，
- * 避免与 4 个计数格挤在同一栅格里导致最后一个计数格孤行）；
- * 其余为等宽计数格。数据由服务端页面传入（getStats），本组件只负责展示，不自行取数。
- */
-export function AssetStats({ stats }: AssetStatsProps) {
-  const rate = Number.isFinite(stats.confirmRate)
-    ? Math.max(0, Math.min(1, stats.confirmRate))
-    : 0;
+export function AssetStats({ stats }: { stats: AssetStatsDto }) {
+  const [expanded, setExpanded] = React.useState(false);
+  const panelId = React.useId();
+  const rate = Number.isFinite(stats.confirmRate) ? Math.max(0, Math.min(1, stats.confirmRate)) : 0;
   const percent = Math.round(rate * 100);
+  const counts = [
+    { label: "已确认", value: stats.totalConfirmed, color: "text-primary" },
+    { label: "待确认", value: stats.pendingCount, color: "text-amber-500" },
+    { label: "已归档", value: stats.totalDiscarded, color: "text-muted-foreground/45" },
+  ];
+  const stale = stats.totalCaptured - stats.totalConfirmed - stats.pendingCount - stats.totalDiscarded;
+  if (stale > 0) counts.push({ label: "已过期", value: stale, color: "text-destructive" });
 
   return (
-    <section aria-label="资产统计" className="glass-panel p-5 sm:p-6">
-      {/* 确认率：独占一行 ——— 标题 + 大号百分比 + 计数明细 + 通栏进度条 */}
-      <div>
-        <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
-          <div className="min-w-0">
-            <p className="text-xs font-medium text-muted-foreground">收件箱确认率</p>
-            <p className="mt-1.5 font-serif text-[2rem] leading-none font-semibold tracking-tight tabular-nums">
-              {percent}
-              <span className="ml-0.5 font-sans text-base font-medium text-muted-foreground">%</span>
-            </p>
+    <aside aria-label="资产统计" className="glass-panel min-w-0 lg:sticky lg:top-22 lg:order-last">
+      <button
+        type="button"
+        aria-expanded={expanded}
+        aria-controls={panelId}
+        onClick={() => setExpanded(!expanded)}
+        className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-4 py-3 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring lg:hidden"
+      >
+        <ChartPieIcon className="size-4 text-primary" aria-hidden />
+        资产概览
+        <span className="ml-auto text-xs font-normal text-muted-foreground tabular-nums">
+          确认率 {percent}%
+        </span>
+        <ChevronDownIcon className={cn("size-4 transition-transform", expanded && "rotate-180")} aria-hidden />
+      </button>
+
+      <div id={panelId} className={cn("px-5 pb-4 lg:block lg:pt-5", !expanded && "hidden")}>
+        <div className="hidden items-center justify-between lg:flex">
+          <h2 className="font-semibold">资产概览</h2>
+          <span className="text-xs text-muted-foreground">共 {formatNumber(stats.totalCaptured)} 条</span>
+        </div>
+        <div className="grid gap-x-8 sm:grid-cols-2 lg:block">
+          <div className="flex items-center justify-center gap-6 py-4 lg:py-6">
+            <div
+              className="relative grid size-26 shrink-0 place-items-center"
+              role="progressbar"
+              aria-label="确认率"
+              aria-valuenow={percent}
+              aria-valuemin={0}
+              aria-valuemax={100}
+            >
+              <svg viewBox="0 0 100 100" className="absolute inset-0 -rotate-90" fill="none" strokeWidth="8" aria-hidden>
+                <circle cx="50" cy="50" r="45" className="stroke-primary/10" />
+                {counts.map(({ label, value, color }, index) => {
+                  if (!value || !stats.totalCaptured) return null;
+                  const offset = counts.slice(0, index).reduce((sum, item) => sum + item.value, 0);
+                  return (
+                    <circle
+                      key={label}
+                      cx="50"
+                      cy="50"
+                      r="45"
+                      pathLength={stats.totalCaptured}
+                      stroke="currentColor"
+                      strokeDasharray={`${value} ${stats.totalCaptured}`}
+                      strokeDashoffset={-offset}
+                      className={color}
+                    />
+                  );
+                })}
+              </svg>
+              <div className="text-center">
+                <p className="text-[1.45rem] leading-tight font-semibold tracking-tight tabular-nums">
+                  {percent}<span className="text-sm">%</span>
+                </p>
+                <p className="mt-0.5 text-xs text-muted-foreground">确认率</p>
+              </div>
+            </div>
+            <dl className="min-w-0 flex-1 space-y-3 text-[0.8125rem]">
+              {counts.map(({ label, value, color }) => (
+                <div key={label} className="flex items-center justify-between gap-1">
+                  <dt className="flex items-center gap-2 text-muted-foreground">
+                    <span className={cn("size-2 rounded-full bg-current", color)} aria-hidden />
+                    {label}
+                  </dt>
+                  <dd className="font-medium tabular-nums">{formatNumber(value)}</dd>
+                </div>
+              ))}
+              <div className="flex justify-between text-muted-foreground lg:hidden">
+                <dt>合计</dt>
+                <dd className="tabular-nums">{formatNumber(stats.totalCaptured)}</dd>
+              </div>
+            </dl>
           </div>
-          <p className="text-xs text-muted-foreground tabular-nums">
-            已确认 {formatNumber(stats.totalConfirmed)} · 丢弃 {formatNumber(stats.totalDiscarded)} ·
-            共捕获 {formatNumber(stats.totalCaptured)}
-          </p>
-        </div>
-        <div
-          className="mt-4 h-2 w-full overflow-hidden rounded-full bg-foreground/8"
-          role="progressbar"
-          aria-valuenow={percent}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-label="收件箱确认率"
-        >
-          <div
-            className="h-full rounded-full bg-primary transition-[width] duration-500 ease-out"
-            style={{ width: `${percent}%` }}
-          />
+
+          <div className="border-t border-border/70 pt-4 sm:border-t-0 sm:pt-2 lg:border-t lg:pt-5">
+            <h3 className="mb-2 text-sm font-medium">生效资产</h3>
+            {ACTIVE_LINKS.map(({ section, label, key, icon: Icon, color }) => (
+              <Link
+                key={section}
+                href={assetListHref(section, { status: "active" })}
+                className="group -mx-2 flex items-center gap-2.5 rounded-lg p-2 text-sm transition-colors outline-none hover:bg-primary/5 focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <span className={cn("grid size-8 place-items-center rounded-lg", color)}>
+                  <Icon aria-hidden className="size-4" />
+                </span>
+                {label}
+                <span className="ml-auto font-medium tabular-nums">{formatNumber(stats[key])}</span>
+                <ChevronRightIcon className="size-4 text-muted-foreground/70 transition-transform group-hover:translate-x-0.5 group-hover:text-primary" aria-hidden />
+              </Link>
+            ))}
+          </div>
         </div>
       </div>
-
-      {/* 计数格：待审 + 三类生效资产，等宽四格（窄屏两格一行） */}
-      <div className="mt-5 grid grid-cols-2 gap-x-6 gap-y-5 border-t border-border/60 pt-5 sm:grid-cols-4">
-        <StatCell
-          icon={<InboxIcon className="size-4" />}
-          label="待审记忆"
-          value={formatNumber(stats.pendingCount)}
-          hint="收件箱待处理"
-          tone={stats.pendingCount > 0 ? "accent" : "default"}
-        />
-        <StatCell
-          icon={<BrainIcon className="size-4" />}
-          label="生效记忆"
-          value={formatNumber(stats.activeMemories)}
-        />
-        <StatCell
-          icon={<ScrollTextIcon className="size-4" />}
-          label="生效规则"
-          value={formatNumber(stats.activeRules)}
-        />
-        <StatCell
-          icon={<WrenchIcon className="size-4" />}
-          label="生效技能"
-          value={formatNumber(stats.activeSkills)}
-        />
-      </div>
-
-      <p className="mt-5 flex items-center gap-1.5 border-t border-border/60 pt-4 text-xs text-muted-foreground">
-        <CheckCircle2Icon className="size-3.5 shrink-0" aria-hidden />
-        在收件箱确认或丢弃 agent 捕获的记忆，生效资产会通过 mosaic CLI 同步给你的编码助手。
-      </p>
-    </section>
+    </aside>
   );
 }

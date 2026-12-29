@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 
 import { AssetsHeader } from "@/components/assets/assets-header";
-import { AssetsNav } from "@/components/assets/assets-nav";
 import { CliDownloadCard } from "@/components/assets/cli-download-card";
 import { CliSkillDownloadCard } from "@/components/assets/cli-skill-download-card";
 import { PatManager } from "@/components/assets/pat-manager";
@@ -47,19 +46,12 @@ export default async function AssetsTokensPage() {
 
   return (
     <>
-      <AssetsHeader
-        title="访问令牌"
-        description="下载 mosaic CLI 离线安装包与配套使用技能包，并管理供 CLI 调用资产接口的个人访问令牌（msc_ 前缀）。令牌明文仅在创建时展示一次，请妥善保管。"
-      />
-
-      <div className="mb-6">
-        <AssetsNav />
-      </div>
+      <AssetsHeader description="管理个人访问令牌，下载 mosaic CLI 和配套技能包。" />
 
       <div className="space-y-6">
+        <PatManager initialTokens={result.data} />
         <CliDownloadCard release={release} />
         <CliSkillDownloadCard release={skillRelease} />
-        <PatManager initialTokens={result.data} />
       </div>
     </>
   );

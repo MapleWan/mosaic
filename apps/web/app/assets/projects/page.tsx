@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 
 import { AssetsHeader } from "@/components/assets/assets-header";
-import { AssetsNav } from "@/components/assets/assets-nav";
 import { ProjectAnchorManager } from "@/components/assets/project-anchor-manager";
 import { PageError } from "@/components/layout/page-error";
 import { requireUser } from "@/lib/api/admin";
@@ -42,14 +41,7 @@ export default async function AssetsProjectsPage() {
 
   return (
     <>
-      <AssetsHeader
-        title="项目锚点"
-        description="项目锚点按 fingerprint 关联项目级记忆。同一项目在不同机器上可能产生多个锚点，这里可以改名并合并去重，被合并锚点下的资产会归入保留的目标。"
-      />
-
-      <div className="mb-6">
-        <AssetsNav />
-      </div>
+      <AssetsHeader description="为项目锚点改名或合并重复锚点，统一管理项目下的资产。" />
 
       <ProjectAnchorManager initialAnchors={result.data} />
     </>

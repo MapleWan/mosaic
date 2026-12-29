@@ -2680,6 +2680,18 @@ html.dark .skill-code-highlight span {
   animation: motion-panel-swap-in var(--motion-standard) var(--ease-maple) backwards;
 }
 
+/* 资产列表左侧是多选框，手柄默认贴边，用户拖动后保留自定位置。 */
+@media (max-width: 767px) {
+  body:has(.assets-workspace) .mobile-nav-dock-handle:not([style]) {
+    left: -0.75rem;
+    padding-left: 0.5rem;
+  }
+
+  body:has(.assets-workspace) .mobile-nav-dock-handle[aria-hidden="true"] {
+    visibility: hidden;
+  }
+}
+
 /* 8.6 品牌角标：首屏逐块拼合，一次性不循环（backwards 填充，结束后回普通样式，不锁 hover 位移） */
 @keyframes mosaic-mark-pop {
   from {
