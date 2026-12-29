@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   AlertCircleIcon,
   ArrowDownIcon,
@@ -144,6 +145,7 @@ type SpaceManagerProps = {
  * - 文章数使用服务端返回的已发布可见文章数。
  */
 export function SpaceManager({ initialSpaces }: SpaceManagerProps) {
+  const router = useRouter();
   const id = React.useId();
   const nameInputRef = React.useRef<HTMLInputElement>(null);
 
@@ -198,6 +200,8 @@ export function SpaceManager({ initialSpaces }: SpaceManagerProps) {
         visibility: createForm.visibility,
       });
       setSpaces((prev) => [...prev, created]);
+      // 顶栏和移动端导航的空间列表由根布局读取，局部状态更新后还需刷新布局。
+      router.refresh();
       setCreateForm(EMPTY_CREATE);
       setShowCreate(false);
       toast.success(`空间「${created.name}」已创建`, {
@@ -244,6 +248,7 @@ export function SpaceManager({ initialSpaces }: SpaceManagerProps) {
         visibility: editForm.visibility,
       });
       setSpaces((prev) => prev.map((item) => (item.id === saved.id ? saved : item)));
+      router.refresh();
       setEditTarget(null);
       toast.success("空间已更新");
     } catch (err) {
@@ -261,6 +266,7 @@ export function SpaceManager({ initialSpaces }: SpaceManagerProps) {
     try {
       await deleteSpace(deleteTarget.id);
       setSpaces((prev) => prev.filter((item) => item.id !== deleteTarget.id));
+      router.refresh();
       toast.success(`空间「${deleteTarget.name}」已删除`);
       setDeleteTarget(null);
     } catch (err) {
@@ -283,6 +289,7 @@ export function SpaceManager({ initialSpaces }: SpaceManagerProps) {
 
     try {
       await reorderSpaces(next.map((space) => space.id));
+      router.refresh();
     } catch (err) {
       setSpaces(previous);
       toast.error(toErrorMessage(err, "排序失败，已恢复原顺序"));
