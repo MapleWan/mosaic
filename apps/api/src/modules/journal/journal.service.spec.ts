@@ -70,3 +70,41 @@ describe('JournalService.createTodos', () => {
     expect(data[1]).toMatchObject({ text: '晨会', done: false, doneAt: null, sortOrder: 1 });
   });
 });
+
+describe('JournalService.claimAutoOpen', () => {
+  it('按用户本地日期原子更新，仅首次命中时打开', async () => {
+    const updateMany = vi.fn().mockResolvedValueOnce({ count: 1 }).mockResolvedValue({ count: 0 });
+    const service = new JournalService(
+      { user: { updateMany } } as unknown as PrismaService,
+      {} as KnowledgeIndexService,
+    );
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-29T07:59:00Z'));
+      expect(await service.claimAutoOpen(OWNER, 'America/Los_Angeles')).toEqual({ open: true });
+      const day = new Date('2026-12-28T00:00:00Z');
+      expect(updateMany).toHaveBeenCalledWith({
+        where: {
+          id: OWNER.user!.id,
+          journalAutoOpen: true,
+          OR: [{ journalOpenedOn: null }, { journalOpenedOn: { lt: day } }],
+        },
+        data: { journalOpenedOn: day },
+      });
+      expect(await service.claimAutoOpen(OWNER, 'America/Los_Angeles')).toEqual({ open: false });
+      vi.setSystemTime(new Date('2026-12-29T08:00:00Z'));
+      updateMany.mockResolvedValueOnce({ count: 1 });
+      expect(await service.claimAutoOpen(OWNER, 'America/Los_Angeles')).toEqual({ open: true });
+      expect(updateMany.mock.lastCall?.[0].data.journalOpenedOn).toEqual(
+        new Date('2026-12-29T00:00:00Z'),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('无效时区不消耗当天机会', async () => {
+    const service = new JournalService({} as PrismaService, {} as KnowledgeIndexService);
+    await expect(service.claimAutoOpen(OWNER, 'invalid')).rejects.toThrow('无效的时区');
+  });
+});

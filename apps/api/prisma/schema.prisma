@@ -139,6 +139,9 @@ model User {
   /// 默认空间：首页视图选 space 时打开它；空间被删除则自动置空
   defaultSpaceId String? @map("default_space_id")
   defaultSpace   Space?  @relation("UserDefaultSpace", fields: [defaultSpaceId], references: [id], onDelete: SetNull)
+  /// 每日记录自动打开偏好与上次打开的用户本地日期
+  journalAutoOpen Boolean   @default(true) @map("journal_auto_open")
+  journalOpenedOn DateTime? @db.Date @map("journal_opened_on")
   /// 首页默认打开的页面
   homeView       HomeView @default(site) @map("home_view")
 

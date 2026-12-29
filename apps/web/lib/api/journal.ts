@@ -47,6 +47,14 @@ async function csrfHeaders(): Promise<Record<string, string>> {
   return token ? { [CSRF_HEADER]: token } : {};
 }
 
+export async function claimJournalAutoOpen() {
+  return api.post<{ open: boolean }>(
+    "/journal/auto-open",
+    { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone },
+    { headers: await csrfHeaders() },
+  );
+}
+
 /** 保存当日正文（允许空串表示清空） */
 export async function saveDay(day: string, input: SaveDayInput): Promise<DailyEntryDto> {
   const headers = await csrfHeaders();

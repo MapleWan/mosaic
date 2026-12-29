@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { Metadata } from "next";
 
+import { JournalAutoOpen } from "@/components/journal/journal-auto-open";
 import { BackToTop } from "@/components/layout/back-to-top";
 import { ArticleScrollReset } from "@/components/layout/article-scroll-reset";
 import { NavProgressProvider, TopProgressBar } from "@/components/layout/nav-progress";
@@ -93,6 +94,9 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
                 agentsEnabled={agentsEnabled}
               />
               <main id="main" className="flex-1">
+                {viewer.user && !viewer.user.mustChangePassword && (
+                  <JournalAutoOpen key={viewer.user.id} />
+                )}
                 {children}
               </main>
               <ArticleScrollReset />

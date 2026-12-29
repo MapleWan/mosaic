@@ -64,6 +64,31 @@ export class JournalService {
     private readonly knowledgeIndex: KnowledgeIndexService,
   ) {}
 
+  async claimAutoOpen(viewer: Viewer, timeZone: unknown): Promise<{ open: boolean }> {
+    if (typeof timeZone !== 'string' || !timeZone || timeZone.length > 100) {
+      throw new BadRequestException('无效的时区');
+    }
+    let day: string;
+    try {
+      day = todayInZone(new Date(), timeZone);
+    } catch {
+      throw new BadRequestException('无效的时区');
+    }
+
+    // 同一次条件更新完成判断和标记，多端同时进入时只有一个请求能更新成功。
+    // 日期只向前推进，避免设备间时区不同导致日期来回切换。
+    const today = this.requireDay(day);
+    const { count } = await this.prisma.user.updateMany({
+      where: {
+        id: this.userId(viewer),
+        journalAutoOpen: true,
+        OR: [{ journalOpenedOn: null }, { journalOpenedOn: { lt: today } }],
+      },
+      data: { journalOpenedOn: today },
+    });
+    return { open: count === 1 };
+  }
+
   async getToday(viewer: Viewer): Promise<JournalTodayDto> {
     const userId = this.userId(viewer);
     const today = todayInZone(new Date());

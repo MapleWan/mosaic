@@ -24,6 +24,7 @@ const PROFILE_SELECT = {
   socialLinks: true,
   defaultSpaceId: true,
   homeView: true,
+  journalAutoOpen: true,
   defaultSpace: { select: { id: true, slug: true, name: true } },
 } as const;
 
@@ -99,6 +100,9 @@ export class ProfileService {
         data.defaultSpaceId = space.id;
       }
     }
+    if (patch.journalAutoOpen !== undefined) {
+      data.journalAutoOpen = patch.journalAutoOpen;
+    }
     if (patch.homeView !== undefined) {
       data.homeView = patch.homeView;
     }
@@ -164,6 +168,7 @@ export class ProfileService {
       socialLinks: parseSocialLinks(user.socialLinks),
       defaultSpace: user.defaultSpace,
       homeView: user.homeView,
+      journalAutoOpen: user.journalAutoOpen,
     };
   }
 

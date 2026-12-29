@@ -59,6 +59,12 @@ import { JournalService } from './journal.service.js';
 export class JournalController {
   constructor(private readonly journal: JournalService) {}
 
+  @Post('auto-open')
+  @HttpCode(200)
+  autoOpen(@Body('timeZone') timeZone: unknown, @CurrentViewer() viewer: Viewer) {
+    return this.journal.claimAutoOpen(viewer, timeZone);
+  }
+
   @Get('today')
   today(@CurrentViewer() viewer: Viewer): Promise<JournalTodayDto> {
     return this.journal.getToday(viewer);

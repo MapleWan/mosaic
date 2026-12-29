@@ -51,6 +51,7 @@ type FormState = {
   socials: SocialRow[];
   defaultSpaceId: string | null;
   homeView: HomeView;
+  journalAutoOpen: boolean;
 };
 
 /** 首页默认打开的页面：与后端 HomeView 枚举一一对应 */
@@ -83,6 +84,7 @@ function toForm(profile: ProfileDto): FormState {
     })),
     defaultSpaceId: profile.defaultSpace?.id ?? null,
     homeView: profile.homeView ?? "site",
+    journalAutoOpen: profile.journalAutoOpen ?? true,
   };
 }
 
@@ -94,6 +96,7 @@ function comparable(form: FormState): string {
     avatarImageId: form.avatarImageId ?? null,
     defaultSpaceId: form.defaultSpaceId ?? null,
     homeView: form.homeView,
+    journalAutoOpen: form.journalAutoOpen,
     socials: form.socials
       .filter((row) => row.url.trim())
       .map((row) => ({ url: row.url.trim(), icon: row.icon })),
@@ -191,6 +194,7 @@ export function ProfileForm({ profile, spaces }: ProfileFormProps) {
         avatarImageId: form.avatarImageId,
         defaultSpaceId: form.defaultSpaceId,
         homeView: form.homeView,
+        journalAutoOpen: form.journalAutoOpen,
         socialLinks: form.socials
           .filter((row) => row.url.trim())
           .map((row) => ({
@@ -333,6 +337,20 @@ export function ProfileForm({ profile, spaces }: ProfileFormProps) {
               );
             })}
           </div>
+          <label className="flex cursor-pointer items-start gap-2.5 pt-3 text-sm">
+            <input
+              type="checkbox"
+              className="mt-1 size-4 accent-primary"
+              checked={form.journalAutoOpen}
+              onChange={(event) => patch({ journalAutoOpen: event.target.checked })}
+            />
+            <span>
+              每天首次进入时自动打开每日记录
+              <span className="block text-xs text-muted-foreground">
+                同一账号每天只自动打开一次。关闭后，仍可从导航栏进入每日记录。
+              </span>
+            </span>
+          </label>
           {form.homeView === "space" && !form.defaultSpaceId && (
             <p className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-300">
               <AlertCircleIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />

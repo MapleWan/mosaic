@@ -34,6 +34,7 @@ export const UpdateProfileInputSchema = z.object({
   defaultSpaceId: z.string().nullable().optional(),
   /** 首页默认打开的页面 */
   homeView: HomeViewSchema.optional(),
+  journalAutoOpen: z.boolean().optional(),
 });
 export type UpdateProfileInput = z.infer<typeof UpdateProfileInputSchema>;
 
@@ -49,6 +50,7 @@ export const ProfileDtoSchema = z.object({
   defaultSpace: DefaultSpaceSchema.nullable(),
   /** 首页默认打开的页面 */
   homeView: HomeViewSchema,
+  journalAutoOpen: z.boolean(),
 });
 export type ProfileDto = z.infer<typeof ProfileDtoSchema>;
 
@@ -59,6 +61,7 @@ export type ProfileDto = z.infer<typeof ProfileDtoSchema>;
 export const PublicProfileDtoSchema = ProfileDtoSchema.omit({
   defaultSpace: true,
   homeView: true,
+  journalAutoOpen: true,
 }).extend({
   createdAt: z.string(),
   spaces: z.array(SpaceDtoSchema),
