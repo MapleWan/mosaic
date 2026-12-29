@@ -8,6 +8,9 @@ import * as React from "react";
 import Link from "next/link";
 import {
   CalendarClockIcon,
+  FileTextIcon,
+  FolderIcon,
+  TagsIcon,
   CircleAlertIcon,
   EyeIcon,
   EyeOffIcon,
@@ -526,10 +529,13 @@ export function MetaPanel(props: MetaPanelProps) {
     : "所在空间是私密的：这篇公开文章不会出现在空间、标签、系列与搜索里，访客拿到地址也是 404。空间转为公开后会自动曝光；要现在就发给某个人，请用分享链接。";
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {/* ------------------------------- 发布 ------------------------------- */}
-      <section className="editor-surface space-y-3 p-3.5" aria-label="发布">
-        <h3 className="text-xs font-semibold tracking-wide text-muted-foreground">发布</h3>
+      <section className="rounded-xl border border-border bg-card shadow-xs space-y-3 p-4" aria-label="发布">
+        <h3 className="flex items-center gap-2 text-sm font-semibold">
+          <SendIcon className="size-4 text-primary" aria-hidden />
+          发布
+        </h3>
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge variant={isDraft ? "outline" : "secondary"} className="font-normal">
             {isDraft ? "草稿" : "已发布"}
@@ -541,7 +547,7 @@ export function MetaPanel(props: MetaPanelProps) {
           >
             {isPrivate ? "私密" : "公开"}
           </Badge>
-          <span className="ml-auto font-mono text-[0.65rem] text-muted-foreground">
+          <span className="ml-auto font-mono text-xs text-muted-foreground">
             {wordCount.toLocaleString("zh-CN")} 字
           </span>
         </div>
@@ -699,8 +705,11 @@ export function MetaPanel(props: MetaPanelProps) {
 
       {/* ----------------------------- 保存空间 ----------------------------- */}
       {spaces && spaces.length > 1 && (
-        <section className="editor-surface space-y-2 p-3.5" aria-label="保存空间">
-          <h3 className="text-xs font-semibold tracking-wide text-muted-foreground">保存空间</h3>
+        <section className="rounded-xl border border-border bg-card shadow-xs space-y-2 p-4" aria-label="保存空间">
+          <h3 className="flex items-center gap-2 text-sm font-semibold">
+          <FolderIcon className="size-4 text-primary" aria-hidden />
+          保存空间
+        </h3>
           <Select
             value={activeSpaceId ?? ""}
             disabled={busy}
@@ -726,8 +735,11 @@ export function MetaPanel(props: MetaPanelProps) {
       )}
 
       {/* ----------------------------- 文章信息 ----------------------------- */}
-      <section className="editor-surface space-y-3.5 p-3.5" aria-label="文章信息">
-        <h3 className="text-xs font-semibold tracking-wide text-muted-foreground">文章信息</h3>
+      <section className="rounded-xl border border-border bg-card shadow-xs space-y-3.5 p-4" aria-label="文章信息">
+        <h3 className="flex items-center gap-2 text-sm font-semibold">
+          <FileTextIcon className="size-4 text-primary" aria-hidden />
+          文章信息
+        </h3>
 
         <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-2">
@@ -890,8 +902,11 @@ export function MetaPanel(props: MetaPanelProps) {
       </section>
 
       {/* -------------------------- 分类与可见性 -------------------------- */}
-      <section className="editor-surface space-y-3.5 p-3.5" aria-label="分类与可见性">
-        <h3 className="text-xs font-semibold tracking-wide text-muted-foreground">分类与可见性</h3>
+      <section className="rounded-xl border border-border bg-card shadow-xs space-y-3.5 p-4" aria-label="分类与可见性">
+        <h3 className="flex items-center gap-2 text-sm font-semibold">
+          <TagsIcon className="size-4 text-primary" aria-hidden />
+          分类与可见性
+        </h3>
 
         <div className="grid grid-cols-[minmax(0,1fr)_5.5rem] gap-2">
           <div className="space-y-1.5">

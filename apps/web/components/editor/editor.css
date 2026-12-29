@@ -2,8 +2,7 @@
  * Milkdown 编辑器样式。
  *
  * 原则：
- * - 不重复发明排印：编辑器正文挂 `prose prose-maple`（与阅读页同一套），
- *   这里只补 ProseMirror 运行态（光标、选中、上传占位、代码块、表格滚动）；
+ * - 正文沿用阅读页的 `prose prose-maple`，写作时收紧行距和段距；
  * - 颜色 / 圆角 / 动效全部走 globals.css 的四态 token，不写死色值；
  * - kraft 主题下 body 字体由 --font-body 自动切成衬线，无需额外分支。
  */
@@ -11,6 +10,30 @@
 /* 编辑区融入外层“纸张”卡片：自身不再画边框/底色，边界与聚焦反馈由 paper 容器统一负责 */
 .md-editor {
   position: relative;
+}
+
+/* 回车会新建段落，需同时覆盖阅读样式给段落和列表添加的间距。 */
+.md-editor .ProseMirror,
+.md-editor .ProseMirror :where(p, li, dd),
+.md-editor-placeholder,
+.md-source-editor {
+  line-height: 1.5;
+}
+
+.md-editor .ProseMirror p {
+  margin-block: 0.375rem;
+}
+
+.md-editor .ProseMirror :where(ul, ol) {
+  margin-block: 0.5rem;
+}
+
+.md-editor .ProseMirror li {
+  margin-block: 0.125rem;
+}
+
+.md-editor .ProseMirror li > p:only-child {
+  margin-block: 0;
 }
 
 /* ProseMirror 根：容器负责书写列宽度与左右内边距，正文自身不再限宽 / 加内联 padding */
@@ -46,10 +69,9 @@
   right: 0;
   margin: 0;
   color: var(--muted-foreground);
-  opacity: 0.55;
+  opacity: 0.8;
   font-family: var(--font-body);
   font-size: 1rem;
-  line-height: 1.75;
   pointer-events: none;
   user-select: none;
 }
@@ -207,7 +229,6 @@
   caret-color: var(--primary);
   font-family: var(--font-mono);
   font-size: 0.875rem;
-  line-height: 1.75;
   outline: none;
   resize: none;
   tab-size: 2;
@@ -216,7 +237,7 @@
 
 .md-source-editor::placeholder {
   color: var(--muted-foreground);
-  opacity: 0.55;
+  opacity: 0.8;
 }
 
 .md-source-editor ::selection,
@@ -241,9 +262,20 @@
 
 /* ------------------------------ 预览容器兜底 ------------------------------ */
 
-/* 预览复用 .prose prose-maple；46rem 由外层容器控制 */
-.md-preview .prose-maple {
+/* 三种模式共用书写列宽，切换时保持正文起点一致。 */
+.editor-shell .md-editor.prose-maple,
+.editor-shell .md-preview.prose-maple {
   max-width: none;
+}
+
+.editor-shell .md-preview {
+  padding-top: 0.5rem;
+}
+
+@media (max-width: 40rem) {
+  .md-source-editor {
+    font-size: 1rem;
+  }
 }
 
 /* 预览里图片、表格与阅读页行为一致 */

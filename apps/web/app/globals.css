@@ -1381,7 +1381,7 @@ html[data-theme="kraft"] body::after {
     @apply relative flex min-h-11 flex-col items-center justify-center gap-1 rounded-t-md py-2.5 text-xs font-medium whitespace-nowrap text-muted-foreground transition-colors hover:bg-primary/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:flex-row sm:gap-2 sm:px-2.5 sm:text-sm;
   }
 
-  .section-tab:is([aria-current="page"], [aria-selected="true"]) {
+  .section-tab:is([aria-current="page"], [aria-selected="true"], [aria-pressed="true"]) {
     @apply font-semibold text-primary after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:rounded-full after:bg-primary;
   }
 
@@ -2029,6 +2029,16 @@ select[aria-hidden="true"] {
      页面整体显得「大」。这里改用 rem 为基准，让段距、标题间距与块间距更紧凑。 */
   .prose-maple > :where(p) {
     margin-block: 1rem;
+  }
+
+  /* 预览、文章详情和分享页共用阅读行距，略宽于写作时的 1.5 倍行高。 */
+  .prose-maple:where(.prose-wide, .md-preview),
+  .prose-maple:where(.prose-wide, .md-preview) :where(p, li, dd) {
+    line-height: 1.6;
+  }
+
+  .prose-maple:where(.prose-wide, .md-preview) > :where(p) {
+    margin-block: 0.5rem;
   }
 
   .prose-maple > :first-child {

@@ -1834,12 +1834,12 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
     // 实际分配到 main 的高度会差几个像素，反而把文档撑出一像素的溢出
     <div className="editor-shell min-h-[calc(100dvh-4rem)] lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
       <header className="glass-bar sticky top-16 z-30 border-b border-border/60">
-        <div className="mx-auto w-full max-w-page px-3 sm:px-5">
-          <div className="flex min-h-12 flex-wrap items-center gap-1.5 py-1">
+        <div className="mx-auto grid w-full max-w-[78rem] grid-cols-[minmax(0,1fr)_auto] items-center px-3 sm:px-5 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+          <div className="flex min-w-0 items-center gap-2 py-2">
             <Button
               type="button"
               variant="ghost"
-              size="icon-sm"
+              size="icon-lg"
               aria-label="返回空间页"
               title="返回空间页"
               onClick={goBack}
@@ -1851,15 +1851,65 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
               <p className="truncate text-sm font-medium">
                 {meta.title.trim() || (mode === "create" ? "新文章" : "未命名文章")}
               </p>
-              <p className="hidden truncate text-[0.65rem] text-muted-foreground sm:block">
+              <p className="hidden truncate text-xs text-muted-foreground lg:block">
                 {activeSpace.name} · {status === "draft" ? "草稿" : "已发布"} ·{" "}
                 {meta.visibility === "private" ? "私密" : "公开"}
               </p>
+              <p className={cn("truncate text-xs lg:hidden", saveTone)} aria-live="polite">
+                {saveLabel}
+              </p>
             </div>
+          </div>
 
+          <div className="col-span-2 row-start-2 flex items-center justify-center gap-2 border-t border-border/60 md:col-span-1 md:col-start-2 md:row-start-1 md:border-0">
+            <div
+              role="group"
+              aria-label="正文编辑模式"
+              className="section-tabs flex-1 border-b-0 sm:flex-none"
+            >
+              {BODY_MODES.map((item) => {
+                const Icon = item.icon;
+                const active = bodyMode === item.key;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    aria-pressed={active}
+                    aria-label={item.label}
+                    title={item.title}
+                    disabled={item.key === "rich" && !editorReady}
+                    className="section-tab disabled:cursor-not-allowed disabled:opacity-50 md:min-h-14"
+                    onClick={() => switchBodyMode(item.key)}
+                  >
+                    <Icon className="size-4" aria-hidden />
+                    {item.label}
+                  </button>
+                );
+              })}
+            </div>
+            <span aria-hidden className="h-5 w-px bg-border" />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-lg"
+              aria-label="插入图片"
+              title="插入图片（仅 WYSIWYG 模式）"
+              className="shrink-0 text-muted-foreground"
+              disabled={!editorReady || busy || uploading || bodyMode !== "rich"}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              {uploading ? (
+                <Loader2Icon className="size-4 animate-spin" aria-hidden />
+              ) : (
+                <ImagePlusIcon aria-hidden />
+              )}
+            </Button>
+          </div>
+
+          <div className="col-start-2 row-start-1 flex items-center justify-end gap-1 md:col-start-3 lg:gap-2">
             <span
               className={cn(
-                "hidden items-center gap-1 text-[0.7rem] md:inline-flex",
+                "hidden items-center gap-1.5 pr-1 text-xs tabular-nums lg:inline-flex",
                 saveTone,
               )}
               aria-live="polite"
@@ -1872,56 +1922,10 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
               )}
               {saveLabel}
             </span>
-
             <Button
               type="button"
               variant="ghost"
-              size="icon-sm"
-              aria-label="插入图片"
-              title="插入图片（仅 WYSIWYG 模式）"
-              className="hidden sm:inline-flex"
-              disabled={!editorReady || busy || uploading || bodyMode !== "rich"}
-              onClick={() => fileInputRef.current?.click()}
-            >
-              {uploading ? (
-                <Loader2Icon className="size-4 animate-spin" aria-hidden />
-              ) : (
-                <ImagePlusIcon aria-hidden />
-              )}
-            </Button>
-
-            {/* 正文模式凹槽分段控件：富文本 / 源码 / 预览 三态互斥，窄屏只留图标 */}
-            <div
-              role="group"
-              aria-label="正文编辑模式"
-              className="glass-bar-inline flex items-center gap-0.5 p-1"
-            >
-              {BODY_MODES.map((item) => {
-                const Icon = item.icon;
-                const active = bodyMode === item.key;
-                return (
-                  <button
-                    key={item.key}
-                    type="button"
-                    aria-pressed={active}
-                    aria-label={item.label}
-                    title={item.title}
-                    data-active={active || undefined}
-                    disabled={item.key === "rich" && !editorReady}
-                    className="bar-pill !px-2 !py-1 text-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 sm:!px-2.5"
-                    onClick={() => switchBodyMode(item.key)}
-                  >
-                    <Icon className="size-3.5" aria-hidden />
-                    <span className="hidden md:inline">{item.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
+              size="icon-lg"
               aria-label="打开文章信息面板"
               title="文章信息"
               className="lg:hidden"
@@ -1933,10 +1937,10 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
             <Button
               type="button"
               variant="ghost"
-              size="icon-sm"
+              size="icon-lg"
               aria-label="立即保存"
               title="立即保存（⌘/Ctrl+S）"
-              className="hidden sm:inline-flex"
+              className="text-muted-foreground"
               disabled={busy}
               onClick={() => void saveNow()}
             >
@@ -1944,7 +1948,7 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
             </Button>
 
             {/* 主位固定给「发布 / 更新」：转为草稿属于状态降级，已下沉到右侧发布卡片并加二次确认 */}
-            <Button type="button" size="sm" disabled={busy} onClick={() => void publish()}>
+            <Button type="button" size="lg" disabled={busy} onClick={() => void publish()}>
               {pending === "publish" || pending === "create" ? (
                 <Loader2Icon className="size-3.5 animate-spin" aria-hidden />
               ) : (
@@ -1953,42 +1957,12 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
               {isPublished ? "更新" : "发布"}
             </Button>
           </div>
-
-          <div className="flex items-center gap-2 pb-2 sm:hidden">
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              disabled={!editorReady || busy || uploading || bodyMode !== "rich"}
-              onClick={() => fileInputRef.current?.click()}
-            >
-              {uploading ? (
-                <Loader2Icon className="size-3 animate-spin" aria-hidden />
-              ) : (
-                <ImagePlusIcon className="size-3" aria-hidden />
-              )}
-              插入图片
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              disabled={busy}
-              onClick={() => void saveNow()}
-            >
-              <SaveIcon className="size-3" aria-hidden />
-              保存
-            </Button>
-            <span className={cn("min-w-0 flex-1 truncate text-[0.7rem]", saveTone)}>
-              {saveLabel}
-            </span>
-          </div>
         </div>
       </header>
 
       {conflict && (
         <div role="alert" className="border-b border-destructive/30 bg-destructive/10">
-          <div className="mx-auto flex w-full max-w-page flex-wrap items-center gap-2 px-3 py-2 sm:px-5">
+          <div className="mx-auto flex w-full max-w-[78rem] flex-wrap items-center gap-2 px-3 py-2 sm:px-5">
             <CircleAlertIcon className="size-4 shrink-0 text-destructive" aria-hidden />
             <p className="min-w-0 flex-1 text-xs leading-relaxed">
               内容已在别处更新。重新载入会丢弃这里的改动；覆盖会把当前编辑写入服务端。
@@ -2024,7 +1998,7 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
       {/* 保存失败常驻警示：不因 toast 消失而丢失错误信息，随时可点重试 */}
       {saveState.phase === "error" && !conflict && (
         <div role="alert" className="border-b border-destructive/30 bg-destructive/10">
-          <div className="mx-auto flex w-full max-w-page flex-wrap items-center gap-2 px-3 py-2 sm:px-5">
+          <div className="mx-auto flex w-full max-w-[78rem] flex-wrap items-center gap-2 px-3 py-2 sm:px-5">
             <CircleAlertIcon className="size-4 shrink-0 text-destructive" aria-hidden />
             <p className="min-w-0 flex-1 text-xs leading-relaxed">
               {saveState.message ?? "保存失败"}
@@ -2045,11 +2019,11 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
 
       {/* 行高 = 视口剩余：min-h-0 让「纸」保持视口高度（正文在纸内滚动），
           右卡也各自内部滚动，于是整页文档不再溢出，外层滚动条彻底不出现 */}
-      <div className="mx-auto flex w-full max-w-page items-start gap-6 px-3 sm:px-5 lg:min-h-0 lg:flex-1 lg:items-stretch">
+      <div className="mx-auto flex w-full max-w-[78rem] items-start gap-5 px-3 sm:px-5 lg:min-h-0 lg:flex-1 lg:items-stretch">
         <main className="mx-auto w-full min-w-0 max-w-[54rem] flex-1 lg:flex lg:min-h-0 lg:flex-col">
-          <div className="pb-10 pt-6 sm:pt-8 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col lg:pb-0">
+          <div className="pb-10 pt-4 sm:pt-5 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col lg:pb-5">
             {/* 一张连续的“纸”：标题与正文同处一个书写面，避免标题浮在纸外、正文单独成框的割裂感 */}
-            <div className="editor-surface px-5 py-6 transition-colors duration-[var(--motion-standard)] ease-[var(--ease-maple)] focus-within:border-primary/40 sm:px-8 sm:py-8 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
+            <div className="rounded-xl border border-border bg-card px-5 py-6 shadow-sm transition-colors focus-within:border-primary/40 sm:px-10 sm:py-8 xl:px-14 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
               <label htmlFor="post-title-input" className="sr-only">
                 文章标题
               </label>
@@ -2061,28 +2035,28 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
                 placeholder="无标题文章"
                 aria-invalid={fieldErrors.title ? true : undefined}
                 onChange={(event) => handleMetaChange({ title: event.target.value })}
-                className="w-full resize-none border-0 bg-transparent p-0 font-serif text-[1.75rem] leading-tight font-semibold tracking-tight outline-none [field-sizing:content] placeholder:text-muted-foreground/45 aria-invalid:text-destructive sm:text-[2.25rem]"
+                className="block lg:max-h-[22dvh] w-full shrink-0 resize-none border-0 bg-transparent p-0 font-serif text-[1.75rem] leading-tight font-semibold tracking-tight outline-none [field-sizing:content] caret-primary placeholder:text-muted-foreground/65 aria-invalid:text-destructive sm:text-[2.25rem]"
               />
               {fieldErrors.title && (
                 <p className="mt-1 text-xs text-destructive" role="alert">
                   {fieldErrors.title}
                 </p>
               )}
-              <p className="mt-1 text-[0.7rem] text-muted-foreground sm:hidden">
+              <p className="mt-2 text-xs text-muted-foreground lg:hidden">
                 {status === "draft" ? "草稿" : "已发布"} ·{" "}
                 {meta.visibility === "private" ? "私密" : "公开"} · {wordCount} 字
               </p>
 
-              {/* 标题区与正文区只留一条两端渐隐的细线：给出层次，又不断开同一张纸 */}
+              {/* 标题与正文共用书写面 */}
               <div
                 aria-hidden
-                className="mt-4 h-px bg-gradient-to-r from-transparent via-border to-transparent"
+                className="mt-5 h-px shrink-0 bg-border/70"
               />
 
               {/* lg 起正文在纸内部滚动（三种模式共用这一个滚动容器）；
                   短稿时点击编辑器下方的空白区也能聚焦 */}
               <div
-                className="mt-4 lg:min-h-0 lg:flex-1 lg:overflow-y-auto"
+                className="mt-3 min-w-0 lg:min-h-0 lg:flex-1 lg:overflow-y-auto"
                 onClick={(event) => {
                   if (event.target === event.currentTarget && bodyMode === "rich") {
                     editorApiRef.current?.focus();
@@ -2125,7 +2099,7 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
             overflow-x-clip：overflow-y:auto 会把 overflow-x 从 visible 算成 auto，
             用 clip 避免多出一条横向滚动条。 */}
         <aside className="hidden w-80 shrink-0 lg:block lg:min-h-0 lg:overflow-y-auto lg:overflow-x-clip lg:pr-2">
-          <div className="py-4">
+          <div className="py-5">
             <MetaPanel idPrefix="desktop" {...metaPanelProps} />
           </div>
         </aside>
