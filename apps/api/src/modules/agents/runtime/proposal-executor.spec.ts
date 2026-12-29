@@ -206,6 +206,7 @@ function createHarness(seed: Array<Partial<FakeProposal>> = []) {
     {} as unknown as NotesService,
     {} as unknown as SeriesService,
     {} as unknown as KnowledgeSearchService,
+    {} as unknown as PrismaService,
   );
   const executor = new ProposalExecutor(
     { agentProposal } as unknown as PrismaService,

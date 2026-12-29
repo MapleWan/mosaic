@@ -115,6 +115,7 @@ model User {
   usedInvitations Invitation[]
   dailyEntries   DailyEntry[]
   weeklyReviews  WeeklyReview[]
+  growthRecords  GrowthRecord[]
   reviewActions  ReviewAction[]
   todoItems      TodoItem[]
   dailyTemplates DailyTemplate[]
@@ -1053,4 +1054,18 @@ model AssetRevision {
   @@unique([assetId, version])
   @@index([assetId, version(sort: Desc)])
   @@map("asset_revisions")
+}
+
+/// 私密成长档案。data 由 GrowthDataSchema 区分经验、目标与决策，版本号用于并发编辑保护。
+model GrowthRecord {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  data      Json
+  version   Int      @default(1)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, updatedAt])
+  @@map("growth_records")
 }

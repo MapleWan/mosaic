@@ -101,6 +101,7 @@ export type AgentProposalCandidate = {
  */
 export type AgentToolServices = {
   journal: {
+    planning?(): Promise<import('../reviews/planning.js').PlanningContext>;
     getToday(viewer: Viewer): Promise<JournalTodayDto>;
     /** 某一天的历史记录（正文 + 待办） */
     getDay(day: string, viewer: Viewer): Promise<JournalDayDto>;

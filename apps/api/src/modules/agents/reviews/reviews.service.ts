@@ -3,6 +3,7 @@ import {
   ReviewReportSchema,
   type AdoptReviewAction,
   type ReviewAction,
+  type TrendQuery, type Trends,
   type Viewer,
   type WeeklyReviewDto,
 } from '@maple/shared';
@@ -15,6 +16,9 @@ import { requireUserId } from '../runtime/agent-context.js';
 import { AgentRunner } from '../runtime/agent-runner.js';
 import { analysisTask } from './review-analysis.js';
 import { buildFacts, localReport, reviewPeriod, type Period } from './review-facts.js';
+
+import { aggregate, trendPeriod, trendTask } from './trends.js';
+import { planningContext } from './planning.js';
 
 @Injectable()
 export class ReviewsService {
@@ -77,6 +81,39 @@ export class ReviewsService {
     return { facts, previousActions };
   }
 
+  async trends(viewer: Viewer, query: TrendQuery): Promise<Trends> {
+    const userId = requireUserId(viewer);
+    const period = trendPeriod(query);
+    const day = { gte: parseDay(period.from)!, lte: parseDay(period.end)! };
+    // 日志只取是否有正文，避免把最多 168 天的长文全部传到应用层。
+    const [days, actions, reports, ai] = await Promise.all([
+      this.prisma.$queryRaw<Parameters<typeof aggregate>[1]>`
+        SELECT e.day, e.checked_in AS "checkedIn", e.content_md ~ '[^[:space:]]' AS "hasLog",
+          COALESCE(jsonb_agg(jsonb_build_object('text', t.text, 'done', t.done) ORDER BY t.id)
+            FILTER (WHERE t.id IS NOT NULL), '[]'::jsonb) AS todos
+        FROM daily_entries e LEFT JOIN todo_items t ON t.entry_id = e.id AND t.user_id = e.user_id
+        WHERE e.user_id = ${userId} AND e.day BETWEEN ${day.gte}::date AND ${day.lte}::date
+        GROUP BY e.id ORDER BY e.day`,
+      this.prisma.reviewAction.findMany({
+        where: { userId, day }, select: { day: true, todo: { select: { done: true } } },
+      }),
+      this.prisma.weeklyReview.findMany({
+        where: { userId, weekStart: { ...day, gte: parseDay(period.start)! } },
+        select: { weekStart: true, report: true },
+      }),
+      this.availability(userId),
+    ]);
+    return aggregate(period, days, actions, new Map(reports.map((row) =>
+      [dayKey(row.weekStart), ReviewReportSchema.parse(row.report).summary.slice(0, 260)])), ai);
+  }
+
+  async analyzeTrends(viewer: Viewer, query: TrendQuery) {
+    const userId = requireUserId(viewer);
+    const trends = await this.trends(viewer, query);
+    const planning = await planningContext(this.prisma, userId);
+    return this.runner.analyze(userId, trendTask(trends, planning));
+  }
+
   async read(viewer: Viewer, day?: string): Promise<WeeklyReviewDto> {
     const userId = requireUserId(viewer);
     const period = reviewPeriod(day);
@@ -103,7 +140,7 @@ export class ReviewsService {
     const period = this.requireMonday(weekStart);
     const { facts } = await this.facts(userId, period);
     if (!facts.sources.length) throw new BadRequestException('这周还没有可用于复盘的记录');
-    const report = await this.runner.analyze(userId, analysisTask(facts));
+    const report = await this.runner.analyze(userId, analysisTask(facts, await planningContext(this.prisma, userId)));
     const key = { userId, weekStart: period.days.gte };
     const data = { report, sourceVersion: facts.version, generatedAt: new Date() };
     await this.prisma.weeklyReview.upsert({

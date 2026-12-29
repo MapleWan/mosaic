@@ -1,5 +1,7 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ErrorCode, type Viewer } from '@maple/shared';
+import { PrismaService } from '../../../common/prisma/prisma.service.js';
+import { planningContext } from '../reviews/planning.js';
 import { JournalService } from '../../journal/journal.service.js';
 import { KnowledgeSearchService } from '../../knowledge/knowledge-search.service.js';
 import { NotesService } from '../../notes/notes.service.js';
@@ -41,6 +43,7 @@ export class AgentContextFactory {
     private readonly notes: NotesService,
     private readonly series: SeriesService,
     private readonly knowledge: KnowledgeSearchService,
+    private readonly prisma: PrismaService,
   ) {}
 
   create(params: {
@@ -60,6 +63,7 @@ export class AgentContextFactory {
       // 领域服务按结构性接口收窄：工具只能碰到这里列出的方法，拿不到整个 JournalService
       services: {
         journal: {
+          planning: () => planningContext(this.prisma, userId),
           getToday: (viewer: Viewer) => this.journal.getToday(viewer),
           getDay: (day: string, viewer: Viewer) => this.journal.getDay(day, viewer),
           getTimeline: (query, viewer: Viewer) => this.journal.getTimeline(query, viewer),

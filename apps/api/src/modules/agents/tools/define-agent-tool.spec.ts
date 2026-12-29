@@ -142,6 +142,20 @@ describe('defineAgentTool', () => {
 });
 
 describe('createLangChainTool', () => {
+  it('普通查询不读个人规划，只有每日记录管家明确请求时才提供', async () => {
+    const ctx = makeContext();
+    const planning = vi.fn().mockResolvedValue({ memories: ['早上优先写作'], goals: [] });
+    ctx.services.journal.planning = planning;
+    const tool = registered('journal.getToday');
+    await invoke(tool, ctx, { includePlanning: true });
+    ctx.agentKey = 'journal-keeper';
+    await invoke(tool, ctx);
+    expect(planning).not.toHaveBeenCalled();
+    const { result } = await invoke(tool, ctx, { includePlanning: true });
+    expect(planning).toHaveBeenCalledTimes(1);
+    expect(result.data.planning.memories).toEqual(['早上优先写作']);
+  });
+
   it('入参 schema 里不含任何归属字段', () => {
     const json = z.toJSONSchema(registered('journal.getToday').schema) as {
       properties?: Record<string, unknown>;

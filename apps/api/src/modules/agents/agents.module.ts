@@ -13,6 +13,7 @@ import { AgentsEnabledGuard } from './agents-enabled.guard.js';
 import { AgentsService } from './agents.service.js';
 import { MentionSuggestService } from './mention-suggest.service.js';
 import { ReviewsController } from './reviews/reviews.controller.js';
+import { GrowthService } from './reviews/growth.service.js';
 import { ReviewsService } from './reviews/reviews.service.js';
 import { AgentContextFactory } from './runtime/agent-context.js';
 import { AgentRunner } from './runtime/agent-runner.js';
@@ -50,6 +51,7 @@ import { ProposalExecutor } from './runtime/proposal-executor.js';
   providers: [
     AgentsService,
     ReviewsService,
+    GrowthService,
     AgentsEnabledGuard,
     AgentRunner,
     AuditService,

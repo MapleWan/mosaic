@@ -16,12 +16,13 @@ import { toErrorMessage } from "@/lib/api/client";
 import { adoptReviewAction, deleteReview, generateReview, updateTodo } from "@/lib/api/journal";
 import { formatDateTime } from "@/lib/format";
 import { formatDayShort, shiftDay } from "./journal-day";
+import { Remember } from "./growth-editor";
 import { ReviewActions } from "./review-actions";
 import { ReviewOverview } from "./review-overview";
 
 const SOURCE_NAMES = { log: "日志", todos: "待办", note: "便笺", post: "文章", checkin: "打卡" };
 
-function Insights({ report }: { report: ReviewReport }) {
+function Insights({ report, weekStart }: { report: ReviewReport; weekStart: string }) {
   return (
     <div className="space-y-5">
       <p className="text-[0.95rem] leading-7 whitespace-pre-line wrap-anywhere">{report.summary}</p>
@@ -47,6 +48,7 @@ function Insights({ report }: { report: ReviewReport }) {
               ))}
             </div>
           </details>
+          <Remember title={title} body={detail} source="week" weeks={[weekStart]} />
         </section>
       ))}
     </div>
@@ -74,7 +76,7 @@ function ReviewDialog({ remove, saved, busy, confirm }: {
           <AlertDialogTitle>{action}？</AlertDialogTitle>
           <AlertDialogDescription>
             {remove ? "删除这周保存的 AI 总结和引用摘录，恢复到基础回顾。原始记录和已采纳的待办都会保留。" :
-              "将本周统计、日志与待办摘录、便笺摘录、文章标题和上周回访情况发送给你设置的默认对话模型。"}
+              "将本周统计、日志与待办摘录、便笺摘录、文章标题、上周回访情况及已授权的成长记忆和目标发送给你设置的默认对话模型。"}
             {!remove && (saved ? "生成成功后替换旧报告，已采纳的待办不变。" : "报告和引用摘录会保存到你的私人复盘中。")}
           </AlertDialogDescription>
         </AlertDialogHeader>
@@ -142,7 +144,7 @@ export function WeeklyReview({ initial }: { initial: WeeklyReviewDto }) {
               {changed && <span className="mt-1 block text-primary">原始记录已变化。上方统计已更新，这份报告和摘录保留生成时的内容。</span>}
             </p>
           )}
-          {report ? <Insights key={generatedAt} report={report} /> : (
+          {report ? <Insights key={generatedAt} report={report} weekStart={weekStart} /> : (
             <div className="py-5">
               <h3 className="font-medium">这周还没有记录</h3>
               <p className="mt-2 text-sm leading-6 text-muted-foreground">留下一篇日志、一条待办或一张便笺，就可以开始复盘。</p>
