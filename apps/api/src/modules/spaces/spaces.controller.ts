@@ -1,11 +1,20 @@
+import { FileInterceptor } from '@nestjs/platform-express';
+import type { UploadedFileLike } from '../../common/http/uploaded-file.js';
+import { SpaceArchiveService } from './space-archive.service.js';
+import { MAX_ARCHIVE_BYTES } from './space-archive.js';
 import { Throttle } from '@nestjs/throttler';
 import { SpaceIconService } from './space-icon.service.js';
 import {
+  BadRequestException,
   Body,
+  UploadedFile,
+  UseInterceptors,
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
+  StreamableFile,
   Param,
   Patch,
   Post,
@@ -35,6 +44,7 @@ import { SpacesService } from './spaces.service.js';
 export class SpacesController {
   constructor(
     private readonly spaces: SpacesService,
+    private readonly archives: SpaceArchiveService,
     private readonly icons: SpaceIconService,
   ) {}
 
@@ -58,6 +68,21 @@ export class SpacesController {
     return this.spaces.list(viewer, mine === 'true');
   }
 
+  @Get(':id/export')
+  @UseGuards(SessionGuard)
+  @Throttle({ default: { limit: 6, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, no-store')
+  async exportPosts(
+    @Param('id') id: string,
+    @CurrentViewer() viewer: Viewer,
+  ): Promise<StreamableFile> {
+    const archive = await this.archives.exportPosts(id, viewer);
+    return new StreamableFile(archive, {
+      type: 'application/zip',
+      disposition: 'attachment; filename="posts.zip"',
+    });
+  }
+
   /** 空间详情：私有空间对匿名一律 404，附带文章 / 标签 / 系列计数 */
   @Get(':slug')
   getBySlug(
@@ -65,6 +90,28 @@ export class SpacesController {
     @CurrentViewer() viewer: Viewer,
   ): Promise<SpaceDto> {
     return this.spaces.getBySlug(slug, viewer);
+  }
+
+  @Post('from-zip')
+  @UseGuards(SessionGuard)
+  @Throttle({ default: { limit: 3, ttl: 60_000 } })
+  @UseInterceptors(FileInterceptor('archive', {
+    limits: { files: 1, fields: 1, fieldSize: 65536, fileSize: MAX_ARCHIVE_BYTES },
+  }))
+  createFromZip(
+    @Body('space') raw: string,
+    @UploadedFile() file: UploadedFileLike | undefined,
+    @CurrentViewer() viewer: Viewer,
+  ): Promise<SpaceDto> {
+    if (!file?.buffer) throw new BadRequestException('请选择空间 ZIP 文件');
+    let input: CreateSpaceInput;
+    try {
+      // 不接收目标空间 ID；归档只能随新空间一起创建。
+      input = CreateSpaceInputSchema.strict().parse(JSON.parse(raw));
+    } catch {
+      throw new BadRequestException('请检查新空间的名称、slug 和可见性');
+    }
+    return this.archives.createFromArchive(input, file.buffer, viewer);
   }
 
   @Post()

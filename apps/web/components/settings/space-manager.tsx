@@ -68,7 +68,13 @@ async function mutationHeaders(): Promise<Record<string, string>> {
   return token ? { [CSRF_HEADER]: token } : {};
 }
 
-async function createSpace(input: CreateSpaceInput): Promise<SpaceDto> {
+async function createSpace(input: CreateSpaceInput, archive: File | null): Promise<SpaceDto> {
+  if (archive) {
+    const form = new FormData();
+    form.append("space", JSON.stringify(input));
+    form.append("archive", archive);
+    return api.post<SpaceDto>("/spaces/from-zip", form, { headers: await mutationHeaders() });
+  }
   return api.post<SpaceDto>("/spaces", input, { headers: await mutationHeaders() });
 }
 
@@ -151,10 +157,12 @@ type SpaceManagerProps = {
 export function SpaceManager({ initialSpaces }: SpaceManagerProps) {
   const router = useRouter();
   const id = React.useId();
+  const archiveInputRef = React.useRef<HTMLInputElement>(null);
   const nameInputRef = React.useRef<HTMLInputElement>(null);
 
   const [spaces, setSpaces] = React.useState<SpaceDto[]>(initialSpaces);
   const [showCreate, setShowCreate] = React.useState(initialSpaces.length === 0);
+  const [archive, setArchive] = React.useState<File | null>(null);
   const [creating, setCreating] = React.useState(false);
   const [createError, setCreateError] = React.useState<string | null>(null);
   const [createForm, setCreateForm] = React.useState<CreateFormState>(EMPTY_CREATE);
@@ -194,6 +202,10 @@ export function SpaceManager({ initialSpaces }: SpaceManagerProps) {
       return;
     }
 
+    if (archive && (archive.size > 100 * 1024 * 1024 || !/\.zip$/i.test(archive.name))) {
+      setCreateError("请选择不超过 100 MB 的空间 ZIP 文件");
+      return;
+    }
     setCreating(true);
     setCreateError(null);
     try {
@@ -203,14 +215,15 @@ export function SpaceManager({ initialSpaces }: SpaceManagerProps) {
         icon: createForm.icon,
         description: createForm.description.trim(),
         visibility: createForm.visibility,
-      });
+      }, archive);
+      setArchive(null);
       setSpaces((prev) => [...prev, created]);
       // 顶栏和移动端导航的空间列表由根布局读取，局部状态更新后还需刷新布局。
       router.refresh();
       setCreateForm(EMPTY_CREATE);
       setShowCreate(false);
       toast.success(`空间「${created.name}」已创建`, {
-        description: `slug：${created.slug}`,
+        description: archive ? "文章已导入草稿，站内图片和封面已复制。" : `slug：${created.slug}`,
       });
     } catch (err) {
       const message = toErrorMessage(err, "创建失败，请稍后重试");
@@ -325,7 +338,12 @@ export function SpaceManager({ initialSpaces }: SpaceManagerProps) {
             variant={showCreate ? "ghost" : "outline"}
             size="sm"
             className="rounded-full"
-            onClick={() => (showCreate ? setShowCreate(false) : openCreate())}
+            disabled={creating}
+            onClick={() => {
+              setArchive(null);
+              if (showCreate) setShowCreate(false);
+              else openCreate();
+            }}
             aria-expanded={showCreate}
             aria-controls={`${id}-create-form`}
           >
@@ -402,11 +420,47 @@ export function SpaceManager({ initialSpaces }: SpaceManagerProps) {
               />
             </div>
 
+            <div className="space-y-1.5">
+              <Label htmlFor={`${id}-create-archive`}>从空间 ZIP 导入（可选）</Label>
+              <Input
+                id={`${id}-create-archive`}
+                ref={archiveInputRef}
+                type="file"
+                accept=".zip,application/zip"
+                disabled={creating}
+                onChange={(event) => {
+                  const file = event.target.files?.[0] ?? null;
+                  setArchive(file);
+                  setCreateError(null);
+                  if (file) setCreateForm((prev) => ({ ...prev, visibility: "private" }));
+                }}
+              />
+              <p className="text-xs text-muted-foreground">
+                选择「导出文章」生成的原始 ZIP（最多 100 MB）。文章会保存为私密草稿，图片和封面会复制到新空间。
+              </p>
+              {archive && createForm.visibility === "public" && (
+                <p role="alert" className="text-xs text-destructive">
+                  公开空间的图片可通过链接直接访问，即使文章仍是私密草稿。
+                </p>
+              )}
+              {archive && (
+                <button type="button" className="text-xs text-primary underline" disabled={creating}
+                  onClick={() => {
+                    setArchive(null);
+                    setCreateError(null);
+                    if (archiveInputRef.current) archiveInputRef.current.value = "";
+                  }}>
+                  移除 ZIP
+                </button>
+              )}
+            </div>
+
             <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
               <div className="space-y-1.5">
                 <Label htmlFor={`${id}-create-visibility`}>可见性</Label>
                 <VisibilitySelect
                   id={`${id}-create-visibility`}
+                  disabled={creating}
                   value={createForm.visibility}
                   onChange={(visibility) => setCreateForm((prev) => ({ ...prev, visibility }))}
                 />
@@ -414,7 +468,7 @@ export function SpaceManager({ initialSpaces }: SpaceManagerProps) {
 
               <Button type="submit" size="sm" className="rounded-full" disabled={creating}>
                 {creating ? <Loader2Icon className="animate-spin" aria-hidden /> : <FolderPlusIcon aria-hidden />}
-                {creating ? "创建中…" : "创建空间"}
+                {creating ? (archive ? "正在导入…" : "创建中…") : archive ? "创建并导入" : "创建空间"}
               </Button>
             </div>
 

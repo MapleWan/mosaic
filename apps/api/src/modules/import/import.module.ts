@@ -12,5 +12,6 @@ import { ImportService } from './import.service.js';
   imports: [SearchModule, KnowledgeModule],
   controllers: [ImportController],
   providers: [ImportService],
+  exports: [ImportService],
 })
 export class ImportModule {}

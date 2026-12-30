@@ -7,6 +7,7 @@ import { ArrowUpRight, LockIcon, PenLine, SlidersHorizontal } from "lucide-react
 
 import { PageError } from "@/components/layout/page-error";
 import { PendingDim } from "@/components/layout/nav-progress";
+import { ExportPostsButton } from "@/components/post/export-posts-button";
 import { PostList } from "@/components/post/post-list";
 import { PostPagination } from "@/components/post/post-pagination";
 import { SeriesList } from "@/components/post/series-list";
@@ -121,6 +122,7 @@ export default async function SpacePage({ params, searchParams }: SpacePageProps
               查看公开页 <ArrowUpRight className="size-4" />
             </Link>
           )}
+          {showMarkers && <ExportPostsButton spaceId={space.id} slug={space.slug} />}
           {showMarkers && (
             <Button asChild className="hidden md:inline-flex">
               <Link href={`/${spaceSlug}/posts/new`}><PenLine />写文章</Link>

@@ -130,10 +130,14 @@ export class ImportService {
     }
 
     // 导入全部结束后统一刷新检索索引（单篇失败不影响其它篇目）
+    await this.indexCreated(createdIds);
+    return result;
+  }
+
+  async indexCreated(createdIds: string[]): Promise<void> {
     await this.searchIndex.refreshMany(createdIds);
     // 知识块索引走同一批 id：防抖 + hash 比对，导入量大也不会堆死向量化队列
     for (const id of createdIds) this.knowledgeIndex.schedule('post', id);
-    return result;
   }
 
   /** 单篇导入事务：二次判重 → 标签/系列 → slug → 建文章 */
@@ -151,6 +155,16 @@ export class ImportService {
       return null;
     }
 
+    return this.insertDraft(tx, spaceId, item);
+  }
+
+  /** 新空间归档允许同名同日文章，普通导入仍在 createOne 中判重。 */
+  async insertDraft(
+    tx: Prisma.TransactionClient,
+    spaceId: string,
+    item: Pick<ImportPreviewItem, 'title' | 'slug' | 'summary' | 'tags' | 'series' | 'date' | 'contentMd'>,
+    archive?: { coverImageId: string | null; seriesOrder: number | null; publishedAt: Date | null },
+  ) {
     const tagIds = await this.resolveTagIds(tx, spaceId, item.tags);
     const seriesId = item.series ? await this.resolveSeriesId(tx, spaceId, item.series) : null;
 
@@ -175,6 +189,7 @@ export class ImportService {
         visibility: 'private',
         seriesId,
         publishedAt: item.date ? parseImportDate(item.date) : null,
+        ...archive,
       },
       select: { id: true, publishedAt: true },
     });

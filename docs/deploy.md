@@ -604,8 +604,9 @@ curl -s -X POST http://admin.mwan.com.cn/api/admin/auth/login \
 
 - **收掉直连端口**：在云厂商安全组关掉 `6002`（以及不再需要的 `6001`）的公网入方向。
   nginx 与 frps 同机、走回环访问 `127.0.0.1:6002`，不受安全组影响 —— 关掉后后台只剩域名这一条路。
-- **主站也要补 `client_max_body_size 20m`**：容器内 admin/web 各自已配，但宿主 nginx 默认 1m，
-  超过 1MB 的图片上传会在到达应用前被拦成 413。逐个 server 块核对：
+- 主站 Nginx 的 `/api/spaces/from-zip` 需要 `client_max_body_size 101m` 和
+  `proxy_read_timeout 125s`，以容纳 100 MB 的空间 ZIP 和表单字段。沿用主站的反代目标和请求头。
+  普通图片上传可保持 `20m`。如果请求在到达应用前返回 413，逐个检查代理的上传限制。
   ```bash
   sudo nginx -T | grep -n 'server_name\|client_max_body_size'
   ```

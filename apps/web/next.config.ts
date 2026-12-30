@@ -6,7 +6,7 @@ const apiInternalUrl = process.env.API_INTERNAL_URL ?? 'http://localhost:3001';
 const nextConfig: NextConfig = {
   output: 'standalone',
   // AI 周复盘是非流式请求。给上游模型的 120 秒超时留出收尾时间，避免代理先断开。
-  experimental: { proxyTimeout: 125_000 },
+  experimental: { proxyTimeout: 125_000, proxyClientMaxBodySize: "101mb" },
   // standalone 产物以 monorepo 根为跟踪根，否则会漏掉 @maple/shared 与根 node_modules
   outputFileTracingRoot: path.join(process.cwd(), '../..'),
   async redirects() {

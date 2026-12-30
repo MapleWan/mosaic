@@ -86,13 +86,13 @@ export class SpacesService {
     return space;
   }
 
-  async create(input: CreateSpaceInput, viewer: Viewer): Promise<SpaceDto> {
+  async create(input: CreateSpaceInput, viewer: Viewer, db: Prisma.TransactionClient = this.prisma): Promise<SpaceDto> {
     const slug =
       (input.slug ? normalizeSlug(input.slug) : slugifyName(input.name)) ?? randomSlug('space');
-    await this.assertSlugAvailable(slug);
+    await this.assertSlugAvailable(slug, db);
 
-    const maxOrder = await this.prisma.space.aggregate({ _max: { sortOrder: true } });
-    const space = await this.prisma.space.create({
+    const maxOrder = await db.space.aggregate({ _max: { sortOrder: true } });
+    const space = await db.space.create({
       data: {
         slug,
         name: input.name,
@@ -239,8 +239,8 @@ export class SpacesService {
     };
   }
 
-  private async assertSlugAvailable(slug: string): Promise<void> {
-    const existing = await this.prisma.space.findUnique({
+  private async assertSlugAvailable(slug: string, db: Prisma.TransactionClient = this.prisma): Promise<void> {
+    const existing = await db.space.findUnique({
       where: { slug },
       select: { id: true },
     });

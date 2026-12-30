@@ -103,41 +103,16 @@ export class ImagesService {
 
     try {
       for (const file of files) {
-        const prepared = await this.prepare(file, targetSpaceId);
-
-        // 先传对象再落库：任何一步失败都能按 uploadedKeys 回滚已上传对象
-        await this.s3.putObject(prepared.objectKey, prepared.original, prepared.mime);
-        uploadedKeys.push(prepared.objectKey);
-        await this.s3.putObject(prepared.thumbKey, prepared.thumb, 'image/webp');
-        uploadedKeys.push(prepared.thumbKey);
-
+        const data = await this.stageImage(file, targetSpaceId, viewer, uploadedKeys);
         const record = await this.prisma.image.create({
-          data: {
-            spaceId: targetSpaceId,
-            ownerId: viewer.user!.id,
-            objectKey: prepared.objectKey,
-            thumbKey: prepared.thumbKey,
-            mime: prepared.mime,
-            width: prepared.width,
-            height: prepared.height,
-            sizeBytes: prepared.sizeBytes,
-            originalName: prepared.originalName,
-            visibility,
-            source,
-          },
+          data: { ...data, visibility, source },
           select: IMAGE_SELECT,
         });
         createdIds.push(record.id);
       }
     } catch (error) {
       // 尽力回滚：对象删除失败只记日志，不掩盖原始错误
-      for (const key of uploadedKeys) {
-        await this.s3.deleteObject(key).catch((cleanupError: unknown) => {
-          this.logger.warn(
-            `回滚对象失败：${key} ${cleanupError instanceof Error ? cleanupError.message : String(cleanupError)}`,
-          );
-        });
-      }
+      await this.rollbackImages(uploadedKeys);
       if (createdIds.length > 0) {
         await this.prisma.image.deleteMany({ where: { id: { in: createdIds } } });
       }
@@ -333,8 +308,33 @@ export class ImagesService {
     return space.id;
   }
 
+  /** 普通上传和新空间导入共用同一套格式验证、缩略图和对象回滚。 */
+  async stageImage(
+    file: Pick<UploadedFileLike, 'originalname' | 'buffer'>,
+    spaceId: string | null,
+    viewer: Viewer,
+    uploadedKeys: string[],
+  ): Promise<Prisma.ImageUncheckedCreateInput> {
+    const { original, thumb, ...data } = await this.prepare(file, spaceId);
+    await this.s3.putObject(data.objectKey, original, data.mime);
+    uploadedKeys.push(data.objectKey);
+    await this.s3.putObject(data.thumbKey, thumb, 'image/webp');
+    uploadedKeys.push(data.thumbKey);
+    return { ...data, spaceId, ownerId: viewer.user!.id, visibility: 'private' };
+  }
+
+  async rollbackImages(uploadedKeys: string[]): Promise<void> {
+    for (const key of uploadedKeys) {
+      await this.s3.deleteObject(key).catch((cleanupError: unknown) => {
+        this.logger.warn(
+          `回滚对象失败：${key} ${cleanupError instanceof Error ? cleanupError.message : String(cleanupError)}`,
+        );
+      });
+    }
+  }
+
   private async prepare(
-    file: UploadedFileLike,
+    file: Pick<UploadedFileLike, 'originalname' | 'buffer'>,
     spaceId: string | null,
   ): Promise<{
     objectKey: string;
