@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Bold, Code, Heading2, Italic, List, Quote, Link2, Table2, Strikethrough } from "lucide-react";
+import { Undo2, Redo2, Bold, Code, Heading2, Italic, List, Quote, Link2, Table2, Strikethrough } from "lucide-react";
 import { extractToc } from "@/lib/toc";
 import type { FormatAction } from "./types";
 
@@ -17,30 +17,40 @@ const actions = [
   ["table", "插入表格", Table2, "\n\n| 标题一 | 标题二 |\n| --- | --- |\n| 内容 | 内容 |\n\n", ""],
 ] as const;
 
-export function WritingTools({ format, source, change }: {
+export function applySourceFormat(
+  el: HTMLTextAreaElement, action: FormatAction, change: (value: string) => void,
+) {
+  const [, , , prefix, suffix] = actions.find(item => item[0] === action)!;
+  const { selectionStart: start, selectionEnd: end, value } = el;
+  const from = suffix || action === "table" ? start : value.slice(0, start).lastIndexOf("\n") + 1;
+  change(value.slice(0, from) + prefix + value.slice(from, end) + suffix + value.slice(end));
+  requestAnimationFrame(() => {
+    el.focus();
+    el.setSelectionRange(start + prefix.length, end + prefix.length);
+  });
+}
+
+export function WritingTools({ format, travel }: {
   format: (action: FormatAction) => void;
-  source: React.RefObject<HTMLTextAreaElement | null>;
-  change: (value: string) => void;
+  travel: (redo: boolean) => void;
 }) {
-  function apply([action, , , prefix, suffix]: typeof actions[number]) {
-    const el = source.current;
-    if (!el) return format(action);
-    const { selectionStart: start, selectionEnd: end, value } = el;
-    const from = suffix || action === "table" ? start : value.slice(0, start).lastIndexOf("\n") + 1;
-    change(value.slice(0, from) + prefix + value.slice(from, end) + suffix + value.slice(end));
-    requestAnimationFrame(() => {
-      el.focus();
-      el.setSelectionRange(start + prefix.length, end + prefix.length);
-    });
-  }
   return (
     <div role="group" aria-label="正文格式" className="flex items-center">
+      {([["撤销", Undo2, false], ["重做", Redo2, true]] as const).map(([label, Icon, redo]) => (
+        <button key={label} type="button" aria-label={label}
+          title={redo ? "重做 (⌘/Ctrl+Shift+Z 或 Ctrl+Y)" : "撤销 (⌘/Ctrl+Z)"}
+          className="grid size-9 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
+          onMouseDown={event => event.preventDefault()} onClick={() => travel(redo)}>
+          <Icon size={16} />
+        </button>
+      ))}
+      <span className="mx-1 h-4 w-px bg-border" aria-hidden />
       {actions.map(item => {
         const [action, label, Icon] = item;
         return (
           <button key={action} type="button" aria-label={label} title={label}
             className="grid size-9 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
-            onMouseDown={e => e.preventDefault()} onClick={() => apply(item)}>
+            onMouseDown={e => e.preventDefault()} onClick={() => format(action)}>
             <Icon size={16} />
           </button>
         );

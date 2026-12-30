@@ -322,3 +322,27 @@
   .editor-shell .writing-formats { scrollbar-width: none; }
   .editor-shell .focus-controls { border-inline-start: 1px solid var(--border); }
 }
+
+.editor-shell .split-handle {
+  display: grid;
+  place-items: center;
+  position: relative;
+  cursor: col-resize;
+  user-select: none;
+  touch-action: none;
+  color: var(--muted-foreground);
+}
+.editor-shell .split-handle::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  width: 1px;
+  background: var(--border);
+}
+.editor-shell .split-handle svg {
+  position: relative;
+  height: 2.25rem;
+  background: var(--background);
+}
+.editor-shell .split-handle:is(:hover,:focus-visible,:active) { color: var(--primary); }
+.editor-shell .split-handle:is(:hover,:focus-visible,:active)::before { background: currentColor; width: 2px; }

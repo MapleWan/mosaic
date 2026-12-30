@@ -28,7 +28,7 @@ import {
   ArrowLeftIcon,
   CircleAlertIcon,
   CodeXmlIcon,
-  Columns2, ListTree,
+  Columns2, ListTree, Link2, Unlink2,
   EyeIcon,
   ImagePlusIcon,
   Loader2Icon,
@@ -91,7 +91,10 @@ import { cn } from "@/lib/utils";
 import { FocusControls, useFocusMode } from "@/components/layout/focus-controls";
 import { readingTime } from "@/lib/toc";
 import "./editor.css";
-import { Outline, WritingTools } from "./writing-tools";
+import { useSourceHistory } from "./source-history";
+import { SplitHandle, useSplitPane } from "./split-pane";
+import type { FormatAction } from "./types";
+import { applySourceFormat, Outline, WritingTools } from "./writing-tools";
 import { MarkdownPreview } from "./markdown-preview";
 import { MetaPanel } from "./meta-panel";
 import type {
@@ -328,6 +331,8 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
   const sourceRef = React.useRef<HTMLTextAreaElement>(null);
   const previewRef = React.useRef<HTMLDivElement>(null);
   const deferredContent = React.useDeferredValue(contentMd);
+  const panes = useSplitPane(split, sourceRef, previewRef, deferredContent);
+  const sourceHistory = useSourceHistory(sourceRef, source, contentMd, handleContentChange);
   const minutes = React.useMemo(() => readingTime(deferredContent), [deferredContent]);
   React.useEffect(() => {
     const large = matchMedia("(min-width: 100rem)");
@@ -1450,7 +1455,8 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
     errorToastShownRef.current = false;
     flushedRef.current = false;
     window.clearTimeout(timerRef.current);
-    editorApiRef.current?.setMarkdown(dto.contentMd);
+    sourceHistory.reset();
+    editorApiRef.current?.setMarkdown(dto.contentMd, true);
   }
 
   async function overwriteRemote() {
@@ -1497,6 +1503,7 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
       const before = contentRef.current;
       const draft = syncEditorContent();
       if (before !== draft.contentMd) {
+        sourceHistory.reset();
         flushedRef.current = false;
         markDirtyAndSchedule();
       }
@@ -1506,6 +1513,29 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
     setBodyMode(next);
   }
 
+  function travel(redo: boolean) {
+    if (source) sourceHistory.travel(redo);
+    else editorApiRef.current?.history(redo);
+  }
+
+  function format(action: FormatAction) {
+    if (sourceRef.current) applySourceFormat(sourceRef.current, action, sourceHistory.record);
+    else editorApiRef.current?.format(action);
+  }
+
+  function handleBodyShortcut(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (preview || event.nativeEvent.isComposing || event.altKey || !(event.metaKey || event.ctrlKey)) return;
+    const target = event.target as HTMLElement;
+    if (target !== sourceRef.current && !target.closest(".ProseMirror")) return;
+    const key = event.key?.toLowerCase();
+    const action = key === "b" ? "bold" : key === "i" ? "italic" : key === "k" ? "link" : null;
+    if (key !== "z" && key !== "y" && (!action || event.shiftKey)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (key === "z" || key === "y") travel(key === "y" || event.shiftKey);
+    else if (action) format(action);
+  }
+
   /** 源码 textarea 里 Tab 补两个空格，而不是把焦点丢给下一个控件 */
   function handleSourceKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key !== "Tab" || event.metaKey || event.ctrlKey || event.altKey) return;
@@ -1513,7 +1543,7 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
     const el = event.currentTarget;
     const start = el.selectionStart;
     const end = el.selectionEnd ?? start;
-    handleContentChange(`${el.value.slice(0, start)}  ${el.value.slice(end)}`);
+    sourceHistory.record(`${el.value.slice(0, start)}  ${el.value.slice(end)}`);
     // 受控 value 回填后浏览器会把光标顶到末尾，等这一帧渲染完再手动归位
     window.requestAnimationFrame(() => {
       el.selectionStart = el.selectionEnd = start + 2;
@@ -1979,8 +2009,7 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
           </button>
           {!preview && (
             <div className="writing-formats flex min-w-0 items-center overflow-x-auto">
-              <WritingTools source={sourceRef} change={handleContentChange}
-                format={action => editorApiRef.current?.format(action)} />
+              <WritingTools format={format} travel={travel} />
               {bodyMode === "rich" && (
                 <Button
                   type="button"
@@ -2000,6 +2029,14 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
                 </Button>
               )}
             </div>
+          )}
+          {split && (
+            <button type="button" aria-label="同步滚动" aria-pressed={panes.linked}
+              title={panes.linked ? "关闭同步滚动" : "开启同步滚动"}
+              className="flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-2 text-sm text-muted-foreground hover:bg-muted aria-pressed:bg-primary/10 aria-pressed:text-primary"
+              onClick={() => panes.setLinked(!panes.linked)}>
+              {panes.linked ? <Link2 size={16} /> : <Unlink2 size={16} />}同步滚动
+            </button>
           )}
           <FocusControls {...focus} label={preview ? "专注阅读" : "专注写作"} />
         </div>
@@ -2109,7 +2146,9 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
           {/* 双栏时两侧各自滚动，短稿可点击空白处聚焦。 */}
           <div
             className={cn("mt-3 min-w-0 lg:min-h-0 lg:flex-1",
-              split ? "grid grid-cols-2 grid-rows-1 gap-6 overflow-hidden" : "lg:overflow-y-auto")}
+              split ? "grid grid-rows-1 overflow-hidden" : "lg:overflow-y-auto")}
+            style={split ? { gridTemplateColumns: `minmax(0, ${panes.width}fr) 20px minmax(0, ${100 - panes.width}fr)` } : undefined}
+            onKeyDownCapture={handleBodyShortcut}
             onClick={(event) => {
               if (event.target === event.currentTarget && bodyMode === "rich") {
                 editorApiRef.current?.focus();
@@ -2123,7 +2162,10 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
                 spaceId={activeSpace.id}
                 ariaLabel="Markdown 正文编辑器"
                 onChange={markdown => {
-                  if (bodyModeRef.current === "rich") handleContentChange(markdown);
+                  if (bodyModeRef.current === "rich" && markdown !== contentRef.current) {
+                    sourceHistory.reset();
+                    handleContentChange(markdown);
+                  }
                 }}
                 onReady={handleEditorReady}
                 onUploadingChange={setUploading}
@@ -2133,24 +2175,22 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
             {source && (
               <textarea
                 ref={sourceRef}
-                onScroll={event => {
-                  const el = event.currentTarget;
-                  const pane = previewRef.current;
-                  if (pane && split) pane.scrollTop = el.scrollTop / Math.max(1, el.scrollHeight - el.clientHeight)
-                    * (pane.scrollHeight - pane.clientHeight);
-                }}
                 value={contentMd}
                 aria-label="Markdown 源码编辑"
                 placeholder="直接书写 Markdown 源码…"
                 spellCheck={false}
-                onChange={(event) => handleContentChange(event.target.value)}
+                onChange={event => {
+                  const input = event.nativeEvent as InputEvent;
+                  sourceHistory.record(event.target.value, input.inputType, input.isComposing);
+                }}
                 onKeyDown={handleSourceKeyDown}
                 className="md-source-editor"
               />
             )}
 
+            {split && <SplitHandle width={panes.width} setWidth={panes.setWidth} />}
             {(preview || split) && (
-              <div ref={previewRef} className={cn("min-w-0", split && "overflow-y-auto border-s ps-6 pe-2")}>
+              <div ref={previewRef} className={cn("min-w-0", split && "overflow-y-auto ps-4 pe-2")}>
                 {preview && meta.cover && (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img alt="" className="mb-6 max-h-[50dvh] w-full rounded-xl object-cover" src={meta.cover.url} />

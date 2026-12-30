@@ -21,7 +21,7 @@ import {
 } from "@milkdown/kit/core";
 import { clipboard } from "@milkdown/kit/plugin/clipboard";
 import { cursor } from "@milkdown/kit/plugin/cursor";
-import { history } from "@milkdown/kit/plugin/history";
+import { history, undoCommand, redoCommand } from "@milkdown/kit/plugin/history";
 import { listener, listenerCtx } from "@milkdown/kit/plugin/listener";
 import { commonmark, codeBlockSchema, wrapInHeadingCommand, toggleStrongCommand,
   toggleEmphasisCommand, toggleInlineCodeCommand, wrapInBlockquoteCommand, wrapInBulletListCommand } from "@milkdown/kit/preset/commonmark";
@@ -223,14 +223,18 @@ function MilkdownSurface(props: MilkdownEditorProps) {
         api.focus();
       },
       getMarkdown: () => get()?.action(getMarkdown()) ?? "",
-      setMarkdown: (markdown) => {
+      history: (redo) => {
+        get()?.action(callCommand(redo ? redoCommand.key : undoCommand.key));
+        api.focus();
+      },
+      setMarkdown: (markdown, resetHistory = false) => {
         const editor = get();
         if (!editor) return;
         setEmpty(markdown.trim().length === 0);
         editor.action((ctx) => {
-          if (getMarkdown()(ctx) === markdown) return;
-          // flush = true：重建 EditorState，清空旧的 undo 历史
-          replaceAll(markdown, true)(ctx);
+          if (!resetHistory && getMarkdown()(ctx) === markdown) return;
+          // 仅冲突重载时清空历史，普通源码切回作为一个可撤销操作。
+          replaceAll(markdown, resetHistory)(ctx);
         });
       },
       insertImages: async (files) => {

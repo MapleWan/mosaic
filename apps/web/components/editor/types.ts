@@ -85,7 +85,8 @@ export type FormatAction = "heading" | "bold" | "italic" | "code" | "quote" | "l
 export type EditorApi = {
   format: (action: FormatAction) => void;
   getMarkdown: () => string;
-  setMarkdown: (markdown: string) => void;
+  setMarkdown: (markdown: string, resetHistory?: boolean) => void;
+  history: (redo: boolean) => void;
   insertImages: (files: File[]) => Promise<number>;
   focus: () => void;
 };
