@@ -1,5 +1,6 @@
 "use client";
 
+import { SpaceIcon } from "@/components/space-icon";
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -174,7 +175,7 @@ export function SearchCommand({ spaces, viewer, className }: SearchCommandProps)
                       value={`${space.name} ${space.slug} ${space.description}`}
                       onSelect={() => run(() => router.push(`/${space.slug}`))}
                     >
-                      {space.visibility === "private" ? (
+                      {space.icon ? <SpaceIcon icon={space.icon} /> : space.visibility === "private" ? (
                         <HashIcon aria-hidden />
                       ) : (
                         <FileTextIcon aria-hidden />

@@ -1,3 +1,4 @@
+import { SpaceIcon } from "@/components/space-icon";
 import type { Metadata } from "next";
 import type { CSSProperties } from "react";
 import Link from "next/link";
@@ -216,7 +217,8 @@ export default async function ProfilePage({ params, searchParams }: ProfilePageP
                   className="flex h-full min-w-0 flex-col gap-1 rounded-[var(--radius-lg)] border border-border/70 bg-card/50 p-4 transition-colors hover:border-primary/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 >
                   <span className="flex items-center justify-between gap-2">
-                    <span className="truncate font-medium">{space.name}</span>
+                    <SpaceIcon icon={space.icon} />
+                    <span className="flex-1 truncate font-medium">{space.name}</span>
                     {space.visibility === "private" && (
                       <Badge variant="outline" className="shrink-0 text-[0.6rem]">
                         私密

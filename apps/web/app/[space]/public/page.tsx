@@ -1,3 +1,4 @@
+import { SpaceIcon } from "@/components/space-icon";
 import { notFound } from "next/navigation";
 import { PostList } from "@/components/post/post-list";
 import { PostPagination } from "@/components/post/post-pagination";
@@ -31,7 +32,10 @@ export default async function PublicSpace({
   }
   return (
     <div className="mx-auto max-w-6xl px-5 py-10">
-      <h1 className="text-3xl font-semibold">{info.data.name}</h1>
+      <h1 className="flex items-center gap-3 text-3xl font-semibold">
+        {info.data.icon && <SpaceIcon icon={info.data.icon} className="size-9 shrink-0" />}
+        {info.data.name}
+      </h1>
       <p className="mt-2 mb-6 text-sm text-muted-foreground">{info.data.description}</p>
       <PostList posts={posts.data.items} hrefSuffix="?from=public" emptyTitle="还没有公开文章" />
       <PostPagination page={page} totalPages={posts.data.totalPages} buildHref={n => `/${space}/public?page=${n}`} />

@@ -1,9 +1,11 @@
+import { VectorIconSchema } from '@maple/shared';
 import type { SpaceDto, Viewer } from '@maple/shared';
 import type { Prisma } from '../../generated/prisma/client.js';
 
 /** 列表 / 详情 / 内部校验共用的空间字段 */
 export const SPACE_SUMMARY_SELECT = {
   id: true,
+  icon: true,
   slug: true,
   name: true,
   description: true,
@@ -31,6 +33,7 @@ export function toSpaceDto(
 ): SpaceDto {
   return {
     id: space.id,
+    icon: VectorIconSchema.safeParse(space.icon).data ?? null,
     slug: space.slug,
     name: space.name,
     description: space.description,

@@ -32,6 +32,7 @@ function makePostListRecord(overrides: Partial<PostListRecord> = {}): PostListRe
     createdAt: CREATED_AT,
     updatedAt: UPDATED_AT,
     space: {
+      icon: null,
       slug: 'tech',
       name: '技术',
       visibility: 'public',
@@ -56,6 +57,7 @@ describe('toPostListItemDto', () => {
     expect(dto.updatedAt).toBe(UPDATED_AT.toISOString());
     expect(dto.spaceSlug).toBe('tech');
     expect(dto.spaceName).toBe('技术');
+    expect(dto.spaceIcon).toBeNull();
   });
 
   it('canManage 按 owner 归属计算；includeAuthor 才输出作者', () => {

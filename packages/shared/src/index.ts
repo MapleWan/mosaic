@@ -27,3 +27,4 @@ export * from './admin.js';
 export * from './assets.js';
 export * from './reviews.js';
 export * from './growth.js';
+export * from './vector-icon.js';

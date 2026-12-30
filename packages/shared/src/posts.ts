@@ -1,3 +1,4 @@
+import { VectorIconSchema } from './vector-icon.js';
 import { z } from 'zod';
 import {
   DateTimeStringSchema,
@@ -32,6 +33,7 @@ export const PostListItemDtoSchema = z.object({
   summary: z.string(),
   spaceSlug: SlugSchema,
   spaceName: z.string(),
+  spaceIcon: VectorIconSchema.nullable().optional(),
   visibility: VisibilitySchema,
   status: PostStatusSchema,
   tags: z.array(z.string()),

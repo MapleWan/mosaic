@@ -225,6 +225,7 @@ model Invitation {
 
 /// 空间：文章的顶层容器，含独立文章 / 标签 / 系列；归属某个站点用户
 model Space {
+  icon        Json?
   id          String     @id @default(cuid())
   slug        String     @unique
   name        String

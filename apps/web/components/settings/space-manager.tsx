@@ -1,5 +1,7 @@
 "use client";
 
+import { SpaceIconPicker } from "./space-icon-picker";
+import { SpaceIcon } from "@/components/space-icon";
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -118,6 +120,7 @@ function VisibilitySelect({ id, value, onChange, disabled }: VisibilitySelectPro
 }
 
 type CreateFormState = {
+  icon: SpaceDto["icon"];
   name: string;
   slug: string;
   description: string;
@@ -125,6 +128,7 @@ type CreateFormState = {
 };
 
 const EMPTY_CREATE: CreateFormState = {
+  icon: null,
   name: "",
   slug: "",
   description: "",
@@ -196,6 +200,7 @@ export function SpaceManager({ initialSpaces }: SpaceManagerProps) {
       const created = await createSpace({
         name,
         ...(createForm.slug.trim() ? { slug: createForm.slug.trim() } : {}),
+        icon: createForm.icon,
         description: createForm.description.trim(),
         visibility: createForm.visibility,
       });
@@ -221,6 +226,7 @@ export function SpaceManager({ initialSpaces }: SpaceManagerProps) {
     setEditError(null);
     setEditForm({
       name: space.name,
+      icon: space.icon ?? null,
       slug: space.slug,
       description: space.description ?? "",
       visibility: space.visibility,
@@ -244,6 +250,7 @@ export function SpaceManager({ initialSpaces }: SpaceManagerProps) {
         name,
         // slug 留空表示不修改（服务端对空 slug 会报 400）
         ...(editForm.slug.trim() ? { slug: editForm.slug.trim() } : {}),
+        icon: editForm.icon,
         description: editForm.description.trim(),
         visibility: editForm.visibility,
       });
@@ -374,6 +381,12 @@ export function SpaceManager({ initialSpaces }: SpaceManagerProps) {
               </div>
             </div>
 
+            <SpaceIconPicker
+              value={createForm.icon ?? null}
+              disabled={creating}
+              onChange={(icon) => setCreateForm((prev) => ({ ...prev, icon }))}
+            />
+
             <div className="space-y-1.5">
               <Label htmlFor={`${id}-create-description`}>描述（可选）</Label>
               <Textarea
@@ -487,6 +500,7 @@ export function SpaceManager({ initialSpaces }: SpaceManagerProps) {
 
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
+                        <SpaceIcon icon={space.icon} />
                         {isPrivate ? (
                           <span className="font-medium">{space.name}</span>
                         ) : (
@@ -571,7 +585,7 @@ export function SpaceManager({ initialSpaces }: SpaceManagerProps) {
           }
         }}
       >
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>编辑空间</DialogTitle>
             <DialogDescription>
@@ -612,6 +626,12 @@ export function SpaceManager({ initialSpaces }: SpaceManagerProps) {
                 )}
               </div>
             </div>
+
+            <SpaceIconPicker
+              value={editForm.icon ?? null}
+              disabled={savingEdit}
+              onChange={(icon) => setEditForm((prev) => ({ ...prev, icon }))}
+            />
 
             <div className="space-y-1.5">
               <Label htmlFor={`${id}-edit-description`}>描述</Label>

@@ -1,8 +1,10 @@
+import { VectorIconSchema } from './vector-icon.js';
 import { z } from 'zod';
 import { DateTimeStringSchema, SlugSchema, VisibilitySchema } from './common.js';
 
 /** 空间：文章的顶层容器，含独立文章 / 标签 / 系列 */
 export const SpaceDtoSchema = z.object({
+  icon: VectorIconSchema.nullable().optional(),
   id: z.string(),
   slug: SlugSchema,
   name: z.string(),
@@ -23,6 +25,7 @@ export type SpaceDto = z.infer<typeof SpaceDtoSchema>;
 
 /** 创建空间；slug 省略时由服务端从名称生成 */
 export const CreateSpaceInputSchema = z.object({
+  icon: VectorIconSchema.nullable().optional(),
   name: z.string().min(1).max(80),
   slug: SlugSchema.optional(),
   description: z.string().max(500).optional(),
@@ -31,6 +34,7 @@ export const CreateSpaceInputSchema = z.object({
 export type CreateSpaceInput = z.infer<typeof CreateSpaceInputSchema>;
 
 export const UpdateSpaceInputSchema = z.object({
+  icon: VectorIconSchema.nullable().optional(),
   name: z.string().min(1).max(80).optional(),
   slug: SlugSchema.optional(),
   description: z.string().max(500).optional(),

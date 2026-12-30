@@ -1,5 +1,6 @@
 "use client";
 
+import { SpaceIcon } from "@/components/space-icon";
 import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -187,13 +188,13 @@ function AccountArea({ viewer }: { viewer: Viewer }) {
   );
 }
 
-type Destination = { href: string; label: string; icon: LucideIcon; private?: boolean };
+type Destination = { href: string; label: string; icon: LucideIcon; spaceIcon?: SpaceDto["icon"]; private?: boolean };
 
 function NavigationLink({ item, active }: { item: Destination; active: boolean }) {
   return (
     <Link href={item.href} title={item.label} aria-label={item.label}
       aria-current={active ? "page" : undefined} className="work-link">
-      <item.icon aria-hidden />
+      {item.spaceIcon ? <SpaceIcon icon={item.spaceIcon} /> : <item.icon aria-hidden />}
       <span className="truncate">{item.label}</span>
       {item.private && <LockKeyhole className="ml-auto size-3.5!" aria-label="私密空间" />}
     </Link>
@@ -281,7 +282,7 @@ export function SiteHeader({ viewer, spaces, siteName = "Mosaic", agentsEnabled 
               {[journal,notes].map(item => <NavigationLink key={item.href} item={item} active={active(item.href)} />)}
               <p className="work-group">我的空间</p>
               {mine.map(s => <NavigationLink key={s.id} active={s.id === current?.id}
-                item={{href: "/" + s.slug, label: s.name, icon: BookOpen, private: s.visibility === "private"}} />)}
+                item={{href: "/" + s.slug, label: s.name, spaceIcon: s.icon, icon: BookOpen, private: s.visibility === "private"}} />)}
               {!mine.length && <NavigationLink item={{...settings, href:"/settings/spaces",label:"创建空间",icon:Plus}} active={false} />}
               <p className="work-group">工具</p>
               {tools.map(item => <NavigationLink key={item.href} item={item} active={active(item.href)} />)}

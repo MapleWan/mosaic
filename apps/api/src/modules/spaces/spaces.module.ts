@@ -1,10 +1,13 @@
+import { LlmModule } from '../llm/llm.module.js';
+import { SpaceIconService } from './space-icon.service.js';
 import { Module } from '@nestjs/common';
 import { SpacesController } from './spaces.controller.js';
 import { SpacesService } from './spaces.service.js';
 
 @Module({
+  imports: [LlmModule],
   controllers: [SpacesController],
-  providers: [SpacesService],
+  providers: [SpacesService, SpaceIconService],
   // posts / tags / series 复用空间入口校验（私有空间匿名 404）
   exports: [SpacesService],
 })

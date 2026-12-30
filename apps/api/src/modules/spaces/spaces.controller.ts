@@ -1,3 +1,5 @@
+import { Throttle } from '@nestjs/throttler';
+import { SpaceIconService } from './space-icon.service.js';
 import {
   Body,
   Controller,
@@ -13,6 +15,9 @@ import {
 } from '@nestjs/common';
 import {
   CreateSpaceInputSchema,
+  GenerateIconInputSchema,
+  type GenerateIconInput,
+  type VectorIcon,
   SpaceOrderInputSchema,
   UpdateSpaceInputSchema,
   type CreateSpaceInput,
@@ -28,7 +33,21 @@ import { SpacesService } from './spaces.service.js';
 
 @Controller('spaces')
 export class SpacesController {
-  constructor(private readonly spaces: SpacesService) {}
+  constructor(
+    private readonly spaces: SpacesService,
+    private readonly icons: SpaceIconService,
+  ) {}
+
+  @Post('generate-icon')
+  @HttpCode(200)
+  @UseGuards(SessionGuard)
+  @Throttle({ default: { limit: 6, ttl: 60_000 } })
+  generateIcon(
+    @Body(new ZodValidationPipe(GenerateIconInputSchema)) input: GenerateIconInput,
+    @CurrentViewer() viewer: Viewer,
+  ): Promise<VectorIcon> {
+    return this.icons.generate(viewer.user!.id, input.prompt);
+  }
 
   /** 匿名只返回 public 空间；登录用户额外返回自己的空间；mine=true 只看自己的 */
   @Get()

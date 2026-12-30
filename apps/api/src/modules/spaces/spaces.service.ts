@@ -16,7 +16,7 @@ import { PostAccessService } from '../../common/visibility/post-access.service.j
 import { SpaceAccessService } from '../../common/visibility/space-access.service.js';
 import { normalizeSlug, randomSlug, slugifyName } from '../../common/slug/slug.util.js';
 import { SPACE_SUMMARY_SELECT, toSpaceDto, type SpaceSummaryRecord } from './space.mapper.js';
-import type { Prisma } from '../../generated/prisma/client.js';
+import { Prisma } from '../../generated/prisma/client.js';
 
 /**
  * 空间读写。
@@ -96,6 +96,7 @@ export class SpacesService {
       data: {
         slug,
         name: input.name,
+        icon: input.icon ?? Prisma.DbNull,
         description: input.description ?? '',
         visibility: input.visibility,
         ownerId: viewer.user!.id,
@@ -120,6 +121,7 @@ export class SpacesService {
     if (input.name !== undefined) {
       data.name = input.name;
     }
+    if (input.icon !== undefined) data.icon = input.icon ?? Prisma.DbNull;
     if (input.description !== undefined) {
       data.description = input.description;
     }

@@ -1,3 +1,4 @@
+import { SpaceIcon } from "@/components/space-icon";
 import type { Metadata } from "next";
 
 import Link from "next/link";
@@ -111,6 +112,7 @@ export default async function SpacePage({ params, searchParams }: SpacePageProps
     <div className="mx-auto max-w-6xl px-4 py-6 sm:px-8 sm:py-9 lg:px-12">
       <header className="motion-reveal">
         <div className="flex flex-wrap items-center gap-3">
+          {space.icon && <SpaceIcon icon={space.icon} className="size-9" />}
           <h1 className="min-w-0 flex-1 text-2xl font-semibold tracking-tight break-words sm:text-3xl">{space.name}</h1>
           {space.visibility === "private" ? (
             <Badge variant="outline"><LockIcon />私密空间</Badge>

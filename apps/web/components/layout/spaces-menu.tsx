@@ -1,5 +1,6 @@
 "use client";
 
+import { SpaceIcon } from "@/components/space-icon";
 import * as React from "react";
 import Link from "next/link";
 import { BoxesIcon, CheckIcon, ChevronDownIcon } from "lucide-react";
@@ -78,6 +79,7 @@ export function SpacesMenu({
               onClick={onNavigate}
               aria-current={space.id === currentSpace?.id ? "page" : undefined}
             >
+              <SpaceIcon icon={space.icon} />
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="flex items-center gap-1.5">
                   <span className="truncate text-sm font-medium">{space.name}</span>
@@ -122,7 +124,7 @@ export function SpacesMenu({
     return (
       <DropdownMenu>
         <DropdownMenuTrigger aria-current={currentSpace ? "page" : undefined}>
-          <BoxesIcon />空间
+          {currentSpace?.icon ? <SpaceIcon icon={currentSpace.icon} /> : <BoxesIcon />}空间
         </DropdownMenuTrigger>
         {content}
       </DropdownMenu>
@@ -141,7 +143,7 @@ export function SpacesMenu({
             title={currentSpace ? `我的空间：${currentSpace.name}` : "我的空间"}
             className={cn(triggerClassName)}
           >
-            <BoxesIcon className="size-4 shrink-0" aria-hidden />
+            {currentSpace?.icon ? <SpaceIcon icon={currentSpace.icon} /> : <BoxesIcon className="size-4 shrink-0" aria-hidden />}
           </button>
         </DropdownMenuTrigger>
         {content}
@@ -159,7 +161,7 @@ export function SpacesMenu({
           title={currentSpace ? `我的空间：${currentSpace.name}` : "我的空间"}
           className="gap-1.5 rounded-full text-muted-foreground hover:text-foreground"
         >
-          <BoxesIcon className="size-4 shrink-0" aria-hidden />
+          {currentSpace?.icon ? <SpaceIcon icon={currentSpace.icon} /> : <BoxesIcon className="size-4 shrink-0" aria-hidden />}
           {/* 空间名 lg 起展示（lg 收窄到 max-w-32 防撑爆，2xl 放宽到 max-w-40）；中间宽度只留图标 + tooltip */}
           <span className="hidden max-w-32 truncate lg:inline 2xl:max-w-40">
             {currentSpace?.name ?? "我的空间"}

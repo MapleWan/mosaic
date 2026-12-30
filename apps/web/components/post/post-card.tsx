@@ -1,3 +1,4 @@
+import { SpaceIcon } from "@/components/space-icon";
 import Link from "next/link";
 import { FileTextIcon, LockIcon } from "lucide-react";
 
@@ -50,7 +51,10 @@ export function PostCard({
                 {post.authorDisplayName?.trim() || post.authorUsername}
               </Link>
             )}
-            <Link className="relative z-10 truncate hover:underline" href={`/${post.spaceSlug}`}>{post.spaceName}</Link>
+            <Link className="relative z-10 truncate hover:underline" href={`/${post.spaceSlug}`}>
+              {post.spaceIcon && <SpaceIcon icon={post.spaceIcon} className="mr-1 inline-block size-4" />}
+              {post.spaceName}
+            </Link>
           </div>
         )}
         <Heading className={cn("font-semibold tracking-tight text-balance group-hover:text-primary",

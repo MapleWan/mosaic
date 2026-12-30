@@ -1,3 +1,4 @@
+import { SpaceIcon } from "@/components/space-icon";
 import type { Metadata } from "next";
 import type { CSSProperties } from "react";
 import Link from "next/link";
@@ -185,7 +186,11 @@ export default async function PostPage({ params, searchParams }: PostPageProps) 
             href={preview ? backHref : `/${post.spaceSlug ?? spaceSlug}`}
             className="inline-flex items-center gap-1 rounded-full bg-muted/80 px-2 py-0.5 font-medium text-foreground/90 transition-colors duration-[var(--motion-quick)] hover:bg-primary/10 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           >
-            <BoxesIcon className="size-3 shrink-0 opacity-70" aria-hidden />
+            {post.spaceIcon ? (
+              <SpaceIcon icon={post.spaceIcon} className="size-4 shrink-0" />
+            ) : (
+              <BoxesIcon className="size-3 shrink-0 opacity-70" aria-hidden />
+            )}
             <span className="max-w-36 truncate">{post.spaceName}</span>
           </Link>
           <time dateTime={post.publishedAt ?? post.createdAt}>

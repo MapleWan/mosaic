@@ -1,3 +1,4 @@
+import { VectorIconSchema } from '@maple/shared';
 import type {
   PostDetailDto,
   PostListItemDto,
@@ -25,6 +26,7 @@ export const POST_LIST_SELECT = {
     select: {
       slug: true,
       name: true,
+      icon: true,
       visibility: true,
       ownerId: true,
       owner: { select: { username: true, displayName: true } },
@@ -78,6 +80,7 @@ export function toPostListItemDto(
     summary: post.summary,
     spaceSlug: post.space.slug,
     spaceName: post.space.name,
+    spaceIcon: VectorIconSchema.safeParse(post.space.icon).data ?? null,
     // 显式归一化，保证 DTO 永远只出现两个合法枚举值
     visibility: post.visibility === 'public' ? 'public' : 'private',
     status: post.status === 'published' ? 'published' : 'draft',
