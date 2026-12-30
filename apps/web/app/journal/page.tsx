@@ -70,64 +70,57 @@ export default async function JournalPage({ searchParams }: JournalPageProps) {
       <JournalHeader
         eyebrow="Journal / Overview"
         title="每日记录"
-        description="写下今天的工作日志、列出待办、打个卡；内容只有你自己看得到。日志会自动保存，时间轴把某一天按时间排出来，也可以换一天回看。"
+        description="仅自己可见"
       />
 
       <StatsBar stats={today.stats} />
 
-      <section aria-labelledby="journal-timeline-heading" className="mt-6">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="mt-6 mb-5 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-lg font-medium">{selectedDay}</h2>
+        <DayPicker day={selectedDay} today={today.today} />
+      </div>
+      <div className="grid items-start gap-7 xl:grid-cols-2">
+        <section aria-labelledby="journal-log-heading" className="min-w-0">
           <h2
-            id="journal-timeline-heading"
-            className="font-serif text-lg font-medium tracking-tight"
+            id="journal-log-heading"
+            className="mb-4 font-serif text-lg font-medium tracking-tight"
           >
-            时间轴
+            工作日志
           </h2>
-          {/* 窄屏：日期选择器独占一行，按钮才够大 */}
-          <div className="w-full sm:w-auto">
-            <DayPicker day={selectedDay} today={today.today} />
-          </div>
-        </div>
 
-        {dayResult.ok ? (
-          <DayTimeline
-            day={dayResult.data.day}
-            entry={dayResult.data.entry}
-            today={today.today}
-          />
-        ) : (
-          <PageError
-            error={dayResult.error}
-            title="这一天的记录暂时打不开"
-            description="每日记录接口不可用，请确认后端服务后重试。"
-            retryHref={`/journal?day=${selectedDay}`}
-          />
-        )}
-      </section>
-
-      <section aria-labelledby="journal-log-heading" className="mt-10">
-        <h2
-          id="journal-log-heading"
-          className="mb-4 font-serif text-lg font-medium tracking-tight"
-        >
-          工作日志
-        </h2>
-
-        {dayResult.ok ? (
-          <DayLogCard
-            day={dayResult.data.day}
-            entry={dayResult.data.entry}
-            today={today.today}
-          />
-        ) : (
-          <PageError
-            error={dayResult.error}
-            title="这一天的日志暂时打不开"
-            description="每日记录接口不可用，请确认后端服务后重试。"
-            retryHref={`/journal?day=${selectedDay}`}
-          />
-        )}
-      </section>
+          {dayResult.ok ? (
+            <DayLogCard
+              day={dayResult.data.day}
+              entry={dayResult.data.entry}
+              today={today.today}
+            />
+          ) : (
+            <PageError
+              error={dayResult.error}
+              title="这一天的日志暂时打不开"
+              description="每日记录接口不可用，请确认后端服务后重试。"
+              retryHref={`/journal?day=${selectedDay}`}
+            />
+          )}
+        </section>
+        <section aria-labelledby="journal-timeline-heading" className="min-w-0">
+          <h2 id="journal-timeline-heading" className="mb-4 text-lg font-medium">待办时间轴</h2>
+          {dayResult.ok ? (
+            <DayTimeline
+              day={dayResult.data.day}
+              entry={dayResult.data.entry}
+              today={today.today}
+            />
+          ) : (
+            <PageError
+              error={dayResult.error}
+              title="这一天的记录暂时打不开"
+              description="每日记录接口不可用，请确认后端服务后重试。"
+              retryHref={`/journal?day=${selectedDay}`}
+            />
+          )}
+        </section>
+      </div>
     </>
   );
 }

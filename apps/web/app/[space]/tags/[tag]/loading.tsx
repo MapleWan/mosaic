@@ -1,4 +1,4 @@
-import { PostGridSkeleton } from "@/components/layout/page-skeleton";
+import { PostListSkeleton } from "@/components/layout/page-skeleton";
 import { Skeleton } from "@/components/ui/skeleton";
 
 /** 标签页加载态：返回 + 玻璃面板 header + 文章网格(2列)，容器对齐 tags/[tag]/page.tsx */
@@ -18,7 +18,7 @@ export default function Loading() {
       </header>
 
       <section className="mt-8">
-        <PostGridSkeleton columns={3} count={6} />
+        <PostListSkeleton count={6} />
       </section>
     </div>
   );

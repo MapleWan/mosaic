@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import type { CSSProperties } from "react";
+
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
@@ -100,30 +100,19 @@ export default async function HomePage({ searchParams }: HomePageProps) {
   };
 
   return (
-    <div className="mx-auto w-full max-w-page px-4 pb-10 pt-6 sm:px-6 sm:pb-14 sm:pt-8">
-      <header className="motion-reveal border-b border-border/60 pb-8">
-        <h1 className="font-serif text-[1.8rem] leading-tight font-semibold tracking-tight text-balance sm:text-[2.15rem]">
-          最新动态
-        </h1>
-        <p className="mt-2.5 max-w-2xl text-sm leading-relaxed text-muted-foreground text-pretty">
-          社区里所有用户公开的文章，按发布时间倒序排列。
-        </p>
-      </header>
-
-      <section aria-labelledby="feed-posts" className="motion-reveal mt-10 min-w-0" style={{ "--motion-delay": "120ms" } as CSSProperties}>
-        <div className="mb-4 flex items-baseline justify-between gap-3">
-          <h2 id="feed-posts" className="font-serif text-lg font-medium tracking-tight">
-            公开文章
-          </h2>
-          <p className="text-xs text-muted-foreground tabular-nums">共 {formatNumber(total)} 篇</p>
-        </div>
+    <div className="mx-auto w-full max-w-6xl px-4 py-7 sm:px-6 sm:py-10">
+      <section aria-labelledby="feed-posts">
+        <header className="flex items-baseline justify-between gap-3">
+          <h1 id="feed-posts" className="text-2xl font-semibold tracking-tight">最新文章</h1>
+          <p className="text-xs text-muted-foreground">公开文章 · {formatNumber(total)} 篇</p>
+        </header>
 
         <PendingDim>
           <PostList
             posts={posts}
             showSpace
             hrefSuffix="?from=home"
-            columns={3}
+            layout="feed"
             infinite={{ path: "/feed", pageSize: PAGE_SIZE, page, totalPages }}
             emptyTitle="还没有公开内容"
             emptyDescription="大家还没有发布公开文章。登录后可以从自己的空间开始写第一篇。"

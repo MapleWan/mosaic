@@ -259,7 +259,6 @@ export default async function ProfilePage({ params, searchParams }: ProfilePageP
               <PostList
                 posts={posts}
                 showSpace
-                columns={3}
                 infinite={{
                   path: "/feed",
                   query: { author: username },

@@ -33,10 +33,11 @@ type PostPageProps = {
   searchParams: Promise<{ from?: string | string[] }>;
 };
 
-export async function generateMetadata({ params }: PostPageProps): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: PostPageProps): Promise<Metadata> {
   const { space, slug } = await params;
+  const preview = (await searchParams).from === "public";
   const [result, settings] = await Promise.all([
-    attempt(getPost(space, slug)),
+    attempt(getPost(space, slug, preview)),
     getSiteSettingsSafe(),
   ]);
 
@@ -90,11 +91,12 @@ export default async function PostPage({ params, searchParams }: PostPageProps) 
   const { from: fromParam } = await searchParams;
   const fromHome = (Array.isArray(fromParam) ? fromParam[0] : fromParam) === "home";
   // 回站点主页必须带 ?view=site：根路径会按「首页默认打开的页面」重定向到默认空间 / 每日记录
-  const backHref = fromHome ? SITE_HOME_HREF : `/${spaceSlug}`;
-  const backSuffix = fromHome ? "?from=home" : "";
+  const preview = fromParam === "public";
+  const backHref = fromHome ? SITE_HOME_HREF : preview ? `/${spaceSlug}/public` : `/${spaceSlug}`;
+  const backSuffix = fromHome ? "?from=home" : preview ? "?from=public" : "";
 
   const [postResult, spaceResult, tagsResult] = await Promise.all([
-    attempt(getPost(spaceSlug, slug)),
+    attempt(getPost(spaceSlug, slug, preview)),
     attempt(getSpace(spaceSlug)),
     attempt(getTags(spaceSlug)),
   ]);
@@ -139,9 +141,8 @@ export default async function PostPage({ params, searchParams }: PostPageProps) 
         /* xl 起正文按阅读列居中；有目录时两侧再为悬浮目录让位（样式见 globals.css） */
         data-has-toc={hasToc ? "" : undefined}
       >
-        {/* 文章操作条：返回链接 + owner 操作，随正文滚动悬浮在顶栏下方。
-            玻璃配方与顶栏 SiteHeader 完全一致，两条叠起来读作同一块玻璃面 */}
-        <div className="sticky top-16 z-30 -mx-4 border-b border-border/60 bg-background/70 px-4 py-2 backdrop-blur-xl backdrop-saturate-150 supports-[backdrop-filter]:bg-background/60 sm:-mx-6 sm:px-6 xl:mx-0 xl:px-0">
+        {/* 专注阅读只保留这一条操作栏。 */}
+        <div className="sticky top-0 z-30 -mx-4 border-b border-border/60 bg-background/70 px-4 py-2 backdrop-blur-xl backdrop-saturate-150 supports-[backdrop-filter]:bg-background/60 sm:-mx-6 sm:px-6 xl:mx-0 xl:px-0">
           <div className="flex items-center justify-between gap-3">
             <Link
               href={backHref}
@@ -151,7 +152,7 @@ export default async function PostPage({ params, searchParams }: PostPageProps) 
                 className="size-4 shrink-0 transition-transform duration-[var(--motion-standard)] ease-[var(--ease-maple)] group-hover/back:-translate-x-0.5"
                 aria-hidden
               />
-              <span className="truncate">{fromHome ? "站点主页" : spaceName}</span>
+              <span className="truncate">{fromHome ? "社区" : spaceName}</span>
             </Link>
 
             {showMarkers && (
@@ -190,7 +191,7 @@ export default async function PostPage({ params, searchParams }: PostPageProps) 
               </>
             )}
             <Link
-              href={`/${post.spaceSlug ?? spaceSlug}`}
+              href={preview ? backHref : `/${post.spaceSlug ?? spaceSlug}`}
               className="inline-flex items-center gap-1 rounded-full bg-muted/80 px-2 py-0.5 font-medium text-foreground/90 transition-colors duration-[var(--motion-quick)] hover:bg-primary/10 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             >
               <BoxesIcon className="size-3 shrink-0 opacity-70" aria-hidden />
@@ -214,7 +215,7 @@ export default async function PostPage({ params, searchParams }: PostPageProps) 
                   spaceSlug={spaceSlug}
                   postSlug={slug}
                   initialCount={post.viewCount}
-                  skip={showMarkers}
+                  skip={showMarkers || preview}
                 />
               </>
             )}
@@ -279,6 +280,15 @@ export default async function PostPage({ params, searchParams }: PostPageProps) 
           )}
         </header>
 
+        {post.coverImage && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={imageUrl(post.coverImage.id, "raw")}
+            alt=""
+            className="mt-6 max-h-[55vh] w-full rounded-xl object-cover"
+          />
+        )}
+
         <div className="mt-8">
           <div className="min-w-0">
             <MarkdownRenderer content={post.contentMd} className="prose-wide" />
@@ -326,7 +336,7 @@ export default async function PostPage({ params, searchParams }: PostPageProps) 
               <Button asChild variant="ghost" size="sm" className="-ml-2.5 rounded-full text-muted-foreground">
                 <Link href={backHref}>
                   <ArrowLeftIcon className="size-3.5" aria-hidden />
-                  {fromHome ? "返回站点主页" : `返回${spaceName}`}
+                  {fromHome ? "返回社区" : `返回${spaceName}`}
                 </Link>
               </Button>
             </div>

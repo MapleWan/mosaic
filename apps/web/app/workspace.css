@@ -1,0 +1,81 @@
+/* Public pages keep their centered header. A workspace takes only the space
+   left by its navigation, including full-height chat and editor layouts. */
+body:has(.work-side) {
+  --rail: clamp(13.5rem, 17vw, 16rem);
+  --mobile-bar: calc(4rem + env(safe-area-inset-bottom));
+}
+body:has(.work-side[data-compact=true]) { --rail: 4.25rem; }
+body:has(.work-side, .post-reading-column, .editor-shell) .site-footer,
+html .launcher-dock[hidden] { display: none; }
+#main { min-width: 0; }
+.work-side, .work-bottom {
+  position: fixed;
+  z-index: 40;
+  background: color-mix(in oklab, var(--background) 95%, var(--primary));
+}
+.work-side {
+  inset: 0 auto 0 0;
+  width: var(--rail);
+  display: flex;
+  flex-direction: column;
+  gap: .375rem;
+  padding: 1.25rem .875rem .875rem;
+  border-right: 1px solid var(--border);
+}
+.work-side nav { scrollbar-width: thin; }
+.work-link {
+  display: flex;
+  gap: .75rem;
+  align-items: center;
+  width: 100%;
+  min-height: 2.5rem;
+  border-radius: .55rem;
+  padding: .5rem .75rem;
+  margin: .125rem 0;
+  color: color-mix(in srgb, var(--foreground) 84%, var(--muted-foreground));
+  font-size: .875rem;
+}
+.work-link svg { width: 1.05rem; height: 1.05rem; stroke-width: 1.7; flex: none; }
+.work-link:hover { background: var(--accent); }
+.work-link[aria-current] {
+  color: var(--primary);
+  background: color-mix(in oklab, var(--primary) 13%, var(--background));
+  font-weight: 600;
+}
+.work-group { margin: 1.35rem .75rem .4rem; color: var(--muted-foreground); font-size: .75rem; }
+.work-user { border-top: 1px solid var(--border); padding: .875rem .375rem 0; display: flex; align-items: center; gap: .65rem; }
+.work-side[data-compact=true] { padding-inline: .625rem; }
+.work-side[data-compact=true] :is(.work-link,.work-user,.work-side>div:first-child) { justify-content:center; padding-inline: 0; }
+.work-side[data-compact=true] :is(.work-link span,.work-link kbd,.work-link svg ~ svg,.work-user>span) { display: none; }
+.work-side[data-compact=true] .work-group { font-size: 0; margin: .8rem .3rem; border-top: 1px solid var(--border); }
+.work-menu .work-link { min-height: 44px; }
+.work-bottom { display: none; }
+@media (min-width: 48rem) {
+  body:has(.work-side) #main { margin-left: var(--rail); }
+}
+@media (max-width: 47.999rem) {
+  .work-side { display: none; }
+  body:has(.work-side) #main { padding-bottom: var(--mobile-bar); }
+  body:has(.work-side) .launcher-dock,
+  body:has(.work-side) button[aria-label="回到顶部"] { bottom: calc(var(--mobile-bar) + .75rem); }
+  .work-bottom {
+    inset: auto 0 0;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0,1fr));
+    height: var(--mobile-bar);
+    padding-bottom: env(safe-area-inset-bottom);
+    border-top: 1px solid var(--border);
+  }
+  .work-bottom > :is(a,button) {
+    display:flex; flex-direction:column; justify-content:center; align-items:center;
+    gap:.25rem; font-size:.7rem; color:var(--muted-foreground);
+  }
+  .work-bottom [aria-current] { color:var(--primary); font-weight:600; }
+  .work-bottom svg { width:1.2rem; height:1.2rem; }
+}
+.post-reading-column { width: 100%; max-width: 48rem; margin-inline:auto; }
+@media (min-width:80rem) {
+  .post-reading-column[data-has-toc] { max-width:min(48rem, calc(100vw - 32rem)); }
+  .toc-float-dock[data-side=right] { right:max(1rem, calc((100vw - min(48rem, calc(100vw - 32rem))) / 2 - 15rem)); }
+  .toc-float-dock[data-side=left] { left:max(1rem, calc((100vw - min(48rem, calc(100vw - 32rem))) / 2 - 15rem)); }
+}

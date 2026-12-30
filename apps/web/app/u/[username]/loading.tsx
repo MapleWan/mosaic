@@ -1,4 +1,4 @@
-import { PostGridSkeleton } from "@/components/layout/page-skeleton";
+import { PostListSkeleton } from "@/components/layout/page-skeleton";
 import { Skeleton } from "@/components/ui/skeleton";
 
 /** 用户主页加载态：资料卡 + 公开空间网格 + 三列文章网格，容器对齐 u/[username]/page.tsx */
@@ -43,7 +43,7 @@ export default function Loading() {
           <Skeleton className="h-5 w-24" />
           <Skeleton className="h-3 w-16" />
         </div>
-        <PostGridSkeleton columns={3} count={6} />
+        <PostListSkeleton count={6} />
       </section>
     </div>
   );

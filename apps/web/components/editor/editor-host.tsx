@@ -1832,8 +1832,8 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
     // editor-shell：给全局 CSS 一个钩子（整屏书写面收起站点页脚 + 锁高不外滚）
     // lg 用 flex-1/min-h-0 而不是写死 h-[calc(100dvh-4rem)]：写死的高度与
     // 实际分配到 main 的高度会差几个像素，反而把文档撑出一像素的溢出
-    <div className="editor-shell min-h-[calc(100dvh-4rem)] lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
-      <header className="glass-bar sticky top-16 z-30 border-b border-border/60">
+    <div className="editor-shell min-h-dvh lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
+      <header className="glass-bar sticky top-0 z-30 border-b border-border/60">
         <div className="mx-auto grid w-full max-w-[78rem] grid-cols-[minmax(0,1fr)_auto] items-center px-3 sm:px-5 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
           <div className="flex min-w-0 items-center gap-2 py-2">
             <Button

@@ -7,10 +7,7 @@ import { ArticleScrollReset } from "@/components/layout/article-scroll-reset";
 import { NavProgressProvider, TopProgressBar } from "@/components/layout/nav-progress";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
-import { MobileNavDock } from "@/components/layout/mobile-nav-dock";
 import { SkipLink } from "@/components/layout/skip-link";
-import { AgentLauncher } from "@/components/agents/agent-launcher";
-import { NotesLauncher } from "@/components/notes/notes-launcher";
 import { MustChangePasswordDialog } from "@/components/auth/must-change-password-dialog";
 import { ThemeProvider } from "@/components/theme/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
@@ -20,6 +17,7 @@ import { FALLBACK_SITE_NAME, SITE_URL } from "@/lib/seo";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 
 import "./globals.css";
+import "./workspace.css";
 
 const DEFAULT_DESCRIPTION =
   "按空间收纳的笔记与长文，支持私密写作、分享链接与全文搜索。";
@@ -102,17 +100,6 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
               <ArticleScrollReset />
               <BackToTop />
               <SiteFooter siteName={siteName} tagline={tagline} viewer={viewer} />
-              {/* 左侧导航坞（窄屏专用）：把顶栏在 md 以下收起的一级入口放出来，
-                  收起时只是一枚贴边手柄，点开滑出一列图标；md 以上不渲染 */}
-              <MobileNavDock viewer={viewer} spaces={spaces} agentsEnabled={agentsEnabled} />
-              {/* 底部居中悬浮坞：便笺与智能体共用一枚玻璃胶囊，点击或上滑打开各自面板；
-                  两个子入口在各自的完整页面里会自行隐藏，都隐藏时坞整体不占位 */}
-              {(agentsEnabled || viewer.authenticated) && (
-                <div className="launcher-dock" role="toolbar" aria-label="快捷入口">
-                  {viewer.authenticated && <NotesLauncher />}
-                  {agentsEnabled && <AgentLauncher user={viewer.user} />}
-                </div>
-              )}
               {/* 管理员重置密码后：临时密码用户被不可关闭的弹窗强制改密 */}
               <MustChangePasswordDialog required={viewer.user?.mustChangePassword === true} />
             </TooltipProvider>

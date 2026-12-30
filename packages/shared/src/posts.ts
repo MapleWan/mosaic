@@ -191,6 +191,7 @@ export const PostListQuerySchema = PaginationQuerySchema.extend({
   tagSlug: z.string().min(1).optional(),
   seriesSlug: z.string().min(1).optional(),
   status: PostStatusSchema.optional(),
+  visibility: VisibilitySchema.optional(),
   /** 只看尚未归属任何系列的文章（批量挑选弹层用）；只做收窄，不放宽可见性 */
   noSeries: z.enum(['true', 'false']).optional(),
 });

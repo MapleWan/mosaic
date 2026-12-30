@@ -135,7 +135,7 @@ export function AssetToolbar({
   return (
     <div
       className={cn(
-        "sticky top-16 z-10 flex min-h-15 flex-wrap items-center gap-x-2.5 gap-y-1 rounded-t-xl border-b border-border/80 bg-card/95 px-4 py-2.5 backdrop-blur-xl sm:gap-x-3 sm:px-5 sm:py-3",
+        "sticky top-0 z-10 flex min-h-15 flex-wrap items-center gap-x-2.5 gap-y-1 rounded-t-xl border-b border-border/80 bg-card/95 px-4 py-2.5 backdrop-blur-xl sm:gap-x-3 sm:px-5 sm:py-3",
         selected > 0 && "bg-accent/95",
       )}
     >

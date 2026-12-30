@@ -148,11 +148,13 @@ export type PostListParams = {
   seriesSlug?: string;
   /** 仅空间 owner 有效；匿名请求里的 status 会被 API 忽略 */
   status?: "draft" | "published";
+  visibility?: "private" | "public";
 };
 
 export function getPosts(
   spaceSlug: string,
   params: PostListParams = {},
+  anonymous = false,
 ): Promise<Paginated<PostListItemDto>> {
   const search = new URLSearchParams();
   if (params.page && params.page > 1) search.set("page", String(params.page));
@@ -160,16 +162,19 @@ export function getPosts(
   if (params.tagSlug) search.set("tagSlug", params.tagSlug);
   if (params.seriesSlug) search.set("seriesSlug", params.seriesSlug);
   if (params.status) search.set("status", params.status);
+  if (params.visibility) search.set("visibility", params.visibility);
 
   const query = search.toString();
   return apiGet<Paginated<PostListItemDto>>(
     `/spaces/${encodeURIComponent(spaceSlug)}/posts${query ? `?${query}` : ""}`,
+    { anonymous },
   );
 }
 
-export function getPost(spaceSlug: string, postSlug: string): Promise<PostDetailDto> {
+export function getPost(spaceSlug: string, postSlug: string, anonymous = false): Promise<PostDetailDto> {
   return apiGet<PostDetailDto>(
     `/spaces/${encodeURIComponent(spaceSlug)}/posts/${encodeURIComponent(postSlug)}`,
+    { anonymous },
   );
 }
 

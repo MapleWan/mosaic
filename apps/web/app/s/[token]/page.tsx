@@ -188,7 +188,7 @@ export default async function SharePage({ params }: SharePageProps) {
         data-has-toc={hasToc ? "" : undefined}
       >
         {/* 分享标识条：玻璃配方与文章详情页工具条一致，随正文滚动悬浮 */}
-        <div className="sticky top-16 z-30 -mx-4 border-b border-border/60 bg-background/70 px-4 py-2 backdrop-blur-xl backdrop-saturate-150 supports-[backdrop-filter]:bg-background/60 sm:-mx-6 sm:px-6 xl:mx-0 xl:px-0">
+        <div className="sticky top-0 z-30 -mx-4 border-b border-border/60 bg-background/70 px-4 py-2 backdrop-blur-xl backdrop-saturate-150 supports-[backdrop-filter]:bg-background/60 sm:-mx-6 sm:px-6 xl:mx-0 xl:px-0">
           <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
             <span className="inline-flex items-center gap-1.5 font-medium text-foreground/85">
               <Share2Icon className="size-3.5" aria-hidden />

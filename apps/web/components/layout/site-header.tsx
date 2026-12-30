@@ -4,19 +4,9 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  BlocksIcon,
-  CheckIcon,
-  HomeIcon,
-  ImageIcon,
-  LayoutGridIcon,
-  LogOutIcon,
-  MenuIcon,
-  NotebookPenIcon,
-  PenLineIcon,
-  SearchIcon,
-  SettingsIcon,
-  SparklesIcon,
-  UserRoundIcon,
+  ArrowUpRight, Blocks, BookOpen, CalendarDays, Compass, ImageIcon, LockKeyhole,
+  LogOutIcon, Menu, Palette, PanelLeft, PenLine, Plus, Search, SettingsIcon, Sparkles,
+  StickyNote, UserRoundIcon, type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -36,15 +26,10 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
-  SheetTrigger,
+  Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger,
 } from "@/components/ui/sheet";
-import { Separator } from "@/components/ui/separator";
+import { NotesLauncher } from "@/components/notes/notes-launcher";
+import { AgentLauncher } from "@/components/agents/agent-launcher";
 import { signOut as requestSignOut } from "@/lib/api/auth";
 import { SITE_HOME_HREF } from "@/lib/site-home";
 import { cn } from "@/lib/utils";
@@ -63,114 +48,11 @@ function Brand({ siteName = "Mosaic" }: { siteName?: string }) {
     <Link
       href="/"
       aria-label={`${siteName} 站点主页`}
-      className="group flex shrink-0 items-center gap-2.5 rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
+      className="group min-w-0 flex items-center gap-1.5 rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
     >
       <MosaicMark animated className="size-9 shrink-0 transition-transform duration-200 group-hover:-rotate-3" />
-      <span className="flex flex-col leading-none">
-        <span className="font-serif text-[1.05rem] font-semibold tracking-tight">{siteName}</span>
-        <span className="mt-1.5 text-[0.6rem] uppercase tracking-[0.24em] text-muted-foreground">
-          pieces of thought
-        </span>
-      </span>
+      <span className="truncate font-serif text-xl font-semibold tracking-tight">{siteName}</span>
     </Link>
-  );
-}
-
-function SpaceList({
-  spaces,
-  currentSpaceId,
-  defaultSpaceId,
-  onNavigate,
-}: {
-  spaces: SpaceDto[];
-  currentSpaceId?: string;
-  defaultSpaceId?: string | null;
-  onNavigate?: () => void;
-}) {
-  if (spaces.length === 0) {
-    return (
-      <p className="px-2 py-3 text-sm text-muted-foreground">
-        还没有空间。可以在「设置 / 空间管理」里创建。
-      </p>
-    );
-  }
-
-  return (
-    <ul className="flex flex-col gap-0.5">
-      {spaces.map((space) => (
-        <li key={space.id}>
-          <Link
-            href={`/${space.slug}`}
-            onClick={onNavigate}
-            aria-current={space.id === currentSpaceId ? "page" : undefined}
-            className={cn(
-              "flex items-center gap-2.5 rounded-md px-2 py-2 text-sm text-foreground/90 transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-              space.id === currentSpaceId && "bg-accent font-medium text-accent-foreground",
-            )}
-          >
-            <span
-              aria-hidden
-              className="grid size-6 shrink-0 place-items-center rounded-[calc(var(--radius)*0.5)] bg-accent text-accent-foreground"
-            >
-              <LayoutGridIcon className="size-3.5" />
-            </span>
-            <span className="min-w-0 flex-1 truncate">{space.name}</span>
-            {space.id === defaultSpaceId && (
-              <span className="shrink-0 rounded-full bg-primary/12 px-1.5 py-0.5 text-[0.6rem] text-primary">
-                默认
-              </span>
-            )}
-            {space.id === currentSpaceId && <CheckIcon className="size-3.5 shrink-0" aria-hidden />}
-            {/* 与桌面端 SpacesMenu 同口径：公开中性色、私密琥珀色醒目标注 */}
-            <span
-              className={cn(
-                "shrink-0 rounded-full border px-1.5 py-0.5 text-[0.6rem]",
-                space.visibility === "private"
-                  ? "border-amber-500/30 text-amber-700 dark:text-amber-300"
-                  : "border-border/70 text-muted-foreground",
-              )}
-            >
-              {space.visibility === "private" ? "私密" : "公开"}
-            </span>
-          </Link>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function WritePostButton({
-  viewer,
-  spaces,
-  currentSpace,
-}: {
-  viewer: Viewer;
-  spaces: SpaceDto[];
-  currentSpace?: SpaceDto;
-}) {
-  // 只能写自己 owner 的空间：优先当前所在的自己的空间，否则取自己第一个
-  const manageable = spaces.filter((space) => space.canManage);
-  const targetSpace =
-    currentSpace?.canManage ? currentSpace : (manageable[0] ?? null);
-  const target = targetSpace ? `/${targetSpace.slug}/posts/new` : "/settings/spaces";
-  const href = viewer.authenticated
-    ? target
-    : `/login?next=${encodeURIComponent(target)}`;
-  const label = targetSpace ? "写文章" : "先创建空间";
-
-  return (
-    <Button
-      asChild
-      size="sm"
-      className="rounded-full"
-      aria-label={viewer.authenticated ? label : `登录后${label}`}
-      title={viewer.authenticated ? label : `登录后${label}`}
-    >
-      <Link href={href}>
-        <PenLineIcon className="size-4" aria-hidden />
-        <span className="hidden lg:inline">{label}</span>
-      </Link>
-    </Button>
   );
 }
 
@@ -305,336 +187,175 @@ function AccountArea({ viewer }: { viewer: Viewer }) {
   );
 }
 
-function MobileNav({
-  viewer,
-  spaces,
-  currentSpace,
-  agentsEnabled = false,
-}: {
-  viewer: Viewer;
-  spaces: SpaceDto[];
-  currentSpace?: SpaceDto;
-  agentsEnabled?: boolean;
-}) {
-  const [open, setOpen] = React.useState(false);
-  const router = useRouter();
-  const [signingOut, setSigningOut] = React.useState(false);
-  const close = () => setOpen(false);
-  // 与桌面端 SpacesMenu 同口径：只有登录后的自己的空间；写文章也只在其中选
-  const mySpaces = viewer.authenticated ? spaces.filter((space) => space.canManage) : [];
-  const writeSpace = mySpaces.find((space) => space.id === currentSpace?.id) ?? (mySpaces[0] ?? null);
-  const writeHref = writeSpace ? `/${writeSpace.slug}/posts/new` : null;
-  const displayName = viewer.user?.displayName?.trim() || viewer.user?.username || "我的账户";
+type Destination = { href: string; label: string; icon: LucideIcon; private?: boolean };
 
-  async function signOut() {
-    setSigningOut(true);
-    try {
-      const result = await requestSignOut();
-      if (!result.ok) {
-        // 失败保持登录态并给出提示，不关闭抽屉、不跳转
-        toast.error(result.message);
-        return;
-      }
-      setOpen(false);
-      router.refresh();
-      router.push("/");
-    } finally {
-      setSigningOut(false);
-    }
-  }
-
+function NavigationLink({ item, active }: { item: Destination; active: boolean }) {
   return (
-    <Sheet open={open} onOpenChange={setOpen}>
-      <SheetTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="rounded-full md:hidden"
-          aria-label="打开导航菜单"
-        >
-          <MenuIcon className="size-4" aria-hidden />
-        </Button>
-      </SheetTrigger>
-      <SheetContent
-        side="right"
-        className="glass-panel w-[min(20rem,88vw)] gap-0 border-0 bg-popover/90 p-0 backdrop-blur-2xl"
-      >
-        <SheetHeader className="gap-1 px-4 pt-4 pb-3">
-          <SheetTitle className="font-serif">导航</SheetTitle>
-          <SheetDescription className="text-xs">
-            {currentSpace ? `当前空间：${currentSpace.name}` : "空间、搜索与主题设置"}
-          </SheetDescription>
-        </SheetHeader>
-
-        <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 pb-6">
-          <Button
-            variant="outline"
-            className="justify-start gap-2 rounded-full"
-            onClick={() => {
-              setOpen(false);
-              window.dispatchEvent(new Event(OPEN_SEARCH_EVENT));
-            }}
-          >
-            <SearchIcon className="size-4" aria-hidden />
-            搜索文章…
-          </Button>
-
-          {/* 与桌面端同口径：站点主页（社区 feed）与我的空间是两个并列入口。
-             必须带 ?view=site：根路径会按「首页默认打开的页面」重定向到默认空间 / 每日记录 */}
-          <Button asChild variant="ghost" className="justify-start gap-2 rounded-full">
-            <Link href={SITE_HOME_HREF} onClick={close}>
-              <HomeIcon className="size-4" aria-hidden />
-              站点主页
-            </Link>
-          </Button>
-
-          {viewer.authenticated && viewer.user && (
-            <Link
-              href={`/u/${viewer.user.username}`}
-              onClick={close}
-              className="flex items-center gap-3 rounded-[var(--radius-lg)] border border-border/60 bg-card/40 px-3 py-2.5 transition-colors hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-            >
-              <UserAvatar user={viewer.user} className="size-11 text-base" />
-              <span className="flex min-w-0 flex-col leading-tight text-left">
-                <span className="truncate text-sm font-medium text-foreground">{displayName}</span>
-                <span className="truncate text-xs text-muted-foreground">@{viewer.user.username}</span>
-              </span>
-            </Link>
-          )}
-
-          {viewer.authenticated && (
-            <div className="flex flex-col gap-1.5">
-              <p className="px-1 text-[0.65rem] uppercase tracking-[0.18em] text-muted-foreground">
-                我的空间
-              </p>
-              <SpaceList
-                spaces={mySpaces}
-                currentSpaceId={currentSpace?.id}
-                defaultSpaceId={viewer.user?.defaultSpaceId}
-                onNavigate={close}
-              />
-            </div>
-          )}
-
-          <Separator />
-
-          <div className="flex flex-col gap-1.5">
-            <p className="px-1 text-[0.65rem] uppercase tracking-[0.18em] text-muted-foreground">
-              主题
-            </p>
-            <ThemeControls />
-          </div>
-        </div>
-
-        <SheetFooter className="gap-2 border-t border-border/60 px-4 py-4">
-          {viewer.authenticated ? (
-            <>
-              {writeHref ? (
-                <Button asChild variant="default" className="w-full justify-center gap-2">
-                  <Link href={writeHref} onClick={close}>
-                    <PenLineIcon className="size-4" aria-hidden />
-                    写文章
-                  </Link>
-                </Button>
-              ) : (
-                <Button asChild variant="default" className="w-full justify-center gap-2">
-                  <Link href="/settings/spaces" onClick={close}>
-                    <PenLineIcon className="size-4" aria-hidden />
-                    先创建空间
-                  </Link>
-                </Button>
-              )}
-              {/* 「我的主页」已升为抽屉顶部一级入口，脚部不再重复 */}
-              <Button asChild variant="ghost" className="w-full justify-center gap-2">
-                <Link href="/journal" onClick={close}>
-                  <NotebookPenIcon className="size-4" aria-hidden />
-                  每日记录
-                </Link>
-              </Button>
-              {agentsEnabled && (
-                <Button asChild variant="ghost" className="w-full justify-center gap-2">
-                  <Link href="/agents" onClick={close}>
-                    <SparklesIcon className="size-4" aria-hidden />
-                    智能体
-                  </Link>
-                </Button>
-              )}
-              <Button asChild variant="ghost" className="w-full justify-center gap-2">
-                <Link href="/assets" onClick={close}>
-                  <BlocksIcon className="size-4" aria-hidden />
-                  资产
-                </Link>
-              </Button>
-              <Button asChild variant="ghost" className="w-full justify-center gap-2">
-                <Link href="/settings" onClick={close}>
-                  <SettingsIcon className="size-4" aria-hidden />
-                  设置
-                </Link>
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                className="w-full justify-center gap-2 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                disabled={signingOut}
-                onClick={() => void signOut()}
-              >
-                <LogOutIcon className="size-4" aria-hidden />
-                {signingOut ? "退出中…" : "退出登录"}
-              </Button>
-            </>
-          ) : (
-            <Button asChild className="w-full justify-center gap-2">
-              <Link href="/login" onClick={close}>
-                <UserRoundIcon className="size-4" aria-hidden />
-                登录
-              </Link>
-            </Button>
-          )}
-        </SheetFooter>
-      </SheetContent>
-    </Sheet>
+    <Link href={item.href} title={item.label} aria-label={item.label}
+      aria-current={active ? "page" : undefined} className="work-link">
+      <item.icon aria-hidden />
+      <span className="truncate">{item.label}</span>
+      {item.private && <LockKeyhole className="ml-auto size-3.5!" aria-label="私密空间" />}
+    </Link>
   );
 }
 
+const journal = { href: "/journal", label: "每日记录", icon: CalendarDays };
+const notes = { href: "/journal/notes", label: "便笺", icon: StickyNote };
+const settings = { href: "/settings", label: "设置", icon: SettingsIcon };
+
+function openSearch() {
+  window.dispatchEvent(new Event(OPEN_SEARCH_EVENT));
+}
+
 export function SiteHeader({ viewer, spaces, siteName = "Mosaic", agentsEnabled = false }: SiteHeaderProps) {
-  const pathname = usePathname();
-  const currentSpace = spaces.find(
-    (space) => pathname === `/${space.slug}` || pathname.startsWith(`/${space.slug}/`),
-  );
-  // 切换入口只对登录用户开放，且只列我拥有的空间（canManage）；
-  // 别人的公共空间从首页聚合流进入，不混进「我的空间」导航。
-  const mySpaces = viewer.authenticated ? spaces.filter((space) => space.canManage) : [];
-  const myCurrentSpace = mySpaces.find((space) => space.id === currentSpace?.id);
+  const path = usePathname();
+  const [collapsed, setCollapsed] = React.useState(false);
+  const [more, setMore] = React.useState(false);
+  const [quick, setQuick] = React.useState(false);
+  const mine = viewer.authenticated ? spaces.filter(s => s.canManage) : [];
+  const current = mine.find(s => path === "/" + s.slug || path.startsWith("/" + s.slug + "/"));
+  const fallback = mine.find(s => s.id === viewer.user?.defaultSpaceId) ?? mine[0];
+  const target = current ?? fallback;
+  const compose = target ? "/" + target.slug + "/posts/new" : "/settings/spaces";
+  const preview = current && path === "/" + current.slug + "/public";
+  const focus = /^\/[^/]+\/posts\/[^/]+(?:\/edit)?$/.test(path) || /^\/s\/[^/]+$/.test(path);
+  const chat = path === "/agents";
+  const work = viewer.authenticated && !focus && !preview &&
+    (!!current || /^\/(journal|images|agents|assets|settings)(\/|$)/.test(path));
+  const [previous, setPrevious] = React.useState("");
+  const tools: Destination[] = [
+    ...(agentsEnabled ? [{href: "/agents", label: "智能体", icon: Sparkles}] : []),
+    {href: "/assets", label: "资产", icon: Blocks},
+    {href: "/images", label: "图片库", icon: ImageIcon},
+  ];
+  const active = (href: string) => href === "/journal"
+    ? path.startsWith("/journal") && !path.startsWith(notes.href)
+    : path === href || path.startsWith(href + "/");
+  const [chatExpanded, setChatExpanded] = React.useState(false);
+  const compact = chat ? !chatExpanded : collapsed;
+  const quickAvailable = viewer.authenticated && (path !== notes.href || agentsEnabled);
+
+  React.useEffect(() => {
+    setMore(false);
+    setQuick(false);
+    if (work) setPrevious(path + window.location.search);
+  }, [path, work]);
+  React.useEffect(() => {
+    if (!quickAvailable) return;
+    function toggle(e: KeyboardEvent) {
+      if (e.altKey && e.code === "Slash") {
+        e.preventDefault();
+        setQuick(value => !value);
+      }
+    }
+    window.addEventListener("keydown", toggle);
+    return () => window.removeEventListener("keydown", toggle);
+  }, [quickAvailable]);
+
+  const search = <button type="button" className="work-link" aria-label="搜索" title="搜索 (⌘/Ctrl K)"
+    onClick={() => {setMore(false); openSearch();}}>
+    <Search /><span>搜索</span><kbd className="ml-auto text-xs text-muted-foreground">⌘ K</kbd>
+  </button>;
+  const quickButton = quickAvailable && <button type="button" className="work-link" title="快捷工具 (Alt + /)"
+    aria-label="快捷工具" aria-expanded={quick} onClick={() => {setMore(false); setQuick(v => !v);}}>
+    <PenLine /><span>快捷工具</span>
+  </button>;
 
   return (
-    <header
-      id="top"
-      className={cn(
-        "sticky top-0 z-40 border-b border-border/60",
-        "bg-background/70 backdrop-blur-xl backdrop-saturate-150",
-        "supports-[backdrop-filter]:bg-background/60",
+    <>
+      <div hidden><SearchCommand spaces={spaces} viewer={viewer} /></div>
+      {work ? (
+        <>
+          <aside id="top" className="work-side" data-compact={compact} aria-label="个人工作台">
+            <div className="flex items-center justify-between gap-1 px-1 pb-4">
+              {!compact && <Brand siteName={siteName} />}
+              <button type="button" onClick={() => chat ? setChatExpanded(!chatExpanded) : setCollapsed(!collapsed)}
+                className="rounded-md p-2 text-muted-foreground hover:bg-accent"
+                aria-label={compact ? "展开导航" : "收起导航"} aria-expanded={!compact}>
+                <PanelLeft className="size-4" />
+              </button>
+            </div>
+            <nav className="min-h-0 flex-1 overflow-y-auto" aria-label="工作台导航">
+              {search}
+              {[journal,notes].map(item => <NavigationLink key={item.href} item={item} active={active(item.href)} />)}
+              <p className="work-group">我的空间</p>
+              {mine.map(s => <NavigationLink key={s.id} active={s.id === current?.id}
+                item={{href: "/" + s.slug, label: s.name, icon: BookOpen, private: s.visibility === "private"}} />)}
+              {!mine.length && <NavigationLink item={{...settings, href:"/settings/spaces",label:"创建空间",icon:Plus}} active={false} />}
+              <p className="work-group">工具</p>
+              {tools.map(item => <NavigationLink key={item.href} item={item} active={active(item.href)} />)}
+              {quickButton}
+              {(target && (!current || path !== "/" + current.slug)) && (
+                <NavigationLink item={{href: compose, label: "写文章", icon: Plus}} active={false} />
+              )}
+            </nav>
+            <Link className="work-link" href={SITE_HOME_HREF} title="社区" aria-label="社区"><Compass /><span>社区</span><ArrowUpRight className="ml-auto" /></Link>
+            <div className="work-user">
+              <AccountArea viewer={viewer} />
+              <span className="min-w-0 flex-1 truncate text-sm font-medium">{viewer.user?.displayName || viewer.user?.username}</span>
+              {!compact && <Link href="/settings" aria-label="设置" className="p-2"><SettingsIcon className="size-4" /></Link>}
+            </div>
+          </aside>
+          <nav className="work-bottom" aria-label="工作台导航">
+            <SpacesMenu spaces={mine} currentSpace={current} defaultSpaceId={viewer.user?.defaultSpaceId} side="top" mobile />
+            <Link href="/journal" aria-current={path.startsWith("/journal") ? "page" : undefined}><CalendarDays />每日</Link>
+            <Link href={compose} aria-label={target ? "写文章" : "创建空间"}><Plus className="size-10! rounded-xl bg-primary p-2 text-primary-foreground" /></Link>
+            <Link href={SITE_HOME_HREF}><Compass />社区</Link>
+            <Sheet open={more} onOpenChange={setMore}>
+              <SheetTrigger><Menu />更多</SheetTrigger>
+              <SheetContent side="bottom" className="max-h-[85dvh] overflow-y-auto p-4">
+                <SheetHeader className="p-0"><SheetTitle>更多</SheetTitle></SheetHeader>
+                <div className="work-menu" onClick={e => { if ((e.target as Element).closest("a")) setMore(false); }}>
+                  {search}
+                  {[notes,...tools,settings].map(item => <NavigationLink key={item.href} item={item} active={active(item.href)} />)}
+                  {quickButton}
+                  <div className="mt-3 flex items-center gap-3 border-t pt-3"><AccountArea viewer={viewer} />{viewer.user?.username}</div>
+                </div>
+              </SheetContent>
+            </Sheet>
+          </nav>
+        </>
+      ) : !focus && (
+        <header id="top" className="sticky top-0 z-40 border-b border-border/60 bg-background/90 backdrop-blur-xl">
+          <div className="mx-auto flex h-15 max-w-6xl items-center gap-2 px-4 sm:gap-5 sm:px-6">
+            <Brand siteName={siteName} />
+            <Link className="hidden text-sm text-muted-foreground hover:text-primary sm:inline" href={SITE_HOME_HREF}>社区</Link>
+            <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-3">
+              <Button variant="ghost" size="icon-sm" aria-label="搜索" onClick={openSearch}><Search /></Button>
+              {viewer.authenticated ? (
+                <Button asChild variant="outline" size="sm">
+                  <Link href={preview ? "/" + current.slug : previous || (fallback ? "/" + fallback.slug : "/journal")}>
+                    工作台 <ArrowUpRight className="hidden sm:block" />
+                  </Link>
+                </Button>
+              ) : (
+                <>
+                  <ThemeControls className="max-sm:hidden" />
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="icon-sm" className="sm:hidden" aria-label="外观设置">
+                        <Palette />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-60">
+                      <ThemeMenuSection />
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </>
+              )}
+              <AccountArea viewer={viewer} />
+            </div>
+          </div>
+        </header>
       )}
-    >
-      <div className="mx-auto flex h-16 w-full max-w-page items-center gap-2 px-4 sm:px-6">
-        <Brand siteName={siteName} />
-
-        {/* 登录后的导航组：站点主页、我的空间（切换）、我的主页与每日记录并列一级入口 */}
-        {viewer.authenticated && (
-          <div className="ml-2 hidden items-center gap-1 md:flex">
-            {/* 站点主页必须带 ?view=site：根路径会按「首页默认打开的页面」重定向，
-               不带参数的话这个入口会被弹回用户自己的空间 */}
-            <Button
-              asChild
-              variant="ghost"
-              size="sm"
-              aria-label="站点主页"
-              title="站点主页"
-              className={cn(
-                "gap-1.5 rounded-full text-muted-foreground hover:text-foreground",
-                pathname === "/" && "bg-accent font-medium text-foreground",
-              )}
-            >
-              <Link href={SITE_HOME_HREF}>
-                <HomeIcon className="size-4 shrink-0" aria-hidden />
-                {/* lg 以下只留图标（aria-label + title 兼顾读屏与悬停），避免 header 一行撑爆 */}
-                <span className="hidden lg:inline">站点主页</span>
-              </Link>
-            </Button>
-            <SpacesMenu
-              spaces={mySpaces}
-              currentSpace={myCurrentSpace}
-              defaultSpaceId={viewer.user?.defaultSpaceId}
-            />
-            {viewer.user && (
-              <Button
-                asChild
-                variant="ghost"
-                size="sm"
-                aria-label="我的主页"
-                title="我的主页"
-                className={cn(
-                  "gap-1.5 rounded-full text-muted-foreground hover:text-foreground",
-                  (pathname === `/u/${viewer.user.username}` || pathname.startsWith(`/u/${viewer.user.username}/`)) &&
-                    "bg-accent font-medium text-foreground",
-                )}
-              >
-                <Link href={`/u/${viewer.user.username}`}>
-                  <UserRoundIcon className="size-4 shrink-0" aria-hidden />
-                  <span className="hidden lg:inline">我的主页</span>
-                </Link>
-              </Button>
-            )}
-            {/* 每日记录紧跟「我的主页」，作为一级入口直接可达 */}
-            <Button
-              asChild
-              variant="ghost"
-              size="sm"
-              aria-label="每日记录"
-              title="每日记录"
-              className={cn(
-                "gap-1.5 rounded-full text-muted-foreground hover:text-foreground",
-                (pathname === "/journal" || pathname.startsWith("/journal/")) &&
-                  "bg-accent font-medium text-foreground",
-              )}
-            >
-              <Link href="/journal">
-                <NotebookPenIcon className="size-4 shrink-0" aria-hidden />
-                <span className="hidden lg:inline">每日记录</span>
-              </Link>
-            </Button>
-            {/* 智能体跟每日记录同级，但受站点总开关控制：关掉就连入口一起消失 */}
-            {agentsEnabled && (
-              <Button
-                asChild
-                variant="ghost"
-                size="sm"
-                aria-label="智能体"
-                title="智能体"
-                className={cn(
-                  "gap-1.5 rounded-full text-muted-foreground hover:text-foreground",
-                  (pathname === "/agents" || pathname.startsWith("/agents/")) &&
-                    "bg-accent font-medium text-foreground",
-                )}
-              >
-                <Link href="/agents">
-                  <SparklesIcon className="size-4 shrink-0" aria-hidden />
-                  <span className="hidden lg:inline">智能体</span>
-                </Link>
-              </Button>
-            )}
-
-            {/* 资产中枢：记忆 / 规则 / 技能的策展入口，与每日记录、智能体同级 */}
-            <Button
-              asChild
-              variant="ghost"
-              size="sm"
-              aria-label="资产"
-              title="资产"
-              className={cn(
-                "gap-1.5 rounded-full text-muted-foreground hover:text-foreground",
-                (pathname === "/assets" || pathname.startsWith("/assets/")) &&
-                  "bg-accent font-medium text-foreground",
-              )}
-            >
-              <Link href="/assets">
-                <BlocksIcon className="size-4 shrink-0" aria-hidden />
-                <span className="hidden lg:inline">资产</span>
-              </Link>
-            </Button>
-          </div>
-        )}
-
-        <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
-          <SearchCommand spaces={spaces} viewer={viewer} />
-          <WritePostButton viewer={viewer} spaces={spaces} currentSpace={currentSpace} />
-          {/* 登录用户的主题切换收进头像菜单；匿名用户没有头像菜单，顶栏保留独立入口 */}
-          {!viewer.authenticated && <ThemeControls className="hidden lg:flex" />}
-          <div className="hidden md:flex">
-            <AccountArea viewer={viewer} />
-          </div>
-          <MobileNav viewer={viewer} spaces={spaces} currentSpace={currentSpace} agentsEnabled={agentsEnabled} />
+      {quickAvailable && (
+        <div className="launcher-dock" role="toolbar" aria-label="快捷工具" hidden={!quick}>
+          <NotesLauncher />
+          {agentsEnabled && <AgentLauncher user={viewer.user} />}
+          <button className="px-3 py-1" aria-label="关闭快捷工具" onClick={() => setQuick(false)}>×</button>
         </div>
-      </div>
-    </header>
+      )}
+    </>
   );
 }

@@ -22,7 +22,8 @@ type SpacesMenuProps = {
   /** 只留立方体图标：给移动端左侧悬浮坞用（那里只有图标位） */
   iconOnly?: boolean;
   /** 下拉往哪边展开：悬浮坞贴着屏幕左边，改成 right 才不会顶出屏幕 */
-  side?: "bottom" | "right";
+  side?: "bottom" | "right" | "top";
+  mobile?: boolean;
   /** 触发按钮的额外类名：悬浮坞那一档要盖掉 shadcn Button 的默认尺寸 */
   triggerClassName?: string;
   /** 选中某个空间后的回调（悬浮坞据此收起自己） */
@@ -42,6 +43,7 @@ export function SpacesMenu({
   spaces,
   currentSpace,
   defaultSpaceId,
+  mobile = false,
   iconOnly = false,
   side = "bottom",
   triggerClassName,
@@ -52,7 +54,7 @@ export function SpacesMenu({
       align="start"
       side={side}
       sideOffset={side === "right" ? 10 : 0}
-      className="w-72"
+      className="max-h-[65dvh] w-72 overflow-y-auto"
     >
       <DropdownMenuLabel className="px-2 pb-1 text-[0.65rem] uppercase tracking-[0.18em] text-muted-foreground">
         我的空间
@@ -115,6 +117,17 @@ export function SpacesMenu({
       )}
     </DropdownMenuContent>
   );
+
+  if (mobile) {
+    return (
+      <DropdownMenu>
+        <DropdownMenuTrigger aria-current={currentSpace ? "page" : undefined}>
+          <BoxesIcon />空间
+        </DropdownMenuTrigger>
+        {content}
+      </DropdownMenu>
+    );
+  }
 
   if (iconOnly) {
     // 这里不用 shadcn Button：悬浮坞那一档的尺寸由调用方的类名决定，

@@ -109,6 +109,10 @@ export class PostsService {
       spaceId: space.id,
       ...this.postAccess.whereFor(viewer),
     };
+    // 与访问控制取交集，不能覆盖匿名访问者的 visibility 条件。
+    if (query.visibility) {
+      where.AND = [{ visibility: query.visibility }];
+    }
     if (query.tagSlug) {
       where.postTags = { some: { tag: { slug: query.tagSlug } } };
     }

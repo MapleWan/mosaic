@@ -137,7 +137,6 @@ export default async function TagPage({ params, searchParams }: TagPageProps) {
           <PostList
             posts={posts}
             showMarkers={showMarkers}
-            columns={3}
             infinite={{
               path: `/spaces/${encodeURIComponent(spaceSlug)}/posts`,
               query: { tagSlug: tag },

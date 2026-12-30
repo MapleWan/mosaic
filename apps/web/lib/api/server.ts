@@ -38,6 +38,8 @@ export type ServerApiOptions = {
   cache?: RequestCache;
   revalidate?: number;
   headers?: Record<string, string>;
+  /** 公开预览不转发登录凭据。 */
+  anonymous?: boolean;
   signal?: AbortSignal;
   /** 302 等跳转是否自动跟随，默认跟随 */
   redirect?: RequestRedirect;
@@ -68,7 +70,7 @@ async function request<T>(
     ...options.headers,
   };
 
-  const cookieHeader = await forwardCookies();
+  const cookieHeader = options.anonymous ? null : await forwardCookies();
   if (cookieHeader) headers.cookie = cookieHeader;
 
   let payload: BodyInit | undefined;

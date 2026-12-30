@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import type { CSSProperties } from "react";
+
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { HashIcon, LibraryIcon, LockIcon } from "lucide-react";
+import { ArrowUpRight, LockIcon, PenLine, SlidersHorizontal } from "lucide-react";
 
 import { PageError } from "@/components/layout/page-error";
 import { PendingDim } from "@/components/layout/nav-progress";
@@ -10,6 +10,8 @@ import { PostList } from "@/components/post/post-list";
 import { PostPagination } from "@/components/post/post-pagination";
 import { SeriesList } from "@/components/post/series-list";
 import { TagCloud } from "@/components/post/tag-cloud";
+import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Badge } from "@/components/ui/badge";
 import {
   attempt,
@@ -26,7 +28,7 @@ const PAGE_SIZE = 8;
 
 type SpacePageProps = {
   params: Promise<{ space: string }>;
-  searchParams: Promise<{ page?: string | string[] }>;
+  searchParams: Promise<{ page?: string | string[]; filter?: string }>;
 };
 
 function readPage(value: string | string[] | undefined): number {
@@ -53,12 +55,14 @@ export async function generateMetadata({ params }: SpacePageProps): Promise<Meta
 
 export default async function SpacePage({ params, searchParams }: SpacePageProps) {
   const { space: spaceSlug } = await params;
-  const { page: pageParam } = await searchParams;
+  const { page: pageParam, filter } = await searchParams;
   const page = readPage(pageParam);
 
+  const query: { status?: "draft"; visibility?: "private" } =
+    filter === "draft" ? { status: "draft" } : filter === "private" ? { visibility: "private" } : {};
   const [spaceResult, postsResult, tagsResult, seriesResult] = await Promise.all([
     attempt(getSpace(spaceSlug)),
-    attempt(getPosts(spaceSlug, { page, pageSize: PAGE_SIZE })),
+    attempt(getPosts(spaceSlug, { page, pageSize: PAGE_SIZE, ...query })),
     attempt(getTags(spaceSlug)),
     attempt(getSeries(spaceSlug)),
   ]);
@@ -92,123 +96,70 @@ export default async function SpacePage({ params, searchParams }: SpacePageProps
   // 避免匿名访客从计数与导航里推断出私密/草稿内容。
   const visibleTags = tags.filter((tag) => tag.postCount > 0);
   const visibleSeries = series.filter((item) => item.postCount > 0);
-  const tagCount = tagsResult.ok ? visibleTags.length : (space.tagCount ?? 0);
-  const seriesCount = seriesResult.ok ? visibleSeries.length : (space.seriesCount ?? 0);
-
-  const buildHref = (target: number) => {
-    const query = new URLSearchParams();
-    if (target > 1) query.set("page", String(target));
-    const qs = query.toString();
-    return `/${spaceSlug}${qs ? `?${qs}` : ""}`;
+  const selected = query.status ?? query.visibility ?? "all";
+  const buildHref = (target: number, group = selected) => {
+    const params = new URLSearchParams();
+    if (group !== "all") params.set("filter", group);
+    if (target > 1) params.set("page", String(target));
+    return `/${spaceSlug}${params.size ? "?" + params : ""}`;
   };
+  const tabs = [
+    ["all", "全部文章"], ["draft", "草稿"], ["private", "私密"],
+  ] as const;
 
   return (
-    <div className="mx-auto w-full max-w-page px-4 pb-10 pt-6 sm:px-6 sm:pb-14 sm:pt-8">
-      <header className="motion-reveal border-b border-border/60 pb-8" style={{ "--motion-delay": "40ms" } as CSSProperties}>
-        <div className="flex flex-wrap items-center gap-2.5">
-          <h1 className="font-serif text-[1.8rem] leading-tight font-semibold tracking-tight text-balance sm:text-[2.15rem]">
-            {space.name}
-          </h1>
-          {space.visibility === "private" && (
-            <Badge variant="outline" className="gap-1 font-normal">
-              <LockIcon className="size-3" aria-hidden />
-              私密空间
-            </Badge>
+    <div className="mx-auto max-w-6xl px-4 py-6 sm:px-8 sm:py-9 lg:px-12">
+      <header className="motion-reveal">
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="min-w-0 flex-1 text-2xl font-semibold tracking-tight break-words sm:text-3xl">{space.name}</h1>
+          {space.visibility === "private" ? (
+            <Badge variant="outline"><LockIcon />私密空间</Badge>
+          ) : showMarkers && (
+            <Link href={`/${spaceSlug}/public`} className="flex items-center gap-1 text-xs text-muted-foreground hover:text-primary">
+              查看公开页 <ArrowUpRight className="size-4" />
+            </Link>
+          )}
+          {showMarkers && (
+            <Button asChild className="hidden md:inline-flex">
+              <Link href={`/${spaceSlug}/posts/new`}><PenLine />写文章</Link>
+            </Button>
           )}
         </div>
-
-        <p className="mt-2.5 max-w-2xl text-sm leading-relaxed text-muted-foreground text-pretty">
-          {space.description?.trim() || "这个空间还没有写描述。"}
-        </p>
-
-        <dl className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
-          <div className="flex items-baseline gap-1.5">
-            <dt className="text-muted-foreground">文章</dt>
-            <dd className="font-mono text-sm font-medium tabular-nums">
-              {formatNumber(space.postCount ?? total)}
-            </dd>
-          </div>
-          <div className="flex items-baseline gap-1.5">
-            <dt className="text-muted-foreground">标签</dt>
-            <dd className="font-mono text-sm font-medium tabular-nums">
-              {formatNumber(tagCount)}
-            </dd>
-          </div>
-          <div className="flex items-baseline gap-1.5">
-            <dt className="text-muted-foreground">系列</dt>
-            <dd className="font-mono text-sm font-medium tabular-nums">
-              {formatNumber(seriesCount)}
-            </dd>
-          </div>
-        </dl>
+        {space.description && <p className="mt-2 text-sm text-muted-foreground">{space.description}</p>}
       </header>
-
-      <div className="mt-10 grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,1fr)_19rem]">
-        <section aria-labelledby="latest-posts" className="motion-reveal min-w-0" style={{ "--motion-delay": "150ms" } as CSSProperties}>
-          <div className="mb-4 flex items-baseline justify-between gap-3">
-            <h2
-              id="latest-posts"
-              className="font-serif text-lg font-medium tracking-tight"
-            >
-              最新文章
-            </h2>
-            <p className="text-xs text-muted-foreground tabular-nums">
-              共 {formatNumber(total)} 篇
-            </p>
-          </div>
-
-          <PendingDim>
-            <PostList
-              posts={posts}
-              showMarkers={showMarkers}
-              columns={3}
-              infinite={{
-                path: `/spaces/${encodeURIComponent(spaceSlug)}/posts`,
-                pageSize: PAGE_SIZE,
-                page,
-                totalPages,
-              }}
-              emptyTitle={showMarkers ? "这个空间还没有文章" : "还没有公开文章"}
-              emptyDescription={
-                showMarkers
-                  ? "从「写文章」开始，第一篇可以先存成草稿。"
-                  : "这位作者还没有发布公开文章，晚些时候再来看看。"
-              }
-            />
-          </PendingDim>
-
-          <PostPagination
-            page={page}
-            totalPages={totalPages}
-            buildHref={buildHref}
-            className="mt-8"
-          />
-        </section>
-
-        <aside aria-label="空间导航" className="motion-reveal flex min-w-0 flex-col gap-6" style={{ "--motion-delay": "220ms" } as CSSProperties}>
-          <section aria-labelledby="space-tags" className="glass-panel p-5">
-            <h2
-              id="space-tags"
-              className="mb-3 flex items-center gap-2 font-serif text-sm font-medium tracking-tight"
-            >
-              <HashIcon className="size-4 text-muted-foreground" aria-hidden />
-              标签
-            </h2>
-            <TagCloud spaceSlug={space.slug} tags={tags} />
-          </section>
-
-          <section aria-labelledby="space-series" className="glass-panel p-5">
-            <h2
-              id="space-series"
-              className="mb-3 flex items-center gap-2 font-serif text-sm font-medium tracking-tight"
-            >
-              <LibraryIcon className="size-4 text-muted-foreground" aria-hidden />
-              系列
-            </h2>
+      <nav className="mt-5 flex items-center gap-4 border-b sm:gap-6" aria-label="文章分类">
+        {tabs.slice(0,showMarkers ? 3 : 1).map(([key,label]) => (
+          <Link key={key} href={buildHref(1,key)} aria-current={selected === key ? "page" : undefined}
+            className="border-b-2 border-transparent py-3 text-sm text-muted-foreground hover:text-foreground aria-[current=page]:border-primary aria-[current=page]:font-medium aria-[current=page]:text-foreground">
+            {label}{selected === key && <span className="ml-1 text-xs text-muted-foreground">{formatNumber(total)}</span>}
+          </Link>
+        ))}
+        <Popover>
+          <PopoverTrigger aria-label="系列与标签" className="ml-auto flex min-h-11 items-center gap-2 px-1 text-sm text-muted-foreground hover:text-primary">
+            <SlidersHorizontal className="size-4" /><span className="hidden sm:inline">系列与标签</span>
+          </PopoverTrigger>
+          <PopoverContent align="end" className="max-h-[65dvh] w-[min(22rem,90vw)] overflow-y-auto p-5">
+            <h2 className="font-semibold">系列 · {visibleSeries.length}</h2>
             <SeriesList spaceSlug={space.slug} series={visibleSeries} />
-          </section>
-        </aside>
-      </div>
+            <h2 className="mt-3 border-t pt-4 font-semibold">标签 · {visibleTags.length}</h2>
+            <TagCloud spaceSlug={space.slug} tags={visibleTags} />
+          </PopoverContent>
+        </Popover>
+      </nav>
+      <PendingDim>
+        <PostList
+          posts={posts}
+          showMarkers={showMarkers}
+          infinite={{
+            path: `/spaces/${encodeURIComponent(spaceSlug)}/posts`,
+            query, pageSize: PAGE_SIZE, page, totalPages,
+          }}
+          emptyTitle={selected === "draft" ? "还没有草稿" : selected === "private" ? "还没有私密文章" : "还没有文章"}
+          emptyDescription={showMarkers ? "可以从一篇新文章开始。" : "这位作者还没有发布公开文章。"}
+          emptyAction={showMarkers ? <Link href={`/${spaceSlug}/posts/new`} className="text-primary">写文章</Link> : undefined}
+        />
+      </PendingDim>
+      <PostPagination page={page} totalPages={totalPages} buildHref={buildHref} className="mt-8" />
     </div>
   );
 }

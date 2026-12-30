@@ -35,14 +35,13 @@ export type PostListInfinite = {
 type PostListProps = {
   posts: PostListItemDto[];
   showSpace?: boolean;
+  layout?: "rows" | "feed";
   /** 透传给每张卡片详情链接的来源后缀（如 "?from=home"） */
   hrefSuffix?: string;
   showMarkers?: boolean;
   emptyTitle?: string;
   emptyDescription?: ReactNode;
   emptyAction?: ReactNode;
-  /** 单列 / 双列 / 三列 */
-  columns?: 1 | 2 | 3;
   /** 传入后启用滚动自动加载：底部哨兵进入视口即追加下一页；不传则保持纯展示 */
   infinite?: PostListInfinite;
   className?: string;
@@ -51,10 +50,10 @@ type PostListProps = {
 type LoadStatus = "idle" | "loading" | "error";
 
 /**
- * 文章网格：空数组时自动落到空状态，页面不必重复判断。
+ * 文章列表：空数组时自动落到空状态，页面不必重复判断。
  *
  * 传入 `infinite` 后，列表底部挂一个 IntersectionObserver 哨兵：触底时用 fetch
- * 取下一页并把新文章追加到同一网格（沿用首屏的 pageSize 与 page 参数口径）。
+ * 取下一页并把新文章追加到同一列表（沿用首屏的 pageSize 与 page 参数口径）。
  * 加载中 / 失败（带重试）/ 已到最后一页 三种状态都在哨兵旁渲染。
  * 页面底部的 PostPagination 保持不变，作为无 JS 与键盘可达的兜底。
  */
@@ -66,7 +65,7 @@ export function PostList({
   emptyTitle = "这里还没有文章",
   emptyDescription,
   emptyAction,
-  columns = 2,
+  layout = "rows",
   infinite,
   className,
 }: PostListProps) {
@@ -183,15 +182,7 @@ export function PostList({
 
   return (
     <>
-      <ul
-        className={cn(
-          "grid list-none gap-3 sm:gap-4",
-          columns === 1 && "grid-cols-1",
-          columns === 2 && "grid-cols-1 md:grid-cols-2",
-          columns === 3 && "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 3xl:grid-cols-4",
-          className,
-        )}
-      >
+      <ul className={cn("list-none divide-y divide-border/70", className)}>
         {allPosts.map((post, index) => (
           <li
             key={post.id}
@@ -208,6 +199,7 @@ export function PostList({
           >
             <PostCard
               post={post}
+              lead={layout === "feed" && infinite?.page === 1 && index === 0}
               showSpace={showSpace}
               hrefSuffix={hrefSuffix}
               showMarkers={showMarkers}

@@ -9,7 +9,7 @@ import type { ReactNode } from "react";
  */
 export default function JournalLayout({ children }: { children: ReactNode }) {
   return (
-    <div className="mx-auto w-full max-w-4xl px-4 pt-10 pb-24 sm:px-6 sm:pt-12 sm:pb-12">
+    <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-8 sm:py-9">
       {children}
     </div>
   );
