@@ -1,432 +1,176 @@
 "use client";
 
 import * as React from "react";
-import {
-  ArrowLeftRightIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  ListTreeIcon,
-  XIcon,
-} from "lucide-react";
-
+import { ArrowLeftRight, ListTree, PanelLeftClose, PanelRightClose } from "lucide-react";
+import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import type { TocItem } from "@/lib/toc";
 
-/** 滚动监听：取最后一个越过阅读线的标题作为"当前章节" */
-function useActiveHeading(items: TocItem[]): string {
-  const [active, setActive] = React.useState<string>("");
+type Preference = { side: "left" | "right"; collapsed: boolean };
+const preferenceKey = "mosaic:toc-pref:v3";
+const initial: Preference = { side: "right", collapsed: false };
 
+function useReadingPosition(items: TocItem[]) {
+  const [position, setPosition] = React.useState({ active: "", percent: 0 });
   React.useEffect(() => {
-    if (items.length === 0) return;
-
-    const headings = items
-      .map((item) => document.getElementById(item.id))
-      .filter((node): node is HTMLElement => node !== null);
-    if (headings.length === 0) return;
-
+    const headings = items.map(item => document.getElementById(item.id))
+      .filter((node): node is HTMLElement => !!node);
     let frame = 0;
-
-    const update = () => {
+    function update() {
       frame = 0;
-      const line = 112;
-      let current = headings[0].id;
-      for (const heading of headings) {
-        if (heading.getBoundingClientRect().top - line <= 0) {
-          current = heading.id;
-        } else {
-          break;
-        }
+      const height = document.documentElement.scrollHeight - window.innerHeight;
+      const percent = height > 0 ? Math.round(100 * Math.min(1, Math.max(0, window.scrollY / height))) : 0;
+      // 二分定位阅读线上的章节，长文滚动时不逐个测量标题。
+      let lo = 0;
+      let hi = headings.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (headings[mid].getBoundingClientRect().top <= 104) lo = mid + 1;
+        else hi = mid;
       }
-      setActive(current);
-    };
-
-    const onScroll = () => {
-      if (frame === 0) frame = window.requestAnimationFrame(update);
-    };
-
+      const bottom = height > 0 && window.scrollY >= height - 1;
+      const active = headings[bottom ? headings.length - 1 : Math.max(0, lo - 1)]?.id ?? "";
+      setPosition(old => old.active === active && old.percent === percent ? old : { active, percent });
+    }
+    function schedule() {
+      if (!frame) frame = requestAnimationFrame(update);
+    }
+    const observer = new ResizeObserver(schedule);
+    observer.observe(document.body);
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule);
     update();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", onScroll);
-
     return () => {
-      if (frame !== 0) window.cancelAnimationFrame(frame);
-      window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", onScroll);
+      observer.disconnect();
+      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+      cancelAnimationFrame(frame);
     };
   }, [items]);
-
-  return active;
+  return position;
 }
 
-/** 阅读进度：页面滚动百分比（0–1），用于目录顶部的进度条 */
-function useReadingProgress(): number {
-  const [progress, setProgress] = React.useState(0);
-
-  React.useEffect(() => {
-    let frame = 0;
-
-    const update = () => {
-      frame = 0;
-      const scrollable = document.documentElement.scrollHeight - window.innerHeight;
-      setProgress(scrollable > 0 ? Math.min(1, Math.max(0, window.scrollY / scrollable)) : 0);
-    };
-
-    const onScroll = () => {
-      if (frame === 0) frame = window.requestAnimationFrame(update);
-    };
-
-    update();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", onScroll);
-
-    return () => {
-      if (frame !== 0) window.cancelAnimationFrame(frame);
-      window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", onScroll);
-    };
-  }, []);
-
-  return progress;
-}
-
-function TocLinks({
-  items,
-  active,
-  className,
-}: {
+function Contents({ items, active, close }: {
   items: TocItem[];
   active: string;
-  className?: string;
+  close?: () => void;
 }) {
+  const list = React.useRef<HTMLElement>(null);
+  React.useEffect(() => {
+    const container = list.current;
+    const link = container?.querySelector<HTMLElement>('[aria-current="location"]');
+    if (!container || !link) return;
+    const top = link.offsetTop - container.scrollTop;
+    if (top < 0 || top + link.offsetHeight > container.clientHeight) {
+      container.scrollTop = link.offsetTop - container.clientHeight / 3;
+    }
+  }, [active, items]);
+  const base = items.reduce((min, item) => Math.min(min, item.depth), 6);
   return (
-    <ol className={cn("flex flex-col gap-0.5", className)}>
-      {items.map((item) => {
-        const isActive = item.id === active;
-        return (
-          <li key={item.id} style={{ paddingInlineStart: `${Math.max(0, item.depth - 2) * 0.75}rem` }}>
-            <a
-              href={`#${item.id}`}
-              aria-current={isActive ? "location" : undefined}
+    <nav ref={list} aria-label="文章目录" className="relative min-h-0 overflow-y-auto overscroll-contain [scrollbar-width:thin]">
+      <ol className="border-s">
+        {items.map(item => (
+          <li key={item.id}>
+            <a href={`#${encodeURIComponent(item.id)}`}
+              aria-current={item.id === active ? "location" : undefined}
+              onClick={close}
+              style={{ paddingInlineStart: `${0.8 + (item.depth - base) * 0.8}rem` }}
               className={cn(
-                "block truncate rounded-md border-s-2 py-1 ps-3 text-[0.82rem] leading-snug",
-                "transition-[color,background-color,border-color,padding-inline-start] duration-[var(--motion-quick)] ease-[var(--ease-maple)] motion-reduce:transition-none",
-                "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-                isActive
-                  ? "border-primary bg-accent/70 font-medium text-accent-foreground"
-                  : "border-transparent text-muted-foreground hover:border-border hover:bg-accent/40 hover:ps-3.5 hover:text-foreground",
-              )}
-            >
+                "-ms-px block rounded-e-md border-s-2 border-transparent pe-2 leading-relaxed wrap-anywhere hover:bg-muted hover:text-foreground",
+                close ? "py-3 text-sm" : "py-1.5 text-[0.835rem]",
+                item.depth === base ? "font-medium text-foreground/85" : "text-muted-foreground",
+                "aria-[current=location]:border-primary aria-[current=location]:bg-primary/8 aria-[current=location]:font-semibold aria-[current=location]:text-primary",
+              )}>
               {item.text}
             </a>
           </li>
-        );
-      })}
-    </ol>
+        ))}
+      </ol>
+    </nav>
   );
 }
 
-type TocProps = {
+export function ReadingLayout({ items, toolbar, children }: {
   items: TocItem[];
-  className?: string;
-  /** 侧栏标题文案 */
-  title?: string;
-};
-
-type TocSide = "left" | "right";
-
-type TocPref = {
-  side: TocSide;
-  collapsed: boolean;
-};
-
-/* 默认收起为贴边的「目录」胶囊，避免目录卡常驻遮挡阅读；
-   换键为 v2，丢弃旧版默认展开时写下的 collapsed:false 偏好 */
-const TOC_PREF_KEY = "mosaic:toc-pref:v2";
-const DEFAULT_TOC_PREF: TocPref = { side: "right", collapsed: true };
-
-function readTocPref(): TocPref {
-  if (typeof window === "undefined") return DEFAULT_TOC_PREF;
-  try {
-    const raw = window.localStorage.getItem(TOC_PREF_KEY);
-    if (!raw) return DEFAULT_TOC_PREF;
-    const parsed = JSON.parse(raw) as Partial<TocPref>;
-    return {
-      side: parsed.side === "left" ? "left" : "right",
-      collapsed: parsed.collapsed === true,
-    };
-  } catch {
-    return DEFAULT_TOC_PREF;
-  }
-}
-
-/**
- * 桌面端：悬浮目录卡；移动端：贴右边框的悬浮标签 + 侧边抽屉。
- *
- * - 桌面端 fixed 悬浮在视口一侧，标题行提供「左右换边」与「隐藏目录」两个按钮，
- *   隐藏后缩成一枚贴边的「目录」胶囊按钮；
- * - 移动端（xl 以下）不占正文列，右侧边框中部一枚玻璃标签唤出从右侧滑出的抽屉，
- *   点选章节后自动收起；遮罩、Esc 均可关闭；
- * - 默认折叠为「目录」胶囊，点击展开；展开 / 收起与左右偏好（仅桌面）存入 localStorage；
- * - 正文容器在 xl 下预留了侧边距（见文章页），两边切换都不会压到正文。
- */
-export function FloatingToc({ items, className, title = "本页目录" }: TocProps) {
-  const active = useActiveHeading(items);
-  const progress = useReadingProgress();
-  const [pref, setPref] = React.useState<TocPref>(DEFAULT_TOC_PREF);
-  const [hydrated, setHydrated] = React.useState(false);
-  const [sheetOpen, setSheetOpen] = React.useState(false);
-  const fabRef = React.useRef<HTMLButtonElement>(null);
-  const sheetCloseRef = React.useRef<HTMLButtonElement>(null);
-  const wasSheetOpen = React.useRef(false);
-
-  // 首帧先用默认值渲染，水合后再读本地偏好，避免 SSR/CSR 不一致
+  toolbar: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  const [pref, setPref] = React.useState(initial);
+  const [open, setOpen] = React.useState(false);
+  const { active, percent } = useReadingPosition(items);
   React.useEffect(() => {
-    setPref(readTocPref());
-    setHydrated(true);
+    try {
+      const stored = JSON.parse(localStorage.getItem(preferenceKey) ?? "null");
+      if (stored) setPref({ side: stored.side === "left" ? "left" : "right", collapsed: stored.collapsed === true });
+    } catch { /* 存储不可用时使用默认布局 */ }
+  }, []);
+  React.useEffect(() => {
+    const desktop = window.matchMedia("(min-width: 64rem)");
+    const closeSheet = () => { if (desktop.matches) setOpen(false); };
+    desktop.addEventListener("change", closeSheet);
+    return () => desktop.removeEventListener("change", closeSheet);
   }, []);
 
-  React.useEffect(() => {
-    if (!hydrated) return;
-    try {
-      window.localStorage.setItem(TOC_PREF_KEY, JSON.stringify(pref));
-    } catch {
-      /* 隐私模式禁用存储时忽略，不影响本次使用 */
-    }
-  }, [pref, hydrated]);
-
-  // 移动端抽屉：Esc 关闭、锁定页面滚动、打开时聚焦关闭按钮、关闭后焦点回到悬浮按钮
-  React.useEffect(() => {
-    if (!sheetOpen) {
-      if (wasSheetOpen.current) {
-        wasSheetOpen.current = false;
-        fabRef.current?.focus();
-      }
-      return;
-    }
-    wasSheetOpen.current = true;
-    sheetCloseRef.current?.focus();
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setSheetOpen(false);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      document.body.style.overflow = prevOverflow;
-    };
-  }, [sheetOpen]);
-
-  if (items.length === 0) return null;
-
-  const collapsed = pref.collapsed;
-  const hideX = pref.side === "left" ? "-1rem" : "1rem";
-  const closeSheet = () => setSheetOpen(false);
-
+  function save(next: Preference) {
+    setPref(next);
+    try { localStorage.setItem(preferenceKey, JSON.stringify(next)); } catch { /* 仅本次生效 */ }
+  }
+  const left = pref.side === "left";
+  const Collapse = left ? PanelLeftClose : PanelRightClose;
+  const switchLabel = left ? "移到右侧" : "移到左侧";
+  const hasToc = items.length > 0;
+  const icon = "grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground";
   return (
-    <>
-    {/* 面板与折叠胶囊同时挂载，靠 translate + scale + opacity 过渡做移入移出；
-       收起时胶囊从边缘滑入并亮起光晕，展开时反过来。 */}
-    <div
-      className={cn(
-        "toc-float-dock pointer-events-none fixed top-1/2 z-40 hidden -translate-y-1/2 xl:block",
-        className,
-      )}
-      data-side={pref.side}
-      style={{ "--toc-hide-x": hideX } as React.CSSProperties}
-    >
-      <nav
-        aria-label={title}
-        aria-hidden={collapsed || undefined}
-        inert={collapsed || undefined}
-        /* toc-panel 自带通透玻璃底 + 模糊 + 阴影，
-           这里不能再叠 bg-* 与 shadow-*：utilities 层会盖掉 components 层的玻璃配方。 */
-        className={cn(
-          "toc-panel toc-float-panel relative w-56 p-3",
-          pref.side === "left" ? "origin-left" : "origin-right",
-          /* 移入时往内浮一档并轻微放大，配合 CSS 里的边缘光晕；移出反向过渡 */
-          pref.side === "left" ? "hover:translate-x-1" : "hover:-translate-x-1",
-          "hover:scale-[1.015]",
-          "transition-[opacity,translate,scale,filter,box-shadow,border-color,background-color] duration-[var(--motion-standard)] ease-[var(--ease-maple)] motion-reduce:transition-none",
-          "active:scale-[0.992]",
-          collapsed
-            ? "pointer-events-none translate-x-[var(--toc-hide-x)] scale-95 opacity-0 blur-[2px]"
-            : "pointer-events-auto translate-x-0 scale-100 opacity-100 blur-0",
-        )}
-      >
-        <div className="mb-2 flex items-center gap-1">
-          <p className="flex min-w-0 flex-1 items-center gap-1.5 font-mono text-[0.65rem] tracking-[0.22em] text-muted-foreground uppercase">
-            <ListTreeIcon aria-hidden className="size-3.5 shrink-0" />
-            <span className="truncate">{title}</span>
-          </p>
-          <button
-            type="button"
-            onClick={() =>
-              setPref((cur) => ({ ...cur, side: cur.side === "left" ? "right" : "left" }))
-            }
-            aria-label={pref.side === "left" ? "移到右侧" : "移到左侧"}
-            title={pref.side === "left" ? "移到右侧" : "移到左侧"}
-            className="grid size-6 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-          >
-            <ArrowLeftRightIcon className="size-3.5" aria-hidden />
-          </button>
-        </div>
-
-        {/* 阅读进度：一条贴在标题下方的细线 */}
-        <div className="mb-3 h-px w-full overflow-hidden rounded-full bg-border/60">
-          <div
-            className="h-full rounded-full bg-primary transition-[width] duration-150 ease-[var(--ease-maple)]"
-            style={{ width: `${Math.round(progress * 100)}%` }}
-          />
-        </div>
-
-        <div className="toc-scroll max-h-[min(60vh,26rem)] overflow-y-auto pe-1">
-          <TocLinks items={items} active={active} />
-        </div>
-
-        {/* 折叠按钮骑在面板外侧边框上：一半压在面板上、一半探出去，点它往对应边收 */}
-        <button
-          type="button"
-          onClick={() => setPref((cur) => ({ ...cur, collapsed: true }))}
-          aria-label="隐藏目录"
-          title="隐藏目录"
-          className={cn(
-            "toc-float-pill absolute top-1/2 grid size-7 -translate-y-1/2 place-items-center text-muted-foreground",
-            pref.side === "left" ? "left-0 -translate-x-1/2" : "right-0 translate-x-1/2",
-            "transition-[scale,box-shadow,color,border-color] duration-[var(--motion-standard)] ease-[var(--ease-maple)] motion-reduce:transition-none",
-            "hover:scale-110 hover:text-foreground",
-            "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+    <div className="reader" data-side={hasToc && !pref.collapsed ? pref.side : undefined}>
+      <div className="sticky top-0 z-30 border-b bg-background/95 backdrop-blur-xl">
+        <div className="reader-width flex min-h-14 items-center gap-2 py-2">
+          {toolbar}
+          {hasToc && (
+            <>
+              {pref.collapsed && (
+                <button className="hidden items-center gap-2 rounded-lg px-3 py-2 text-sm hover:bg-muted lg:flex"
+                  onClick={() => save({ ...pref, collapsed: false })}>
+                  <ListTree className="size-4" />展开目录
+                </button>
+              )}
+              <Sheet open={open} onOpenChange={setOpen}>
+                <SheetTrigger className="flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-2 text-sm hover:bg-muted lg:hidden">
+                  <ListTree className="size-4" />目录
+                </SheetTrigger>
+                <SheetContent side="bottom" className="mx-auto max-h-[78dvh] max-w-2xl rounded-t-2xl px-5 pt-5 pb-[max(1.5rem,env(safe-area-inset-bottom))]"
+                  onOpenAutoFocus={event => {
+                    const current = event.currentTarget as HTMLElement;
+                    const link = current.querySelector<HTMLElement>('[aria-current="location"]');
+                    if (link) { event.preventDefault(); link.focus({ preventScroll: true }); }
+                  }}>
+                  <SheetTitle>文章目录 <span className="ms-2 text-xs font-normal text-muted-foreground">已读 {percent}%</span></SheetTitle>
+                  <Contents items={items} active={active} close={() => setOpen(false)} />
+                </SheetContent>
+              </Sheet>
+            </>
           )}
-        >
-          {pref.side === "left" ? (
-            <ChevronLeftIcon className="size-3.5" aria-hidden />
-          ) : (
-            <ChevronRightIcon className="size-3.5" aria-hidden />
-          )}
-        </button>
-      </nav>
-
-      {/* 收起后的胶囊停在阅读列外侧、紧挨正文的位置（与原目录卡同一条停靠带），
-          大屏下既不飘到视口最边上，展开后也能在原位附近出现 */}
-      <button
-        type="button"
-        onClick={() => setPref((cur) => ({ ...cur, collapsed: false }))}
-        aria-label="展开目录"
-        aria-hidden={!collapsed || undefined}
-        tabIndex={collapsed ? 0 : -1}
-        title="展开目录"
-        className={cn(
-          "toc-float-pill absolute top-1/2 flex -translate-y-1/2 items-center gap-1.5 px-3 py-2 text-xs font-medium text-foreground/85",
-          pref.side === "left" ? "right-0" : "left-0",
-          /* 鼠标移入时往正文方向探出一小步 + 放大，光晕在 CSS :hover 里扩散；移出收回 */
-          pref.side === "left" ? "hover:translate-x-1" : "hover:-translate-x-1",
-          "hover:scale-105",
-          "active:scale-95",
-          "transition-[opacity,translate,scale,box-shadow,border-color] duration-[var(--motion-standard)] ease-[var(--ease-maple)] motion-reduce:transition-none",
-          "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-          collapsed
-            ? "pointer-events-auto translate-x-0 scale-100 opacity-100"
-            : "pointer-events-none translate-x-[var(--toc-hide-x)] scale-90 opacity-0",
-        )}
-      >
-        <ListTreeIcon className="size-4 text-primary" aria-hidden />
-        <span>目录</span>
-        <span className="font-mono text-[0.65rem] text-muted-foreground">{items.length}</span>
-      </button>
-    </div>
-
-    {/* 移动端（xl 以下）：贴右边框的玻璃标签 + 右侧滑出抽屉，与桌面目录共用同一套玻璃与光晕语言 */}
-    <div className="xl:hidden">
-      <div
-        aria-hidden
-        onClick={closeSheet}
-        className={cn(
-          "fixed inset-0 z-40 bg-black/35 backdrop-blur-[2px]",
-          "transition-opacity duration-[var(--motion-standard)] ease-[var(--ease-maple)] motion-reduce:transition-none",
-          sheetOpen ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0",
-        )}
-      />
-
-      <button
-        ref={fabRef}
-        type="button"
-        onClick={() => setSheetOpen(true)}
-        aria-label="打开目录"
-        aria-expanded={sheetOpen}
-        aria-controls="mobile-toc-drawer"
-        aria-hidden={sheetOpen || undefined}
-        tabIndex={sheetOpen ? -1 : 0}
-        className={cn(
-          "toc-float-pill fixed top-1/2 right-0 z-40 flex -translate-y-1/2 items-center rounded-s-full rounded-e-none border-e-0 p-2.5 text-foreground/90",
-          "transition-[opacity,translate,scale,box-shadow,border-color] duration-[var(--motion-standard)] ease-[var(--ease-maple)] motion-reduce:transition-none",
-          "hover:-translate-x-1 hover:scale-[1.04] active:scale-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-          sheetOpen
-            ? "pointer-events-none translate-x-full scale-90 opacity-0"
-            : "pointer-events-auto translate-x-0 scale-100 opacity-100",
-        )}
-      >
-        <ListTreeIcon className="size-4 text-primary" aria-hidden />
-      </button>
-
-      <div
-        id="mobile-toc-drawer"
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        aria-hidden={!sheetOpen || undefined}
-        inert={!sheetOpen || undefined}
-        style={{
-          paddingTop: "calc(1.25rem + env(safe-area-inset-top))",
-          paddingBottom: "calc(1.25rem + env(safe-area-inset-bottom))",
-        }}
-        className={cn(
-          "toc-panel toc-float-panel flex w-[min(82vw,19rem)] flex-col",
-          "rounded-s-[1.5rem] rounded-e-none border-y-0 border-e-0 ps-4 pe-3",
-          "fixed top-0 right-0 bottom-0 z-50",
-          "transition-[translate,opacity] duration-[var(--motion-standard)] ease-[var(--ease-maple)] motion-reduce:transition-none",
-          sheetOpen
-            ? "pointer-events-auto translate-x-0 opacity-100"
-            : "pointer-events-none translate-x-full opacity-0",
-        )}
-      >
-        <div className="mb-2 flex items-center gap-2">
-          <p className="flex min-w-0 flex-1 items-center gap-1.5 font-mono text-[0.65rem] tracking-[0.22em] text-muted-foreground uppercase">
-            <ListTreeIcon aria-hidden className="size-3.5 shrink-0" />
-            <span className="truncate">{title}</span>
-            <span className="shrink-0 tracking-normal normal-case">{items.length} 节</span>
-          </p>
-          <button
-            ref={sheetCloseRef}
-            type="button"
-            onClick={closeSheet}
-            aria-label="关闭目录"
-            className="grid size-8 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-          >
-            <XIcon className="size-4" aria-hidden />
-          </button>
         </div>
-
-        <div className="mb-3 h-px w-full overflow-hidden rounded-full bg-border/60">
-          <div
-            className="h-full rounded-full bg-primary transition-[width] duration-150 ease-[var(--ease-maple)]"
-            style={{ width: `${Math.round(progress * 100)}%` }}
-          />
-        </div>
-
-        <div
-          className="toc-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain pe-1"
-          onClick={(event) => {
-            if ((event.target as HTMLElement).closest("a")) closeSheet();
-          }}
-        >
-          <TocLinks items={items} active={active} />
-        </div>
+        <div aria-hidden className="absolute inset-x-0 bottom-0 h-0.5 origin-left bg-primary" style={{ transform: `scaleX(${percent / 100})` }} />
+      </div>
+      <div className="reader-width reader-body">
+        <article className="post-reading-column min-w-0">{children}</article>
+        {hasToc && !pref.collapsed && (
+          <aside className="sticky top-24 hidden max-h-[calc(100dvh-8rem)] min-w-0 flex-col gap-3 self-start lg:flex">
+            <div className="flex items-center gap-1">
+              <ListTree className="me-1 size-4 text-primary" />
+              <h2 className="text-sm font-semibold">目录</h2>
+              <span className="ms-1 me-auto text-xs text-muted-foreground tabular-nums">{percent}%</span>
+              <button className={icon} title={switchLabel} aria-label={switchLabel} onClick={() => save({ ...pref, side: left ? "right" : "left" })}>
+                <ArrowLeftRight className="size-4" />
+              </button>
+              <button className={icon} title="收起目录" aria-label="收起目录" onClick={() => save({ ...pref, collapsed: true })}>
+                <Collapse className="size-4" />
+              </button>
+            </div>
+            <Contents items={items} active={active} />
+          </aside>
+        )}
       </div>
     </div>
-    </>
   );
 }
-
-

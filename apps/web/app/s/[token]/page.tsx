@@ -13,7 +13,7 @@ import {
 
 import { PageError } from "@/components/layout/page-error";
 import { MarkdownRenderer } from "@/components/markdown/markdown-renderer";
-import { FloatingToc } from "@/components/post/toc";
+import { ReadingLayout } from "@/components/post/toc";
 import { UnlockForm } from "@/components/share/unlock-form";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -178,76 +178,66 @@ export default async function SharePage({ params }: SharePageProps) {
   const post = postResult.data;
   const minutes = readingTime(post.contentMd);
   const toc = extractToc(post.contentMd);
-  const hasToc = toc.length > 0;
 
   return (
-    <div className="mx-auto w-full max-w-page px-4 pb-8 pt-4 sm:px-6 sm:pb-10 sm:pt-5">
-      <article
-        className="post-reading-column"
-        /* xl 起正文按阅读列居中；有目录时两侧为悬浮目录让位（样式见 globals.css） */
-        data-has-toc={hasToc ? "" : undefined}
-      >
-        {/* 分享标识条：玻璃配方与文章详情页工具条一致，随正文滚动悬浮 */}
-        <div className="sticky top-0 z-30 -mx-4 border-b border-border/60 bg-background/70 px-4 py-2 backdrop-blur-xl backdrop-saturate-150 supports-[backdrop-filter]:bg-background/60 sm:-mx-6 sm:px-6 xl:mx-0 xl:px-0">
-          <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
-            <span className="inline-flex items-center gap-1.5 font-medium text-foreground/85">
-              <Share2Icon className="size-3.5" aria-hidden />
-              分享阅读
-            </span>
-            <span className="inline-flex max-w-48 items-center gap-1 rounded-full bg-muted/80 px-2 py-0.5 font-medium text-foreground/85">
-              <BoxesIcon className="size-3 shrink-0 opacity-70" aria-hidden />
-              <span className="truncate">{post.spaceName}</span>
-            </span>
-          </div>
+    <ReadingLayout
+      items={toc}
+      toolbar={
+        <div className="flex min-w-0 flex-1 items-center justify-between gap-2 text-xs text-muted-foreground">
+          <span className="inline-flex shrink-0 items-center gap-1.5 font-medium text-foreground/85">
+            <Share2Icon className="size-3.5" aria-hidden />
+            分享阅读
+          </span>
+          <span className="inline-flex min-w-0 max-w-48 items-center gap-1 rounded-full bg-muted/80 px-2 py-0.5 font-medium text-foreground/85">
+            <BoxesIcon className="size-3 shrink-0 opacity-70" aria-hidden />
+            <span className="truncate">{post.spaceName}</span>
+          </span>
         </div>
+      }
+    >
+      <header className="motion-reveal" style={{ "--motion-delay": "60ms" } as CSSProperties}>
+        <h1 className="font-serif text-[clamp(1.75rem,3.3vw,2.5rem)] leading-[1.32] font-semibold tracking-tight text-balance">
+          {post.title}
+        </h1>
 
-        <header className="motion-reveal" style={{ "--motion-delay": "60ms" } as CSSProperties}>
-          <h1 className="mt-3 max-w-3xl font-serif text-[2rem] leading-[1.18] font-semibold tracking-tight text-balance sm:mt-6 sm:text-[2.5rem]">
-            {post.title}
-          </h1>
-
-          <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
-            {post.publishedAt && (
-              <>
-                <time dateTime={post.publishedAt}>{formatDate(post.publishedAt)}</time>
-                <span aria-hidden>·</span>
-              </>
-            )}
-            <span className="inline-flex items-center gap-1">
-              <ClockIcon className="size-3.5" aria-hidden />
-              {formatReadingTime(minutes)}
-            </span>
-          </div>
-
-          {post.tags.length > 0 && (
-            <div className="mt-4 flex flex-wrap items-center gap-1.5">
-              {post.tags.map((tag) => (
-                <Badge key={tag} variant="secondary" className="font-normal">
-                  #{tag}
-                </Badge>
-              ))}
-            </div>
+        <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-2 text-xs sm:text-[0.82rem] text-muted-foreground">
+          {post.publishedAt && (
+            <>
+              <time dateTime={post.publishedAt}>{formatDate(post.publishedAt)}</time>
+            </>
           )}
-        </header>
-
-        <div className="mt-8 min-w-0">
-          <MarkdownRenderer content={post.contentMd} className="prose-wide" />
-
-          <footer className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-5">
-            <p className="max-w-md text-xs leading-relaxed text-muted-foreground">
-              此页通过分享链接访问，不需要登录，并已禁止搜索引擎收录。
-            </p>
-            <Button asChild variant="outline" size="sm" className="rounded-full">
-              <Link href="/">
-                <ArrowLeftIcon className="size-4" aria-hidden />
-                回到首页
-              </Link>
-            </Button>
-          </footer>
+          <span className="inline-flex items-center gap-1">
+            <ClockIcon className="size-3.5" aria-hidden />
+            {formatReadingTime(minutes)}
+          </span>
         </div>
-      </article>
 
-      {hasToc && <FloatingToc items={toc} />}
-    </div>
+        {post.tags.length > 0 && (
+          <div className="mt-4 flex flex-wrap items-center gap-1.5">
+            {post.tags.map((tag) => (
+              <Badge key={tag} variant="secondary" className="font-normal">
+                #{tag}
+              </Badge>
+            ))}
+          </div>
+        )}
+      </header>
+
+      <div className="mt-8 min-w-0">
+        <MarkdownRenderer content={post.contentMd} className="prose-wide" />
+
+        <footer className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-5">
+          <p className="max-w-md text-xs leading-relaxed text-muted-foreground">
+            此页通过分享链接访问，不需要登录，并已禁止搜索引擎收录。
+          </p>
+          <Button asChild variant="outline" size="sm" className="rounded-full">
+            <Link href="/">
+              <ArrowLeftIcon className="size-4" aria-hidden />
+              回到首页
+            </Link>
+          </Button>
+        </footer>
+      </div>
+    </ReadingLayout>
   );
 }

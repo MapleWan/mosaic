@@ -74,8 +74,40 @@ html .launcher-dock[hidden] { display: none; }
   .work-bottom svg { width:1.2rem; height:1.2rem; }
 }
 .post-reading-column { width: 100%; max-width: 48rem; margin-inline:auto; }
-@media (min-width:80rem) {
-  .post-reading-column[data-has-toc] { max-width:min(48rem, calc(100vw - 32rem)); }
-  .toc-float-dock[data-side=right] { right:max(1rem, calc((100vw - min(48rem, calc(100vw - 32rem))) / 2 - 15rem)); }
-  .toc-float-dock[data-side=left] { left:max(1rem, calc((100vw - min(48rem, calc(100vw - 32rem))) / 2 - 15rem)); }
+
+/* 文章与分享页共用排版，只有展开目录时才为侧栏分配空间。 */
+.reader-width {
+  width: min(calc(100% - clamp(2.25rem, 7vw, 5rem)), 48rem);
+  margin-inline: auto;
+}
+.reader-body { padding-block: clamp(1.5rem, 4vw, 2.75rem) 4rem; }
+@media (min-width: 64rem) {
+  .reader[data-side] .reader-width { max-width: 68rem; width: calc(100% - 5rem); }
+  .reader[data-side] .reader-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 16rem;
+    gap: clamp(2rem, 5vw, 4rem);
+  }
+  .reader[data-side=left] .reader-body { grid-template-columns: 16rem minmax(0, 1fr); }
+  .reader[data-side=left] aside { order: -1; }
+}
+.post-reading-column { overflow-wrap: anywhere; }
+.post-reading-column > header { padding-bottom: 1.6rem; border-bottom: 1px solid var(--border); }
+.post-reading-column .prose-wide { font-size: clamp(1rem, 1.35vw, 1.0625rem); }
+.post-reading-column .prose-wide :where(p, li, dd) { line-height: 1.85; }
+.post-reading-column .prose-wide > p { margin-block: 1em; }
+.post-reading-column .prose-wide :is(h1,h2,h3,h4,h5,h6) { scroll-margin-top: 5rem; }
+.post-reading-column .prose-wide > :is(h1,h2):not(:first-child) { margin-top: 2.4em; }
+.post-reading-column .prose-wide > h2 { border: 0; padding: 0; font-size: 1.45em; }
+.post-reading-column .prose-wide > :first-child { margin-top: 0; }
+.post-reading-column .prose-wide pre { max-width: 100%; overflow-x: auto; }
+.post-reading-column .prose-wide table { overflow-wrap: normal; }
+.post-reading-column .prose-wide td code { white-space: nowrap; }
+@media (max-width: 40rem) {
+  .post-reading-column .prose-wide :is(th,td) { min-width: 5.5rem; }
+  .post-reading-column .prose-wide :is(h1,h2,h3,h4) > .anchor {
+    font-size: .875rem;
+    inset-inline-start: -1rem;
+    top: .35em;
+  }
 }
