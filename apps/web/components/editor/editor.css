@@ -288,3 +288,37 @@
   display: block;
   overflow-x: auto;
 }
+
+.editor-shell .md-source-editor { line-height: 1.8; }
+.editor-shell .md-preview { overflow-wrap: anywhere; }
+.editor-shell .md-preview :where(p,li,dd) { line-height: 1.85; }
+.editor-shell .md-preview > p { margin-block: 1em; }
+.editor-shell .md-preview table { overflow-wrap: normal; }
+.editor-shell .md-preview td code { white-space: nowrap; }
+.editor-shell[data-focused=true] :is(.editor-actions,.writing-formats,.writing-tools > button,.writing-status) { display: none; }
+.editor-shell[data-focused=true] .writing-tools { justify-content: end; border: 0; }
+.editor-shell[data-focused=true] > header { border: 0; box-shadow: none; }
+.editor-shell .writing-tools { min-height: 2.75rem; }
+@media (min-width: 64rem) {
+  .editor-shell .md-source-editor { height: 100%; field-sizing: fixed; overflow-y: auto; }
+  .editor-shell[data-split=true] .md-source-editor { padding-right: 1rem; }
+}
+@media (max-width: 47.999rem) {
+  .editor-shell .writing-tools {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 35;
+    background: var(--background);
+    padding: .25rem .375rem max(.25rem,env(safe-area-inset-bottom));
+  }
+  .editor-shell { padding-bottom: calc(4rem + env(safe-area-inset-bottom)); }
+  .editor-shell .writing-tools button { width: 2rem; }
+  .editor-shell .focus-controls { margin-left: auto; }
+}
+
+.editor-shell .writing-formats { scrollbar-width: thin; }
+.editor-shell .writing-formats [role="group"] { flex-shrink: 0; }
+@media (max-width: 47.999rem) {
+  .editor-shell .writing-formats { scrollbar-width: none; }
+  .editor-shell .focus-controls { border-inline-start: 1px solid var(--border); }
+}

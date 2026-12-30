@@ -23,10 +23,11 @@ import { clipboard } from "@milkdown/kit/plugin/clipboard";
 import { cursor } from "@milkdown/kit/plugin/cursor";
 import { history } from "@milkdown/kit/plugin/history";
 import { listener, listenerCtx } from "@milkdown/kit/plugin/listener";
-import { commonmark, codeBlockSchema } from "@milkdown/kit/preset/commonmark";
-import { gfm } from "@milkdown/kit/preset/gfm";
+import { commonmark, codeBlockSchema, wrapInHeadingCommand, toggleStrongCommand,
+  toggleEmphasisCommand, toggleInlineCodeCommand, wrapInBlockquoteCommand, wrapInBulletListCommand } from "@milkdown/kit/preset/commonmark";
+import { gfm, insertTableCommand, toggleStrikethroughCommand } from "@milkdown/kit/preset/gfm";
 import { textblockTypeInputRule } from "@milkdown/kit/prose/inputrules";
-import { $inputRule, getMarkdown, insert, replaceAll } from "@milkdown/kit/utils";
+import { callCommand, $inputRule, getMarkdown, insert, replaceAll } from "@milkdown/kit/utils";
 import { Decoration } from "@milkdown/kit/prose/view";
 import { upload, uploadConfig, type UploadOptions } from "@milkdown/plugin-upload";
 import { toast } from "sonner";
@@ -39,7 +40,6 @@ import type { EditorApi } from "./types";
 import "@milkdown/kit/prose/view/style/prosemirror.css";
 import "@milkdown/kit/prose/gapcursor/style/gapcursor.css";
 import "@milkdown/kit/prose/tables/style/tables.css";
-import "./editor.css";
 
 export type MilkdownEditorApi = EditorApi;
 
@@ -191,6 +191,37 @@ function MilkdownSurface(props: MilkdownEditorProps) {
     if (loading || readyRef.current) return;
 
     const api: EditorApi = {
+      format: (action) => {
+        if (action === "link") {
+          const url = window.prompt("输入链接地址", "https://")?.trim();
+          if (!url) return;
+          if (!/^https?:\/\/[^\s/]+/i.test(url)) {
+            toast.error("请输入完整的 http 或 https 链接");
+            return;
+          }
+          const markdown = get()?.action(ctx => {
+            const { state } = ctx.get(editorViewCtx);
+            const { from, to } = state.selection;
+            return state.doc.textBetween(from, to, " ") || url;
+          }) ?? url;
+          const text = markdown.replace(/[\\[\]]/g, "\\$&");
+          get()?.action(insert(`[${text}](<${url.replaceAll(">", "%3E")}>)`));
+          api.focus();
+          return;
+        }
+        const commands = {
+          table: callCommand(insertTableCommand.key, { row: 3, col: 2 }),
+          strike: callCommand(toggleStrikethroughCommand.key),
+          heading: callCommand(wrapInHeadingCommand.key, 2),
+          bold: callCommand(toggleStrongCommand.key),
+          italic: callCommand(toggleEmphasisCommand.key),
+          code: callCommand(toggleInlineCodeCommand.key),
+          quote: callCommand(wrapInBlockquoteCommand.key),
+          list: callCommand(wrapInBulletListCommand.key),
+        };
+        get()?.action(commands[action]);
+        api.focus();
+      },
       getMarkdown: () => get()?.action(getMarkdown()) ?? "",
       setMarkdown: (markdown) => {
         const editor = get();

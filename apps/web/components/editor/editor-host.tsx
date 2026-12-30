@@ -28,6 +28,7 @@ import {
   ArrowLeftIcon,
   CircleAlertIcon,
   CodeXmlIcon,
+  Columns2, ListTree,
   EyeIcon,
   ImagePlusIcon,
   Loader2Icon,
@@ -87,6 +88,10 @@ import { formatDateTime } from "@/lib/format";
 import { slugCandidateFromTitle } from "@/lib/slug";
 import { cn } from "@/lib/utils";
 
+import { FocusControls, useFocusMode } from "@/components/layout/focus-controls";
+import { readingTime } from "@/lib/toc";
+import "./editor.css";
+import { Outline, WritingTools } from "./writing-tools";
 import { MarkdownPreview } from "./markdown-preview";
 import { MetaPanel } from "./meta-panel";
 import type {
@@ -151,14 +156,13 @@ type Draft = {
 
 type ConflictInfo = { remoteUpdatedAt: string | null };
 
-/** 正文区三态：所见即所得 / Markdown 源码 / 渲染预览 */
-type BodyMode = "rich" | "source" | "preview";
+/** 正文区模式 */
+type BodyMode = "rich" | "source" | "split" | "preview";
 
 const BODY_MODES: { key: BodyMode; label: string; title: string; icon: typeof EyeIcon }[] = [
-  // 不叫「富文本」：rich text 是 RTF 那一类格式，而这里是 Markdown 文档的所见即所得编辑，
-  // 用社区标准词 WYSIWYG 消除歧义，中文释义收在 title 悬浮提示里
-  { key: "rich", label: "WYSIWYG", title: "所见即所得编辑", icon: PenLineIcon },
+  { key: "rich", label: "编辑", title: "所见即所得编辑", icon: PenLineIcon },
   { key: "source", label: "源码", title: "直接编辑 Markdown 源码", icon: CodeXmlIcon },
+  { key: "split", label: "双栏", title: "Markdown 源码和实时预览", icon: Columns2 },
   { key: "preview", label: "预览", title: "预览渲染效果", icon: EyeIcon },
 ];
 
@@ -314,19 +318,42 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
   const [uploading, setUploading] = React.useState(false);
   const [bodyMode, setBodyMode] = React.useState<BodyMode>("rich");
   const preview = bodyMode === "preview";
-  const source = bodyMode === "source";
+  const focus = useFocusMode();
+  const [outline, setOutline] = React.useState<boolean | null>(null);
+  const [wide, setWide] = React.useState(false);
+  const [desktop, setDesktop] = React.useState(false);
+  const showOutline = desktop && !focus.focused && (outline ?? wide);
+  const split = desktop && !focus.focused && bodyMode === "split";
+  const source = bodyMode === "source" || bodyMode === "split";
+  const sourceRef = React.useRef<HTMLTextAreaElement>(null);
+  const previewRef = React.useRef<HTMLDivElement>(null);
+  const deferredContent = React.useDeferredValue(contentMd);
+  const minutes = React.useMemo(() => readingTime(deferredContent), [deferredContent]);
+  React.useEffect(() => {
+    const large = matchMedia("(min-width: 100rem)");
+    const medium = matchMedia("(min-width: 64rem)");
+    const sync = () => { setWide(large.matches); setDesktop(medium.matches); };
+    sync();
+    large.addEventListener("change", sync);
+    medium.addEventListener("change", sync);
+    return () => {
+      large.removeEventListener("change", sync);
+      medium.removeEventListener("change", sync);
+    };
+  }, []);
   /** syncEditorContent 在保存/flush 闭包里跑，模式判定必须走 ref 而不是渲染态 */
   const bodyModeRef = React.useRef(bodyMode);
   bodyModeRef.current = bodyMode;
-  const [mobileMetaOpen, setMobileMetaOpen] = React.useState(false);
+  const [metaOpen, setMetaOpen] = React.useState(false);
+  React.useEffect(() => {
+    if (Object.keys(fieldErrors).some(key => key !== "title" && key !== "contentMd")) setMetaOpen(true);
+  }, [fieldErrors]);
   const [editorReady, setEditorReady] = React.useState(false);
   /** 待确认的离开目标：非空时悬阻断式确认弹窗 */
   const [leaveIntent, setLeaveIntent] = React.useState<LeaveIntent | null>(null);
-  /** AI 摘要建议卡状态；提升到 host 因为面板有桌面 + Sheet 双实例 */
+  /** 关闭抽屉时保留 AI 建议和进行中的任务。 */
   const [aiSummary, setAiSummary] = React.useState<AiSummaryState>({ phase: "idle" });
-  /** AI 封面建议卡状态，同样提升到 host（面板双实例共享一份） */
   const [aiCover, setAiCover] = React.useState<AiCoverState>({ phase: "idle" });
-  /** AI 别名/标签建议卡状态；同样提升到 host（面板双实例共享一份） */
   const [aiMetadata, setAiMetadata] = React.useState<AiMetadataState>({
     result: null,
     phase: "idle",
@@ -959,7 +986,7 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
     // 源码模式下 Milkdown 实例停在旧文档（只是被隐藏），此时向它取文会把
     // textarea 里的编辑反向覆盖掉；源码态每次输入都已走 handleContentChange
     // 同步进 contentRef，跳过即可。
-    if (bodyModeRef.current !== "source") {
+    if (bodyModeRef.current === "rich") {
       const markdown = editorApiRef.current?.getMarkdown();
       if (typeof markdown === "string" && markdown !== contentRef.current) {
         contentRef.current = markdown;
@@ -1464,9 +1491,16 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
   }
 
   function switchBodyMode(next: BodyMode) {
-    if (next === bodyMode) return;
+    if (next === bodyMode || uploading) return;
     // 离开富文本前把编辑器里尚未回传的防抖内容同步过来（进预览 / 源码都吃这一口）
-    if (bodyMode === "rich") syncEditorContent();
+    if (bodyMode === "rich") {
+      const before = contentRef.current;
+      const draft = syncEditorContent();
+      if (before !== draft.contentMd) {
+        flushedRef.current = false;
+        markDirtyAndSchedule();
+      }
+    }
     // 回富文本时把源码里的改动灌回编辑器（内容一致时 setMarkdown 内部直接跳过）
     if (next === "rich") editorApiRef.current?.setMarkdown(contentRef.current);
     setBodyMode(next);
@@ -1827,14 +1861,10 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
   };
 
   return (
-    // lg 起整页改为纵向 flex：正文区在“纸”内部滚动，右卡在卡内滚动，
-    // 外层文档不再出滚动条（高度由 main → .motion-page 的 flex 链分配）
-    // editor-shell：给全局 CSS 一个钩子（整屏书写面收起站点页脚 + 锁高不外滚）
-    // lg 用 flex-1/min-h-0 而不是写死 h-[calc(100dvh-4rem)]：写死的高度与
-    // 实际分配到 main 的高度会差几个像素，反而把文档撑出一像素的溢出
-    <div className="editor-shell min-h-dvh lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
-      <header className="glass-bar sticky top-0 z-30 border-b border-border/60">
-        <div className="mx-auto grid w-full max-w-[78rem] grid-cols-[minmax(0,1fr)_auto] items-center px-3 sm:px-5 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+    <div className="editor-shell min-h-dvh lg:flex lg:min-h-0 lg:flex-1 lg:flex-col"
+      data-focused={focus.focused} data-split={split}>
+      <header className="sticky top-0 z-30 border-b border-border/60 bg-background">
+        <div className="editor-actions mx-auto grid w-full grid-cols-[minmax(0,1fr)_auto] items-center px-3 sm:px-5 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
           <div className="flex min-w-0 items-center gap-2 py-2">
             <Button
               type="button"
@@ -1861,15 +1891,16 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
             </div>
           </div>
 
-          <div className="col-span-2 row-start-2 flex items-center justify-center gap-2 border-t border-border/60 md:col-span-1 md:col-start-2 md:row-start-1 md:border-0">
+          <div className="col-span-2 row-start-2 flex items-center justify-center gap-2 border-t border-border/60 lg:col-span-1 lg:col-start-2 lg:row-start-1 lg:border-0">
             <div
               role="group"
               aria-label="正文编辑模式"
-              className="section-tabs flex-1 border-b-0 sm:flex-none"
+              className="flex flex-1 items-center justify-center gap-1"
             >
               {BODY_MODES.map((item) => {
                 const Icon = item.icon;
-                const active = bodyMode === item.key;
+                if (item.key === "split" && !desktop) return null;
+                const active = (bodyMode === "split" && !desktop ? "source" : bodyMode) === item.key;
                 return (
                   <button
                     key={item.key}
@@ -1877,8 +1908,8 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
                     aria-pressed={active}
                     aria-label={item.label}
                     title={item.title}
-                    disabled={item.key === "rich" && !editorReady}
-                    className="section-tab disabled:cursor-not-allowed disabled:opacity-50 md:min-h-14"
+                    disabled={uploading || (item.key === "rich" && !editorReady)}
+                    className="flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm text-muted-foreground hover:bg-muted aria-pressed:bg-primary/10 aria-pressed:text-primary disabled:opacity-50"
                     onClick={() => switchBodyMode(item.key)}
                   >
                     <Icon className="size-4" aria-hidden />
@@ -1887,29 +1918,12 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
                 );
               })}
             </div>
-            <span aria-hidden className="h-5 w-px bg-border" />
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-lg"
-              aria-label="插入图片"
-              title="插入图片（仅 WYSIWYG 模式）"
-              className="shrink-0 text-muted-foreground"
-              disabled={!editorReady || busy || uploading || bodyMode !== "rich"}
-              onClick={() => fileInputRef.current?.click()}
-            >
-              {uploading ? (
-                <Loader2Icon className="size-4 animate-spin" aria-hidden />
-              ) : (
-                <ImagePlusIcon aria-hidden />
-              )}
-            </Button>
           </div>
 
-          <div className="col-start-2 row-start-1 flex items-center justify-end gap-1 md:col-start-3 lg:gap-2">
+          <div className="col-start-2 row-start-1 flex items-center justify-end gap-1 lg:col-start-3 lg:gap-2">
             <span
               className={cn(
-                "hidden items-center gap-1.5 pr-1 text-xs tabular-nums lg:inline-flex",
+                "hidden items-center gap-1.5 pr-1 text-xs tabular-nums xl:inline-flex",
                 saveTone,
               )}
               aria-live="polite"
@@ -1928,8 +1942,7 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
               size="icon-lg"
               aria-label="打开文章信息面板"
               title="文章信息"
-              className="lg:hidden"
-              onClick={() => setMobileMetaOpen(true)}
+              onClick={() => setMetaOpen(true)}
             >
               <PanelRightIcon aria-hidden />
             </Button>
@@ -1957,6 +1970,38 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
               {isPublished ? "更新" : "发布"}
             </Button>
           </div>
+        </div>
+        <div className="writing-tools flex items-center justify-between gap-1 border-t px-3 sm:px-5">
+          <button type="button" title="文章大纲" aria-label="文章大纲" aria-pressed={showOutline}
+            onClick={() => setOutline(!showOutline)}
+            className="hidden items-center gap-2 rounded-lg px-2 py-2 text-sm text-muted-foreground hover:bg-accent aria-pressed:text-primary lg:flex">
+            <ListTree size={16} /> 大纲
+          </button>
+          {!preview && (
+            <div className="writing-formats flex min-w-0 items-center overflow-x-auto">
+              <WritingTools source={sourceRef} change={handleContentChange}
+                format={action => editorApiRef.current?.format(action)} />
+              {bodyMode === "rich" && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-lg"
+                  aria-label="插入图片"
+                  title="插入图片（仅 WYSIWYG 模式）"
+                  className="shrink-0 text-muted-foreground"
+                  disabled={!editorReady || busy || uploading || bodyMode !== "rich"}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  {uploading ? (
+                    <Loader2Icon className="size-4 animate-spin" aria-hidden />
+                  ) : (
+                    <ImagePlusIcon aria-hidden />
+                  )}
+                </Button>
+              )}
+            </div>
+          )}
+          <FocusControls {...focus} label={preview ? "专注阅读" : "专注写作"} />
         </div>
       </header>
 
@@ -2017,92 +2062,109 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
         </div>
       )}
 
-      {/* 行高 = 视口剩余：min-h-0 让「纸」保持视口高度（正文在纸内滚动），
-          右卡也各自内部滚动，于是整页文档不再溢出，外层滚动条彻底不出现 */}
-      <div className="mx-auto flex w-full max-w-[78rem] items-start gap-5 px-3 sm:px-5 lg:min-h-0 lg:flex-1 lg:items-stretch">
-        <main className="mx-auto w-full min-w-0 max-w-[54rem] flex-1 lg:flex lg:min-h-0 lg:flex-col">
-          <div className="pb-10 pt-4 sm:pt-5 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col lg:pb-5">
-            {/* 一张连续的“纸”：标题与正文同处一个书写面，避免标题浮在纸外、正文单独成框的割裂感 */}
-            <div className="rounded-xl border border-border bg-card px-5 py-6 shadow-sm transition-colors focus-within:border-primary/40 sm:px-10 sm:py-8 xl:px-14 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
-              <label htmlFor="post-title-input" className="sr-only">
-                文章标题
-              </label>
-              <textarea
-                id="post-title-input"
-                rows={1}
-                value={meta.title}
-                maxLength={200}
-                placeholder="无标题文章"
-                aria-invalid={fieldErrors.title ? true : undefined}
-                onChange={(event) => handleMetaChange({ title: event.target.value })}
-                className="block lg:max-h-[22dvh] w-full shrink-0 resize-none border-0 bg-transparent p-0 font-serif text-[1.75rem] leading-tight font-semibold tracking-tight outline-none [field-sizing:content] caret-primary placeholder:text-muted-foreground/65 aria-invalid:text-destructive sm:text-[2.25rem]"
-              />
-              {fieldErrors.title && (
-                <p className="mt-1 text-xs text-destructive" role="alert">
-                  {fieldErrors.title}
-                </p>
-              )}
-              <p className="mt-2 text-xs text-muted-foreground lg:hidden">
-                {status === "draft" ? "草稿" : "已发布"} ·{" "}
-                {meta.visibility === "private" ? "私密" : "公开"} · {wordCount} 字
-              </p>
+      <div className="flex w-full lg:min-h-0 lg:flex-1">
+        {showOutline && (
+          <aside className="flex w-56 shrink-0 flex-col border-e bg-muted/25 px-2 xl:w-64">
+            <Outline content={contentMd} source={sourceRef} preview={preview} />
+          </aside>
+        )}
+        <section aria-label="文章编辑区" className={cn(
+          "mx-auto w-full min-w-0 flex-1 px-5 py-6 sm:px-10 lg:flex lg:min-h-0 lg:flex-col lg:py-7",
+          !split && "max-w-[53rem]",
+        )}>
+          <label htmlFor="post-title-input" className="sr-only">
+            文章标题
+          </label>
+          <textarea
+            id="post-title-input"
+            rows={1}
+            readOnly={preview}
+            value={meta.title}
+            maxLength={200}
+            placeholder="无标题文章"
+            aria-invalid={fieldErrors.title ? true : undefined}
+            onChange={(event) => handleMetaChange({ title: event.target.value })}
+            className="block overflow-y-auto lg:max-h-[22dvh] w-full shrink-0 resize-none border-0 bg-transparent p-0 font-serif text-[1.75rem] leading-tight font-semibold tracking-tight outline-none [field-sizing:content] caret-primary placeholder:text-muted-foreground/65 aria-invalid:text-destructive sm:text-[2.25rem]"
+          />
+          {fieldErrors.title && (
+            <p className="mt-1 text-xs text-destructive" role="alert">
+              {fieldErrors.title}
+            </p>
+          )}
+          <p className="mt-2 text-xs text-muted-foreground lg:hidden">
+            {status === "draft" ? "草稿" : "已发布"} ·{" "}
+            {meta.visibility === "private" ? "私密" : "公开"} · {wordCount} 字
+          </p>
 
-              {/* 标题与正文共用书写面 */}
-              <div
-                aria-hidden
-                className="mt-5 h-px shrink-0 bg-border/70"
-              />
+          {preview && meta.summary.trim() && (
+            <p className="mt-4 max-h-[15dvh] shrink-0 overflow-auto border-s-2 border-primary/40 ps-4 text-sm leading-relaxed wrap-anywhere text-muted-foreground">
+              {meta.summary}
+            </p>
+          )}
+          <div
+            aria-hidden
+            className="mt-5 h-px shrink-0 bg-border/70"
+          />
 
-              {/* lg 起正文在纸内部滚动（三种模式共用这一个滚动容器）；
-                  短稿时点击编辑器下方的空白区也能聚焦 */}
-              <div
-                className="mt-3 min-w-0 lg:min-h-0 lg:flex-1 lg:overflow-y-auto"
-                onClick={(event) => {
-                  if (event.target === event.currentTarget && bodyMode === "rich") {
-                    editorApiRef.current?.focus();
-                  }
+          {/* 双栏时两侧各自滚动，短稿可点击空白处聚焦。 */}
+          <div
+            className={cn("mt-3 min-w-0 lg:min-h-0 lg:flex-1",
+              split ? "grid grid-cols-2 grid-rows-1 gap-6 overflow-hidden" : "lg:overflow-y-auto")}
+            onClick={(event) => {
+              if (event.target === event.currentTarget && bodyMode === "rich") {
+                editorApiRef.current?.focus();
+              }
+            }}
+          >
+            {/* 编辑器常驻只隐藏：与预览态同一策略，保留 ProseMirror 实例与 undo 历史 */}
+            <div className={bodyMode === "rich" ? "block" : "hidden"}>
+              <MilkdownEditor
+                initialMarkdown={post?.contentMd ?? ""}
+                spaceId={activeSpace.id}
+                ariaLabel="Markdown 正文编辑器"
+                onChange={markdown => {
+                  if (bodyModeRef.current === "rich") handleContentChange(markdown);
                 }}
-              >
-                {/* 编辑器常驻只隐藏：与预览态同一策略，保留 ProseMirror 实例与 undo 历史 */}
-                <div className={bodyMode === "rich" ? "block" : "hidden"}>
-                  <MilkdownEditor
-                    initialMarkdown={post?.contentMd ?? ""}
-                    spaceId={activeSpace.id}
-                    ariaLabel="Markdown 正文编辑器"
-                    onChange={handleContentChange}
-                    onReady={handleEditorReady}
-                    onUploadingChange={setUploading}
-                  />
-                </div>
-
-                {source && (
-                  <textarea
-                    value={contentMd}
-                    aria-label="Markdown 源码编辑"
-                    placeholder="直接书写 Markdown 源码…"
-                    spellCheck={false}
-                    onChange={(event) => handleContentChange(event.target.value)}
-                    onKeyDown={handleSourceKeyDown}
-                    className="md-source-editor"
-                  />
-                )}
-
-                {preview && <MarkdownPreview content={contentMd} />}
-              </div>
+                onReady={handleEditorReady}
+                onUploadingChange={setUploading}
+              />
             </div>
-          </div>
-        </main>
 
-        {/* 右卡自己滚动：内容再长也只在卡内滚，不去撑高文档。
-            min-h-0 是必需的——flex 项默认 min-height:auto 会被内容顶开，
-            overflow-y-auto 一旦成立它才自动归零，从而接受 stretch 给的行高。
-            overflow-x-clip：overflow-y:auto 会把 overflow-x 从 visible 算成 auto，
-            用 clip 避免多出一条横向滚动条。 */}
-        <aside className="hidden w-80 shrink-0 lg:block lg:min-h-0 lg:overflow-y-auto lg:overflow-x-clip lg:pr-2">
-          <div className="py-5">
-            <MetaPanel idPrefix="desktop" {...metaPanelProps} />
+            {source && (
+              <textarea
+                ref={sourceRef}
+                onScroll={event => {
+                  const el = event.currentTarget;
+                  const pane = previewRef.current;
+                  if (pane && split) pane.scrollTop = el.scrollTop / Math.max(1, el.scrollHeight - el.clientHeight)
+                    * (pane.scrollHeight - pane.clientHeight);
+                }}
+                value={contentMd}
+                aria-label="Markdown 源码编辑"
+                placeholder="直接书写 Markdown 源码…"
+                spellCheck={false}
+                onChange={(event) => handleContentChange(event.target.value)}
+                onKeyDown={handleSourceKeyDown}
+                className="md-source-editor"
+              />
+            )}
+
+            {(preview || split) && (
+              <div ref={previewRef} className={cn("min-w-0", split && "overflow-y-auto border-s ps-6 pe-2")}>
+                {preview && meta.cover && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img alt="" className="mb-6 max-h-[50dvh] w-full rounded-xl object-cover" src={meta.cover.url} />
+                )}
+                <MarkdownPreview content={split ? deferredContent : contentMd} />
+              </div>
+            )}
           </div>
-        </aside>
+        </section>
+      </div>
+      <div className="writing-status hidden shrink-0 items-center gap-4 border-t px-6 py-2 text-xs text-muted-foreground lg:flex">
+        <span>{wordCount} 字</span>
+        <span>约 {minutes} 分钟</span>
+        <span className={cn("ms-auto", saveTone)}>{saveLabel}</span>
       </div>
 
       <input
@@ -2115,7 +2177,7 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
         onChange={(event) => void handleInsertImages(event.target.files)}
       />
 
-      <Sheet open={mobileMetaOpen} onOpenChange={setMobileMetaOpen}>
+      <Sheet open={metaOpen} onOpenChange={setMetaOpen}>
         <SheetContent
           side="right"
           className="glass-panel w-[min(23rem,94vw)] overflow-y-auto sm:max-w-sm"

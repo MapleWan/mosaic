@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * 元信息面板：桌面固定在右侧，移动端放进 Sheet（同一组件双实例，id 用 idPrefix 隔离）。
+ * 文章信息抽屉的表单内容。
  * 只负责展示与受控回调，保存 / 发布 / 删除的编排都在 editor-host。
  */
 import * as React from "react";
@@ -371,7 +371,7 @@ function TagSuggestionCard(options: {
 }
 
 export type MetaPanelProps = {
-  /** 桌面与 Sheet 双实例，用它保证 label/input id 唯一 */
+  /** 表单控件和标签的公共 ID 前缀 */
   idPrefix: string;
   /** 当前空间 id：封面选择器按空间筛图、上传也归到这个空间 */
   spaceId?: string;

@@ -7,6 +7,7 @@
  * MarkdownHooks（异步 rehype 插件 + fallback），因此可以把 rehype-pretty-code
  * 的双主题配置、heading slug、链接/图片/表格处理原样复用，预览与成稿样式一致。
  */
+import { memo } from "react";
 import Link from "next/link";
 import { MarkdownHooks, type Components } from "react-markdown";
 import rehypePrettyCode, { type Options as PrettyCodeOptions } from "rehype-pretty-code";
@@ -130,7 +131,7 @@ type MarkdownPreviewProps = {
   content: string;
 };
 
-export function MarkdownPreview({ content }: MarkdownPreviewProps) {
+export const MarkdownPreview = memo(function MarkdownPreview({ content }: MarkdownPreviewProps) {
   if (!content.trim()) {
     return <p className="text-sm text-muted-foreground">正文还是空的，切回编辑开始写吧。</p>;
   }
@@ -161,4 +162,4 @@ export function MarkdownPreview({ content }: MarkdownPreviewProps) {
       </MarkdownHooks>
     </div>
   );
-}
+});

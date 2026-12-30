@@ -3,6 +3,7 @@
 import * as React from "react";
 import { ArrowLeftRight, ListTree, PanelLeftClose, PanelRightClose } from "lucide-react";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { FocusControls, useFocusMode } from "@/components/layout/focus-controls";
 import { cn } from "@/lib/utils";
 import type { TocItem } from "@/lib/toc";
 
@@ -95,6 +96,7 @@ export function ReadingLayout({ items, toolbar, children }: {
   toolbar: React.ReactNode;
   children: React.ReactNode;
 }) {
+  const focus = useFocusMode();
   const [pref, setPref] = React.useState(initial);
   const [open, setOpen] = React.useState(false);
   const { active, percent } = useReadingPosition(items);
@@ -119,22 +121,24 @@ export function ReadingLayout({ items, toolbar, children }: {
   const Collapse = left ? PanelLeftClose : PanelRightClose;
   const switchLabel = left ? "移到右侧" : "移到左侧";
   const hasToc = items.length > 0;
+  const docked = hasToc && !pref.collapsed && !focus.focused;
   const icon = "grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground";
   return (
-    <div className="reader" data-side={hasToc && !pref.collapsed ? pref.side : undefined}>
-      <div className="sticky top-0 z-30 border-b bg-background/95 backdrop-blur-xl">
+    <div className="reader" data-focused={focus.focused} data-side={docked ? pref.side : undefined}>
+      <div className="reader-bar sticky top-0 z-30 border-b bg-background/95 backdrop-blur-xl">
         <div className="reader-width flex min-h-14 items-center gap-2 py-2">
           {toolbar}
+          <FocusControls {...focus} label="专注阅读" />
           {hasToc && (
             <>
-              {pref.collapsed && (
+              {pref.collapsed && !focus.focused && (
                 <button className="hidden items-center gap-2 rounded-lg px-3 py-2 text-sm hover:bg-muted lg:flex"
                   onClick={() => save({ ...pref, collapsed: false })}>
                   <ListTree className="size-4" />展开目录
                 </button>
               )}
               <Sheet open={open} onOpenChange={setOpen}>
-                <SheetTrigger className="flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-2 text-sm hover:bg-muted lg:hidden">
+                <SheetTrigger className="reader-contents flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-2 text-sm hover:bg-muted lg:hidden">
                   <ListTree className="size-4" />目录
                 </SheetTrigger>
                 <SheetContent side="bottom" className="mx-auto max-h-[78dvh] max-w-2xl rounded-t-2xl px-5 pt-5 pb-[max(1.5rem,env(safe-area-inset-bottom))]"
@@ -154,7 +158,7 @@ export function ReadingLayout({ items, toolbar, children }: {
       </div>
       <div className="reader-width reader-body">
         <article className="post-reading-column min-w-0">{children}</article>
-        {hasToc && !pref.collapsed && (
+        {docked && (
           <aside className="sticky top-24 hidden max-h-[calc(100dvh-8rem)] min-w-0 flex-col gap-3 self-start lg:flex">
             <div className="flex items-center gap-1">
               <ListTree className="me-1 size-4 text-primary" />

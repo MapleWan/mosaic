@@ -80,7 +80,10 @@ export type EditorPostSnapshot = {
 };
 
 /** 编辑器对外 API（MilkdownEditor 通过 onReady 交出） */
+export type FormatAction = "heading" | "bold" | "italic" | "code" | "quote" | "list" | "table" | "strike" | "link";
+
 export type EditorApi = {
+  format: (action: FormatAction) => void;
   getMarkdown: () => string;
   setMarkdown: (markdown: string) => void;
   insertImages: (files: File[]) => Promise<number>;
@@ -92,8 +95,7 @@ export type FieldErrors = Record<string, string>;
 /**
  * AI 摘要建议卡的本地状态。放在 editor-host 里，MetaPanel 只消费：
  * 建议卡与表单的时序耦合（采纳 → 写 meta.summary → 等待用户手动保存），
- * 不提升到 editor-host 之外的话面板双实例（桌面 + 移动端 Sheet）会各自持有一份，
- * 造成“这边采纳了那边没行”的假象。
+ * 抽屉关闭后仍需保留未采纳的建议。
  */
 export type AiSummaryState =
   | { phase: "idle" }
@@ -131,7 +133,7 @@ export type AiMetadataCandidate = {
  * 候选结果与请求状态分开后，「换一个」重新生成时上一版建议仍能留在面板里，
  * 不会在转圈的那一瞬间整张卡消失。
  *
- * 面板双实例（桌面 + 移动端 Sheet）共享这份状态，因此采纳动作必须经由
+ * 采纳动作经由
  * editor-host 写回 meta，不能在面板内部自己改。
  */
 export type AiMetadataState = {

@@ -35,7 +35,7 @@ function stripInline(text: string): string {
 /**
  * 扫描 Markdown 标题，跳过代码围栏内部的内容（否则代码里的 `# 注释` 会变成目录）。
  */
-export function extractToc(markdown: string): TocItem[] {
+export function extractToc(markdown: string, offsets?: number[]): TocItem[] {
   if (!markdown) return [];
 
   const slugger = new GithubSlugger();
@@ -44,7 +44,10 @@ export function extractToc(markdown: string): TocItem[] {
   let fenceChar: string | null = null;
   let fenceLength = 0;
 
+  let offset = 0;
   for (const line of markdown.split(/\r?\n/)) {
+    const start = offset;
+    offset += line.length + 1;
     const fenceMatch = line.match(FENCE);
     if (fenceMatch) {
       const marker = fenceMatch[1];
@@ -67,6 +70,7 @@ export function extractToc(markdown: string): TocItem[] {
     const text = stripInline(heading[2]);
     if (!text) continue;
 
+    offsets?.push(start);
     items.push({ id: slugger.slug(text), text, depth });
   }
 

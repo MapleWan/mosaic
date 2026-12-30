@@ -111,3 +111,35 @@ html .launcher-dock[hidden] { display: none; }
     top: .35em;
   }
 }
+
+/* 保留顶栏高度，鼠标移到上缘或键盘聚焦时显示返回与文章操作。 */
+.reader[data-focused=true] .reader-bar {
+  background: transparent;
+  backdrop-filter: none;
+  border-color: transparent;
+}
+.reader[data-focused=true] .reader-bar .reader-width > :first-child {
+  visibility: hidden;
+}
+.reader[data-focused=true] .reader-bar .reader-width { justify-content: flex-end; }
+.reader[data-focused=true] .reader-bar .focus-controls,
+.reader[data-focused=true] .reader-bar .reader-contents {
+  display: flex;
+  background: var(--background);
+  border-radius: .6rem;
+}
+@media (hover:hover) {
+  .reader[data-focused=true] .reader-bar:not(:hover):not(:focus-within) .reader-width {
+    opacity: 0;
+  }
+  .reader[data-focused=true] .reader-bar:is(:hover,:focus-within) {
+    background: var(--background);
+  }
+  .reader[data-focused=true] .reader-bar:is(:hover,:focus-within) .reader-width > :first-child {
+    visibility: visible;
+  }
+}
+@media (max-width: 30rem) {
+  .reader .focus-controls button { width: 1.875rem; }
+  .reader .reader-bar .reader-width { gap: .125rem; width: calc(100% - 1rem); }
+}
