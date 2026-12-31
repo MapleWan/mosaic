@@ -21,6 +21,7 @@ export * from './llm.js';
 export * from './embedding.js';
 export * from './image-gen.js';
 export * from './knowledge.js';
+export * from './personal-knowledge.js';
 export * from './agents.js';
 export * from './agent-events.js';
 export * from './admin.js';

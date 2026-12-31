@@ -83,7 +83,7 @@ export default async function JournalPage({ searchParams }: JournalPageProps) {
         <section aria-labelledby="journal-log-heading" className="min-w-0">
           <h2
             id="journal-log-heading"
-            className="mb-4 font-serif text-lg font-medium tracking-tight"
+            className="mb-4 scroll-mt-24 font-serif text-lg font-medium tracking-tight"
           >
             工作日志
           </h2>

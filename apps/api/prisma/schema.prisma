@@ -125,6 +125,7 @@ model User {
   embeddingModelConfigs EmbeddingModelConfig[]
   imageGenModelConfigs ImageGenModelConfig[]
   knowledgeChunks KnowledgeChunk[]
+  knowledgeLinks KnowledgeLink[]
   agentSettings   AgentSetting[]
   agentConversations AgentConversation[]
   agentRuns       AgentRun[]
@@ -1072,4 +1073,20 @@ model GrowthRecord {
 
   @@index([userId, updatedAt])
   @@map("growth_records")
+}
+
+/// 个人记录间的引用。反向引用从同一行读取。多态来源删除及无序对唯一性见迁移。
+model KnowledgeLink {
+  id         String   @id @default(cuid())
+  userId     String   @map("user_id")
+  sourceType String   @map("source_type")
+  sourceId   String   @map("source_id")
+  targetType String   @map("target_type")
+  targetId   String   @map("target_id")
+  createdAt  DateTime @default(now()) @map("created_at")
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, sourceType, sourceId])
+  @@index([userId, targetType, targetId])
+  @@map("knowledge_links")
 }

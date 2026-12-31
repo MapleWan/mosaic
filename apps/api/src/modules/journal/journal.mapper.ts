@@ -29,6 +29,7 @@ const TODO_ORDER_BY: Prisma.TodoItemOrderByWithRelationInput[] = [
 
 /** 当日待办随 entry 一起读出，顺序：sortOrder 升序，其次创建时间 */
 export const ENTRY_SELECT = {
+  id: true,
   day: true,
   contentMd: true,
   checkedIn: true,
@@ -75,6 +76,7 @@ export function toTodoDto(todo: TodoRecord): TodoItemDto {
 
 export function toEntryDto(entry: EntryRecord): DailyEntryDto {
   return {
+    id: entry.id,
     // @db.Date 读出的是 UTC 零点，用 dayKey 取日历日，避免时区偏移
     day: dayKey(entry.day),
     contentMd: entry.contentMd,

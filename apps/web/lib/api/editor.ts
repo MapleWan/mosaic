@@ -8,6 +8,7 @@
  * - 自动保存与冲突处理依赖服务端返回的 `updatedAt`（乐观并发）。
  */
 import type {
+  CreatePostInput,
   ImageDto,
   Paginated,
   PostDetailDto,
@@ -44,7 +45,7 @@ export function fetchPost(spaceSlug: string, postSlug: string): Promise<PostDeta
 /** 新建文章：默认 status=draft，visibility 由元信息面板决定 */
 export async function createPost(
   spaceSlug: string,
-  input: UpdatePostInput & { title: string },
+  input: UpdatePostInput & Pick<CreatePostInput, "references"> & { title: string },
 ): Promise<PostDetailDto> {
   const headers = await csrfHeaders();
   return api.post<PostDetailDto>(

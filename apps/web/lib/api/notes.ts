@@ -4,7 +4,7 @@
  * - GET    /notes        拉全部便笺（浮层打开时取「最近记下」）
  * - POST   /notes        新建一张（速记条 / 浮层 / 新建按钮共用）
  * - PATCH  /notes/:id    改正文 / 换纸色 / 置顶（编辑自动保存用）
- * - DELETE /notes/:id    删除（撤销 = 用同样内容重新 POST，id 会变，可接受）
+ * - DELETE /notes/:id    撤销窗口结束后删除，保留原 ID 与关联直至确认
  *
  * 全部接口由 SessionGuard 保护（仅本人数据），变更请求统一先 ensureCsrfToken()，
  * 与 journal.ts 一致。「转为待办」不在这层：直接复用 journal 的 POST /journal/todos。
@@ -34,6 +34,5 @@ export async function updateNote(id: string, input: UpdateNoteInput): Promise<St
 }
 
 export async function deleteNote(id: string): Promise<void> {
-  const headers = await csrfHeaders();
-  await api.delete(`/notes/${encodeURIComponent(id)}`, { headers });
+  await api.delete(`/notes/${encodeURIComponent(id)}`, { keepalive: true });
 }

@@ -24,6 +24,7 @@ import type { SupervisorStateType } from './supervisor.state.js';
 const TODAY: JournalTodayDto = {
   today: '2026-12-12',
   entry: {
+    id: 'entry-1',
     day: '2026-12-12',
     contentMd: '把编排图跑通了',
     checkedIn: true,

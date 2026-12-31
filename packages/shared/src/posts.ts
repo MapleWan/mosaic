@@ -8,6 +8,7 @@ import {
   VisibilitySchema,
 } from './common.js';
 import { ImageDtoSchema } from './images.js';
+import { PersonalRefsSchema } from './personal-knowledge.js';
 
 /** 文章列表项里的系列引用 */
 export const PostSeriesRefSchema = z.object({
@@ -117,6 +118,8 @@ export const CreatePostInputSchema = PostInputFieldsSchema.extend({
   contentMd: z.string().max(MAX_POST_CONTENT_LENGTH).default(''),
   visibility: VisibilitySchema.default('private'),
   status: PostStatusSchema.default('draft'),
+  // 新文章可以先选资料，首存时与文章同事务落库。关联信息永不进入文章 DTO。
+  references: PersonalRefsSchema.optional(),
 });
 export type CreatePostInput = z.infer<typeof CreatePostInputSchema>;
 

@@ -8,6 +8,8 @@ import { ListChecksIcon, LoaderIcon, PinIcon, SearchIcon, StickyNoteIcon, Trash2
 import { toast } from "sonner";
 
 import { createNote, deleteNote, updateNote } from "@/lib/api/notes";
+import { CountScope, ReferenceButton } from "@/components/knowledge/reference-panel";
+import { linksUpdated } from "@/lib/api/personal-knowledge";
 import { createTodo } from "@/lib/api/journal";
 import { toErrorMessage } from "@/lib/api/client";
 import { formatRelative } from "@/lib/format";
@@ -21,7 +23,7 @@ import { cn } from "cn";
  * - 数据只在组件态里维护，每次变更乐观合并服务端返回的 DTO；
  * - 编辑走 700ms 防抖自动保存，与日志面板（today-log-panel）同一套手感；
  * - 「转为待办」复用 POST /journal/todos，day 取服务端给出的今天；
- * - 删除撤销 = 用同样内容重新创建（id 会变，换来零后端成本）；
+ * - 先从墙上移除，撤销期结束或离开时才提交删除，撤销保留原 ID 与所有引用；
  * - 墙面质感（.note-wall）+ 胶带 / 图钉装饰都在 CSS 里，姿态同样由 dice 派生。
  */
 
@@ -171,34 +173,47 @@ export function NotesWall({
     }
   }
 
-  async function removeNote(note: StickyNoteDto) {
+  const pendingDeletes = React.useRef(new Map<string, () => void>());
+  React.useEffect(() => {
+    const pending = pendingDeletes.current;
+    const finish = () => pending.forEach((commit) => commit());
+    window.addEventListener("pagehide", finish);
+    return () => {
+      window.removeEventListener("pagehide", finish);
+      finish();
+    };
+  }, []);
+
+  function removeNote(note: StickyNoteDto) {
+    const pending = pendingDeletes.current;
+    if (pending.has(note.id)) return;
     setNotes((prev) => prev.filter((item) => item.id !== note.id));
-    try {
-      await deleteNote(note.id);
-      toast.success("已删除便笺", {
-        duration: 6000,
-        action: {
-          label: "撤销",
-          onClick: async () => {
-            try {
-              // 撤销 = 原样重建（id 会变）；拉一次全量让置顶/顺序回到服务端口径
-              const restored = await createNote({
-                content: note.content,
-                color: note.color,
-                pinned: note.pinned,
-              });
-              setNotes((prev) => [restored, ...prev.filter((item) => item.id !== restored.id)]);
-              toast.success("已恢复");
-            } catch {
-              toast.error("恢复失败，请刷新页面");
-            }
-          },
-        },
+    const restore = () => setNotes((prev) => [note, ...prev.filter((n) => n.id !== note.id)]);
+    function commit() {
+      if (!pending.delete(note.id)) return;
+      window.clearTimeout(timer);
+      toast.dismiss(notice);
+      void deleteNote(note.id).then(linksUpdated).catch((error) => {
+        restore();
+        toast.error(toErrorMessage(error, "删除失败"));
       });
-    } catch (error) {
-      setNotes((prev) => [note, ...prev]);
-      toast.error(toErrorMessage(error, "删除失败"));
     }
+    pending.set(note.id, commit);
+    const timer = window.setTimeout(commit, 6000);
+    const notice = toast("已从便笺墙移除", {
+      description: "6 秒后或离开页面时删除便笺和关联。",
+      duration: Infinity,
+      onDismiss: commit,
+      action: {
+        label: "撤销",
+        onClick: () => {
+          if (!pending.delete(note.id)) return;
+          window.clearTimeout(timer);
+          restore();
+          toast.success("已恢复便笺和原有关联");
+        },
+      },
+    });
   }
 
   return (
@@ -330,18 +345,20 @@ export function NotesWall({
            四边不匀才像随手贴的墙，而不是排版整齐的盒子 */
         <div className="note-wall pt-7 pr-6 pb-5 pl-5 sm:pt-8 sm:pr-8 sm:pb-6 sm:pl-6">
           <div className="columns-1 gap-4 md:columns-2 xl:columns-3">
-            {visible.map((note) => (
-              <NoteCard
-                key={note.id}
-                note={note}
-                query={query}
-                onPatch={patchNote}
-                onTogglePin={() => void togglePinned(note)}
-                onChangeColor={(color) => void changeColor(note, color)}
-                onConvert={() => void convertTodo(note)}
-                onRemove={() => void removeNote(note)}
-              />
-            ))}
+            <CountScope type="note">
+              {visible.map((note) => (
+                <NoteCard
+                  key={note.id}
+                  note={note}
+                  query={query}
+                  onPatch={patchNote}
+                  onTogglePin={() => void togglePinned(note)}
+                  onChangeColor={(color) => void changeColor(note, color)}
+                  onConvert={() => void convertTodo(note)}
+                  onRemove={() => removeNote(note)}
+                />
+              ))}
+            </CountScope>
           </div>
         </div>
       )}
@@ -371,6 +388,9 @@ function NoteCard({
   const [status, setStatus] = React.useState<"idle" | "saving" | "saved" | "error">("idle");
   const timer = React.useRef<number | null>(null);
   const latest = React.useRef(note.content);
+  const saved = React.useRef(note.content);
+  const saveChain = React.useRef(Promise.resolve());
+  const revision = React.useRef(0);
   latest.current = editing ? text : note.content;
 
   function clearTimer() {
@@ -382,23 +402,40 @@ function NoteCard({
 
   React.useEffect(() => clearTimer, []);
 
+  // 防抖保存可能正在路上。让失焦保存排在它后面，关联入口只在末次保存完成后启用。
+  function persist(content: string, exiting: boolean) {
+    const version = ++revision.current;
+    setStatus("saving");
+    saveChain.current = saveChain.current.then(async () => {
+      if (content !== saved.current) {
+        const next = await updateNote(note.id, { content });
+        saved.current = next.content;
+        onPatch(next);
+      }
+      if (version === revision.current) setStatus("saved");
+    }).catch((error) => {
+      if (version !== revision.current) return;
+      setStatus("error");
+      if (exiting) {
+        setEditing(true);
+        toast.error(toErrorMessage(error, "保存便笺失败"));
+      }
+    });
+  }
+
   function onTextChange(value: string) {
     setText(value);
+    revision.current++;
     setStatus("saving");
     clearTimer();
-    timer.current = window.setTimeout(async () => {
+    timer.current = window.setTimeout(() => {
       timer.current = null;
       const content = latest.current.trim();
       if (!content) {
         setStatus("error");
         return;
       }
-      try {
-        onPatch(await updateNote(note.id, { content }));
-        setStatus("saved");
-      } catch {
-        setStatus("error");
-      }
+      persist(content, false);
     }, AUTOSAVE_DELAY_MS);
   }
 
@@ -406,11 +443,9 @@ function NoteCard({
     clearTimer();
     // 退出编辑前把未落盘的改动立即写掉，不让 700ms 窗口里的字蒸发
     const content = latest.current.trim();
-    if (content && content !== note.content) {
-      void updateNote(note.id, { content }).then(onPatch).catch(() => undefined);
-    }
+    if (content) persist(content, true);
+    else setStatus("idle");
     setEditing(false);
-    setStatus("idle");
   }
 
   const statusText =
@@ -452,7 +487,7 @@ function NoteCard({
             置顶
           </span>
         )}
-        {statusText && editing && (
+        {statusText && (editing || status === "saving") && (
           <span className={cn(status === "error" && "text-destructive")}>{statusText}</span>
         )}
         <div className="ml-auto flex gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100">
@@ -524,6 +559,7 @@ function NoteCard({
       ) : (
         <button
           type="button"
+          disabled={status === "saving"}
           onClick={() => {
             setText(note.content);
             setEditing(true);
@@ -534,6 +570,9 @@ function NoteCard({
           {highlight(note.content, query)}
         </button>
       )}
+      <footer className="mt-3 border-t border-current/10 pt-1.5 text-muted-foreground">
+        <ReferenceButton source={{ type: "note", id: note.id }} label={note.content} disabled={editing || status === "saving"} />
+      </footer>
     </article>
   );
 }

@@ -3,6 +3,7 @@ import { ArrowRightIcon } from "lucide-react";
 
 import { MarkdownRenderer } from "@/components/markdown/markdown-renderer";
 import { Badge } from "@/components/ui/badge";
+import { ReferencePanel } from "@/components/knowledge/reference-panel";
 import { formatDateTime } from "@/lib/format";
 import type { DailyEntryDto } from "@maple/shared";
 
@@ -64,6 +65,7 @@ export async function DayLogCard({ day, entry, today }: DayLogCardProps) {
           </Link>
         </p>
       )}
+      {entry && <ReferencePanel source={{ type: "journal", id: entry.id }} />}
     </article>
   );
 }

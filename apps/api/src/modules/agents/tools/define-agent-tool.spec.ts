@@ -19,6 +19,7 @@ import { KNOWLEDGE_SEEKER_DEFINITION } from '../registry/knowledge-seeker/knowle
 const TODAY: JournalTodayDto = {
   today: '2026-12-12',
   entry: {
+    id: 'entry-1',
     day: '2026-12-12',
     contentMd: '写完了智能体的工具层',
     checkedIn: true,

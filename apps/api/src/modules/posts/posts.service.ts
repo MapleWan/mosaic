@@ -38,6 +38,7 @@ import { PostAccessService } from '../../common/visibility/post-access.service.j
 import { SpaceAccessService } from '../../common/visibility/space-access.service.js';
 import { dayRangeInZone, isInDayRange, parseUtcDay, todayInAppZone } from '../../common/date/day-range.js';
 import { findAvailableSlug, normalizeSlug, slugifyName, slugifyTitle } from '../../common/slug/slug.util.js';
+import { addReferences } from '../personal-knowledge/records.js';
 import { KnowledgeIndexService } from '../knowledge/knowledge-index.service.js';
 import { SearchIndexService } from '../search/search-index.service.js';
 import { SpacesService } from '../spaces/spaces.service.js';
@@ -683,6 +684,10 @@ export class PostsService {
         });
       }
 
+      if (input.references?.length) {
+        await addReferences(tx, viewer.user!.id, { type: 'post', id: post.id },
+          input.references);
+      }
       return post;
     });
 

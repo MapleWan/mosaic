@@ -12,6 +12,7 @@ import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 
 import { TemplateManager } from "@/components/journal/template-manager";
+import { ReferencePanel } from "@/components/knowledge/reference-panel";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -34,8 +35,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { toErrorMessage } from "@/lib/api/client";
-import { applyTemplate, saveDay, toggleCheckin } from "@/lib/api/journal";
+import { ApiClientError, toErrorMessage } from "@/lib/api/client";
+import { applyTemplate, getDay, saveDay, toggleCheckin } from "@/lib/api/journal";
+import { linksUpdated } from "@/lib/api/personal-knowledge";
 import {
   MAX_JOURNAL_CONTENT_LENGTH,
   type DailyEntryDto,
@@ -91,17 +93,41 @@ export function TodayLogPanel({ initial, templates }: TodayLogPanelProps) {
   const savedRef = React.useRef(initial.entry?.contentMd ?? "");
   const contentRef = React.useRef(content);
   const timerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saveChain = React.useRef(Promise.resolve());
+  const [conflict, setConflict] = React.useState<string | null>(null);
+  const conflictRef = React.useRef<string | null>(null);
 
   const syncTimeline = React.useCallback(() => {
     router.refresh();
   }, [router]);
 
-  const flush = React.useCallback(
-    async (value: string) => {
-      if (value === savedRef.current) return;
-      setSaveState("saving");
+  const saveError = React.useCallback(async (error: unknown) => {
+    setSaveState("error");
+    if (error instanceof ApiClientError && error.status === 409) {
       try {
-        const saved = await saveDay(day, { contentMd: value });
+        const { entry: remote } = await getDay(day);
+        setEntry(remote);
+        // 其他窗口可能同时更新了关联，原有面板的 ID 不变，需同步刷新引用。
+        linksUpdated();
+        conflictRef.current = remote?.contentMd ?? "";
+        setConflict(conflictRef.current);
+      } catch {
+        toast.error("暂时无法载入另一份日志，当前编辑内容已留在页面上，请重试");
+      }
+    } else toast.error(toErrorMessage(error));
+  }, [day]);
+
+  const flush = React.useCallback(
+    (value: string) => {
+      // 单个窗口按顺序保存；每次从上一份成功响应取基准，避免慢请求覆盖新输入。
+      saveChain.current = saveChain.current.then(async () => {
+        if (conflictRef.current !== null) return;
+        if (value === savedRef.current) {
+          if (value === contentRef.current) setSaveState("saved");
+          return;
+        }
+        setSaveState("saving");
+        const saved = await saveDay(day, { contentMd: value, previousContentMd: savedRef.current });
         savedRef.current = saved.contentMd;
         setEntry((prev) =>
           prev
@@ -116,13 +142,40 @@ export function TodayLogPanel({ initial, templates }: TodayLogPanelProps) {
         // 落库期间又改了内容：保持「保存中」，等下一次冲刷
         setSaveState(contentRef.current === saved.contentMd ? "saved" : "saving");
         syncTimeline();
-      } catch (error) {
-        setSaveState("error");
-        toast.error(toErrorMessage(error));
-      }
+      }).catch(saveError);
+      return saveChain.current;
     },
-    [day, syncTimeline],
+    [day, syncTimeline, saveError],
   );
+
+  // 切回窗口时，只在没有本地改动时接收其他窗口的日志内容。
+  React.useEffect(() => {
+    let controller: AbortController | undefined;
+    const onFocus = async () => {
+      const baseline = savedRef.current;
+      if (contentRef.current !== baseline || conflictRef.current !== null) return;
+      controller?.abort();
+      controller = new AbortController();
+      const { signal } = controller;
+      try {
+        const { entry: remote } = await getDay(day, signal);
+        if (signal.aborted || savedRef.current !== baseline || contentRef.current !== baseline || conflictRef.current !== null) return;
+        setEntry(remote);
+        savedRef.current = contentRef.current = remote?.contentMd ?? "";
+        setContent(contentRef.current);
+      } catch { /* 后续保存仍会校验基准。 */ }
+    };
+    const protect = (e: BeforeUnloadEvent) => {
+      if (contentRef.current !== savedRef.current || conflictRef.current !== null) e.preventDefault();
+    };
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("beforeunload", protect);
+    return () => {
+      controller?.abort();
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("beforeunload", protect);
+    };
+  }, [day]);
 
   const cancelTimer = React.useCallback(() => {
     if (timerRef.current) {
@@ -144,17 +197,23 @@ export function TodayLogPanel({ initial, templates }: TodayLogPanelProps) {
     setContent(value);
     contentRef.current = value;
     cancelTimer();
-
-    if (value === savedRef.current) {
-      setSaveState("idle");
-      return;
-    }
+    if (conflictRef.current !== null) return;
 
     setSaveState("saving");
     timerRef.current = setTimeout(() => {
       timerRef.current = null;
       void flush(value);
     }, AUTOSAVE_DELAY_MS);
+  }
+
+  function resolveConflict(value: string) {
+    if (conflict === null) return;
+    savedRef.current = conflict;
+    conflictRef.current = null;
+    setConflict(null);
+    contentRef.current = value;
+    setContent(value);
+    void flush(value);
   }
 
   async function handleCheckin() {
@@ -183,7 +242,9 @@ export function TodayLogPanel({ initial, templates }: TodayLogPanelProps) {
     setApplying(true);
     try {
       cancelTimer();
-      const next = await applyTemplate({ day, templateId: template.id });
+      await saveChain.current;
+      if (conflictRef.current !== null) return;
+      const next = await applyTemplate({ day, templateId: template.id, previousContentMd: savedRef.current });
       savedRef.current = next.contentMd;
       contentRef.current = next.contentMd;
       setContent(next.contentMd);
@@ -201,7 +262,7 @@ export function TodayLogPanel({ initial, templates }: TodayLogPanelProps) {
       syncTimeline();
       toast.success(`已套用模板「${template.name}」`);
     } catch (error) {
-      toast.error(toErrorMessage(error));
+      await saveError(error);
     } finally {
       setApplying(false);
     }
@@ -219,7 +280,10 @@ export function TodayLogPanel({ initial, templates }: TodayLogPanelProps) {
     void runApply(template);
   }
 
-  const saveLabel =
+  const appended = conflict !== null && conflict.startsWith(savedRef.current)
+    ? conflict.slice(savedRef.current.length).trim() : "";
+  const merged = [content, appended].filter(Boolean).join("\n\n");
+  const saveLabel = conflict !== null ? "有其他更新，已暂停自动保存" :
     saveState === "saving"
       ? "保存中…"
       : saveState === "saved"
@@ -299,7 +363,7 @@ export function TodayLogPanel({ initial, templates }: TodayLogPanelProps) {
             variant="outline"
             size="sm"
             className="rounded-full"
-            disabled={!selectedTemplateId || applying}
+            disabled={!selectedTemplateId || applying || conflict !== null}
             onClick={() => requestApply(selectedTemplateId)}
           >
             {applying ? <Loader2Icon className="animate-spin" aria-hidden /> : <SparklesIcon aria-hidden />}
@@ -327,6 +391,7 @@ export function TodayLogPanel({ initial, templates }: TodayLogPanelProps) {
           </div>
           <Textarea
             id={`${id}-content`}
+            disabled={applying}
             value={content}
             rows={12}
             maxLength={MAX_JOURNAL_CONTENT_LENGTH}
@@ -334,7 +399,24 @@ export function TodayLogPanel({ initial, templates }: TodayLogPanelProps) {
             className="min-h-48 leading-relaxed"
             onChange={(event) => handleContentChange(event.target.value)}
           />
+          {conflict !== null ? (
+            <div className="space-y-2 rounded-xl border bg-muted/40 p-3 text-sm" role="alert">
+              <p className="font-medium">其他位置保存了新内容，请核对后再保存</p>
+              <p className="text-xs leading-5 text-muted-foreground">上方是你的编辑内容，下方是已保存的版本。可以将需要的内容复制到上方再保存。</p>
+              <p className="max-h-48 overflow-y-auto rounded-lg bg-background p-3 whitespace-pre-wrap wrap-anywhere">{conflict || "（正文为空）"}</p>
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button type="button" size="sm" variant="outline" onClick={() => resolveConflict(conflict)}>放弃本地编辑</Button>
+                <Button type="button" size="sm" variant="outline" onClick={() => resolveConflict(content)}>以上方内容覆盖保存</Button>
+                {appended && !content.includes(appended) && merged.length <= MAX_JOURNAL_CONTENT_LENGTH && (
+                  <Button type="button" size="sm" onClick={() => resolveConflict(merged)}>合并新增内容并保存</Button>
+                )}
+              </div>
+            </div>
+          ) : saveState === "error" && (
+            <Button type="button" size="sm" variant="outline" onClick={() => flush(content)}>重试保存</Button>
+          )}
         </div>
+        {entry && <ReferencePanel source={{ type: "journal", id: entry.id }} />}
       </div>
 
       {/* 覆盖确认：受控弹窗，确认后立即收起，结果由 toast 承载 */}

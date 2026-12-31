@@ -2,6 +2,7 @@ import { goalValue, type GrowthData, type GrowthList } from "@maple/shared";
 import { PlusIcon, Trash2Icon } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { CountScope, ReferenceButton } from "@/components/knowledge/reference-panel";
 import { formatDate } from "@/lib/format";
 import { GrowthEditor, Remember } from "./growth-editor";
 import { formatDayLabel, shiftDay } from "./journal-day";
@@ -10,7 +11,7 @@ const labels = { goal: "目标", decision: "决策", memory: "成长记忆" };
 const descriptions = {
   goal: "定一个可衡量的目标，每次更新累计值，看看自己走了多远。",
   decision: "写下做决定时的理由和预期。到了回访日，周复盘首页会提醒你对照结果。",
-  memory: "从周复盘、跨周洞察或决策回访中保存经验。勾选授权后，AI 可参考最近 8 条经验和 5 个进行中的目标。",
+  memory: "从周复盘、跨周洞察或决策回访中保存经验，可手动关联文章、日志和便笺。勾选授权后，AI 复盘可参考最近 8 条经验和 5 个进行中的目标。",
 };
 const verdict = { met: "达到预期", partial: "部分达到", missed: "未达预期" };
 const sources = { manual: "手动记录", decision: "决策回访", week: "周复盘", trend: "跨周洞察" };
@@ -29,7 +30,7 @@ export function GrowthPanel({ initial, kind }: { initial: GrowthList; kind: Grow
   }
   const records = initial.records.filter((r) => r.data.kind === kind)
     .sort((a, b) => rank(a.data).localeCompare(rank(b.data)));
-  return (
+  const panel = (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="max-w-xl text-sm leading-relaxed text-muted-foreground">{descriptions[kind]}</p>
@@ -46,7 +47,8 @@ export function GrowthPanel({ initial, kind }: { initial: GrowthList; kind: Grow
         const data = record.data;
         const props = { record, initial: data, today };
         return (
-          <article key={record.id + record.version} className="glass-panel space-y-4 p-5 text-sm leading-relaxed wrap-anywhere sm:p-6">
+          <article key={record.id + record.version} id={data.kind === "memory" ? "memory-" + record.id : undefined}
+            className="glass-panel scroll-mt-28 space-y-4 p-5 text-sm leading-relaxed wrap-anywhere target:ring-2 target:ring-primary sm:p-6">
             <header className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0 flex-1">
                 <p className="text-xs text-muted-foreground">{formatDate(record.createdAt)} · {data.kind === "memory" ? sources[data.source] : "建立"}
@@ -94,10 +96,14 @@ export function GrowthPanel({ initial, kind }: { initial: GrowthList; kind: Grow
               {!!data.weeks.length && <div className="flex flex-wrap gap-3 text-xs text-primary">
                 {data.weeks.map((w) => <Link key={w} href={"/journal/review?day=" + w}>{formatDayLabel(w)} 当周 ↗</Link>)}
               </div>}
+              <footer className="flex flex-wrap items-center gap-1 border-t border-border/60 pt-2 text-muted-foreground">
+                <ReferenceButton source={{ type: "growth_memory", id: record.id }} label={data.title} />
+              </footer>
             </>}
           </article>
         );
       })}
     </div>
   );
+  return kind === "memory" ? <CountScope type="growth_memory">{panel}</CountScope> : panel;
 }

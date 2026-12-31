@@ -65,6 +65,7 @@ export type TodoItemDto = z.infer<typeof TodoItemDtoSchema>;
 
 /** 某一天的记录：正文 + 打卡 + 当日待办 */
 export const DailyEntryDtoSchema = z.object({
+  id: z.string(),
   day: DayStringSchema,
   contentMd: z.string(),
   checkedIn: z.boolean(),
@@ -147,6 +148,8 @@ export type DailyTodoTemplateDto = z.infer<typeof DailyTodoTemplateDtoSchema>;
 /** 保存当日正文（upsert）。正文允许空串，表示清空当天记录 */
 export const SaveDayInputSchema = z.object({
   contentMd: z.string().max(MAX_JOURNAL_CONTENT_LENGTH),
+  /** 浏览器上次确认的正文。其他窗口已保存新内容时拒绝旧版本覆盖。 */
+  previousContentMd: z.string().max(MAX_JOURNAL_CONTENT_LENGTH).optional(),
 });
 export type SaveDayInput = z.infer<typeof SaveDayInputSchema>;
 
@@ -160,6 +163,7 @@ export type CheckinInput = z.infer<typeof CheckinInputSchema>;
 export const ApplyTemplateInputSchema = z.object({
   day: DayStringSchema,
   templateId: z.string().min(1),
+  previousContentMd: z.string().max(MAX_JOURNAL_CONTENT_LENGTH).optional(),
 });
 export type ApplyTemplateInput = z.infer<typeof ApplyTemplateInputSchema>;
 

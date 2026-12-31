@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import {
   ErrorCode,
   isValidTimeRange,
@@ -174,19 +174,33 @@ export class JournalService {
     }));
   }
 
-  /** 保存当日正文：upsert（正文允许清空）；不改动打卡与 templateId */
-  async saveDay(day: string, input: SaveDayInput, viewer: Viewer): Promise<DailyEntryDto> {
-    const userId = this.userId(viewer);
-    const date = this.requireDay(day);
-    const entry = await this.prisma.dailyEntry.upsert({
-      where: { userId_day: { userId, day: date } },
-      create: { userId, day: date, contentMd: input.contentMd },
-      update: { contentMd: input.contentMd },
-      // 多拿一份 id 给知识块索引用（DTO 映射不碰它）
-      select: { ...ENTRY_SELECT, id: true },
-    });
+  /** 按正文比对，打卡和待办更新不触发冲突。保留未传基准的既有调用方式。 */
+  private async writeContent(
+    userId: string, day: Date, data: { contentMd: string; templateId?: string }, previous?: string,
+  ): Promise<DailyEntryDto> {
+    const where = { userId_day: { userId, day } };
+    const entry = previous === undefined
+      ? await this.prisma.dailyEntry.upsert({
+          where, create: { userId, day, ...data }, update: data, select: ENTRY_SELECT,
+        })
+      : await this.prisma.$transaction(async (tx) => {
+          if (!previous) {
+            await tx.dailyEntry.createMany({ data: [{ userId, day }], skipDuplicates: true });
+          }
+          // 原子条件更新避免并发覆盖。重复提交已保存的正文也视为成功。
+          const result = await tx.dailyEntry.updateMany({
+            where: { userId, day, contentMd: { in: [previous, data.contentMd] } }, data,
+          });
+          if (!result.count) throw new ConflictException('日志已在其他位置更新，请核对两份内容后再保存');
+          return tx.dailyEntry.findUniqueOrThrow({ where, select: ENTRY_SELECT });
+        });
     this.knowledgeIndex.schedule('journal', entry.id);
     return toEntryDto(entry);
+  }
+
+  /** 正文允许清空；不改动打卡与 templateId。 */
+  async saveDay(day: string, input: SaveDayInput, viewer: Viewer): Promise<DailyEntryDto> {
+    return this.writeContent(this.userId(viewer), this.requireDay(day), { contentMd: input.contentMd }, input.previousContentMd);
   }
 
   /** 打卡 / 取消打卡：返回当天记录 + 重算统计 */
@@ -359,20 +373,9 @@ export class JournalService {
       throw this.notFound('模板不存在');
     }
 
-    const entry = await this.prisma.dailyEntry.upsert({
-      where: { userId_day: { userId, day: date } },
-      create: {
-        userId,
-        day: date,
-        contentMd: template.contentMd,
-        templateId: template.id,
-      },
-      update: { contentMd: template.contentMd, templateId: template.id },
-      // 同 saveDay：多拿 id 给索引排队用
-      select: { ...ENTRY_SELECT, id: true },
-    });
-    this.knowledgeIndex.schedule('journal', entry.id);
-    return toEntryDto(entry);
+    return this.writeContent(userId, date, {
+      contentMd: template.contentMd, templateId: template.id,
+    }, input.previousContentMd);
   }
 
   /* ---------------------------- 待办模板 ---------------------------- */

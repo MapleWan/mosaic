@@ -40,6 +40,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import type {
+  PersonalItem,
   PostDetailDto,
   SeriesDto,
   TagDto,
@@ -47,6 +48,8 @@ import type {
   Visibility,
 } from "@maple/shared";
 import { LLM_PROVIDER_PRESETS, MAX_AI_METADATA_INPUT_CHARS, MAX_AI_SUMMARIZE_INPUT_CHARS } from "@maple/shared";
+import { PendingReferences, ReferencePanel } from "@/components/knowledge/reference-panel";
+import { asRef, linksUpdated } from "@/lib/api/personal-knowledge";
 
 import {
   AlertDialog,
@@ -350,6 +353,7 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
   const bodyModeRef = React.useRef(bodyMode);
   bodyModeRef.current = bodyMode;
   const [metaOpen, setMetaOpen] = React.useState(false);
+  const [references, setReferences] = React.useState<PersonalItem[]>([]);
   React.useEffect(() => {
     if (Object.keys(fieldErrors).some(key => key !== "title" && key !== "contentMd")) setMetaOpen(true);
   }, [fieldErrors]);
@@ -1123,6 +1127,7 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
         contentMd: draft.contentMd,
         visibility: draft.visibility,
         status: publishNow ? "published" : "draft",
+        ...(references.length ? { references: references.map(asRef) } : {}),
         tagNames: draft.tagNames,
         seriesId: draft.seriesId,
         seriesOrder: validation.orderValue,
@@ -1130,6 +1135,7 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
       });
 
       postIdRef.current = dto.id;
+      if (references.length) linksUpdated();
       // 服务端可能对空 slug 做了拼音生成：写回输入框，避免本地与服务端漂移
       const nextMeta = { ...metaRef.current, slug: dto.slug };
       metaRef.current = nextMeta;
@@ -1566,7 +1572,7 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
 
   const dirtyNow =
     mode === "create"
-      ? latestDraftRef.current.title.trim() !== "" ||
+      ? references.length > 0 || latestDraftRef.current.title.trim() !== "" ||
         latestDraftRef.current.contentMd.trim() !== ""
       : !sameDraft(latestDraftRef.current, savedDraftRef.current) || slugDirty;
   const dirtyRef = React.useRef(false);
@@ -2224,9 +2230,11 @@ export function EditorHost({ mode, space, spaces, tags, series, post }: EditorHo
         >
           <SheetHeader>
             <SheetTitle className="font-serif">文章信息</SheetTitle>
-            <SheetDescription>标题、封面、系列、标签与发布设置</SheetDescription>
+            <SheetDescription>关联资料、标题、封面、系列、标签与发布设置</SheetDescription>
           </SheetHeader>
           <div className="px-4 pb-10">
+            {post ? <ReferencePanel editor source={{ type: "post", id: post.id }} />
+              : <PendingReferences items={references} onChange={setReferences} disabled={pending !== null} />}
             <MetaPanel idPrefix="sheet" {...metaPanelProps} />
           </div>
         </SheetContent>

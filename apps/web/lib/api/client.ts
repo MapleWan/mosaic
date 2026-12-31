@@ -41,6 +41,8 @@ export class ApiClientError extends Error {
 export type ClientApiOptions = {
   headers?: Record<string, string>;
   signal?: AbortSignal;
+  /** 仅用于离开页面时提交的小请求。 */
+  keepalive?: boolean;
   /** 401 时跳转 /login（默认 false） */
   redirectOnUnauthorized?: boolean;
   /** fetch 的 credentials，默认 same-origin */
@@ -129,6 +131,7 @@ async function request<T, TBody = unknown>(
       body: payload,
       credentials: options.credentials ?? "same-origin",
       signal: options.signal,
+      keepalive: options.keepalive,
     });
   } catch (error) {
     throw new ApiClientError(

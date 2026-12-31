@@ -33,6 +33,7 @@ import type {
   DailyEntryDto,
   DailyTemplateDto,
   DailyTodoTemplateDto,
+  JournalDayDto,
   SaveDayInput,
   TodoItemDto,
   UpdateTemplateInput,
@@ -59,6 +60,10 @@ export async function claimJournalAutoOpen() {
 export async function saveDay(day: string, input: SaveDayInput): Promise<DailyEntryDto> {
   const headers = await csrfHeaders();
   return api.put<DailyEntryDto>(`/journal/days/${encodeURIComponent(day)}`, input, { headers });
+}
+
+export function getDay(day: string, signal?: AbortSignal) {
+  return api.get<JournalDayDto>(`/journal/days/${encodeURIComponent(day)}`, { signal });
 }
 
 /** 打卡 / 取消打卡；返回当天记录与重算后的统计 */

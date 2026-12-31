@@ -17,6 +17,7 @@ import {
 
 import { PageError } from "@/components/layout/page-error";
 import { MarkdownRenderer } from "@/components/markdown/markdown-renderer";
+import { ReferencePanel } from "@/components/knowledge/reference-panel";
 import { OwnerActions } from "@/components/post/owner-actions";
 import { PostViewCount } from "@/components/post/post-view-count";
 import { imageUrl } from "@/components/post/post-card";
@@ -283,6 +284,8 @@ export default async function PostPage({ params, searchParams }: PostPageProps) 
       <div className="mt-8">
         <div className="min-w-0">
           <MarkdownRenderer content={post.contentMd} className="prose-wide" />
+
+          {showMarkers && !preview && <ReferencePanel source={{ type: "post", id: post.id }} />}
 
           {(post.prev || post.next) && (
             <nav

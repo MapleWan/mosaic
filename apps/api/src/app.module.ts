@@ -28,6 +28,7 @@ import { JournalModule } from './modules/journal/journal.module.js';
 import { NotesModule } from './modules/notes/notes.module.js';
 import { LlmModule } from './modules/llm/llm.module.js';
 import { KnowledgeModule } from './modules/knowledge/knowledge.module.js';
+import { PersonalKnowledgeModule } from './modules/personal-knowledge/personal-knowledge.module.js';
 import { AgentsModule } from './modules/agents/agents.module.js';
 import { AssetsModule } from './modules/assets/assets.module.js';
 import { AdminModule } from './modules/admin/admin.module.js';
@@ -76,6 +77,7 @@ import { AdminModule } from './modules/admin/admin.module.js';
     LlmModule,
     // P8.5：知识库 RAG 分块索引（消费 Llm 的向量配置，被内容模块与智能体消费）
     KnowledgeModule,
+    PersonalKnowledgeModule,
     // P9：多智能体工作台（受站点总开关控制，关掉即整条 /api/agents/* 返回 404）
     AgentsModule,
     // P10：Agent 资产中枢（PAT 认证 + 记忆/规则/技能存储 + CLI 捕获闭环）
